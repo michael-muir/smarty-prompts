@@ -6,6 +6,7 @@ import type {
   ApprovalDecision,
   AvatarColor,
   AvatarShape,
+  BotComputerStatus,
   CardAnswerIn,
   CardKind,
   ComputerStatus,
@@ -164,6 +165,16 @@ export class GatewayClient {
   /** Each bot's latest message, and the messages that contain `q` (#23). */
   search(q: string): Promise<SearchResult> {
     return this.request("GET", `/search?q=${enc(q)}`);
+  }
+
+  /** A bot's computer for the panel: a folder, or a container's state and, when awake, its desktop (#106). */
+  botComputer(botId: string): Promise<BotComputerStatus> {
+    return this.request("GET", `/bots/${enc(botId)}/computer`);
+  }
+
+  /** Wakes a bot's computer (making it if need be) and returns its desktop. */
+  wakeBotComputer(botId: string): Promise<BotComputerStatus> {
+    return this.request("POST", `/bots/${enc(botId)}/computer/wake`, {});
   }
 
   /** Which kind of computer bots get: their own containers, or plain folders and why (#100). */

@@ -1,8 +1,11 @@
 // The right-hand bot panel: the open bot's avatar and name (editable), its computer, and its model.
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { modelLabel } from "../../../../../server/src/model-label.ts";
-import type { AvatarColor, AvatarShape, PublicBot } from "../../../../../server/src/types.ts";
+import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../../../server/src/types.ts";
 import { botColor, botShape } from "../bot-colors.ts";
+import { ComputerView } from "../computer/ComputerView.tsx";
+import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.ts";
+import { call } from "../gateway.ts";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
 
@@ -56,6 +59,40 @@ export function BotPanel({
     }
   };
 
+  const [computer, setComputer] = useState<BotComputerStatus>();
+  const [viewing, setViewing] = useState(false);
+  // The live view dials the desktop on this computer, so it's offered only when the gateway is here too.
+  const [localGateway, setLocalGateway] = useState(false);
+  const card = useRef<HTMLButtonElement>(null);
+  // Which bot the latest read is for: a reply for a bot no longer shown is dropped.
+  const reading = useRef(bot.id);
+  const refreshComputer = useCallback(async () => {
+    const botId = bot.id;
+    reading.current = botId;
+    try {
+      const status = await call("botComputer", botId);
+      if (reading.current === botId) setComputer(status);
+    } catch (err) {
+      console.warn(`Couldn't read ${botId}'s computer:`, err);
+      if (reading.current === botId) setComputer({ kind: "folder" }); // shown as before, with nothing to open
+    }
+  }, [bot.id]);
+  useEffect(() => {
+    setComputer(undefined);
+    setViewing(false);
+    void refreshComputer();
+  }, [refreshComputer]);
+  useEffect(() => {
+    let live = true;
+    window.desktop.connection().then(
+      (info) => live && setLocalGateway(info.ok && gatewayIsLocal(info.url)),
+      (err: unknown) => console.warn("Couldn't read the gateway's address:", err),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
   return (
     <aside
       id={PANEL_ID}
@@ -106,16 +143,48 @@ export function BotPanel({
       </div>
 
       <PanelSection title="Computer">
-        {/* Informational until the computer view exists: not a button, so it doesn't promise an action. */}
-        <div className="panel-row">
-          <span className="row-text">
-            <span className="row-title">Bot's computer</span>
-            <span className="row-subtitle">Local folder</span>
-          </span>
-          <span className="computer-thumb" aria-hidden="true">
-            <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
-          </span>
-        </div>
+        {canOpen(computer) && localGateway ? (
+          // A container: the card opens its live view (issue 107).
+          <button
+            ref={card}
+            type="button"
+            className="panel-row panel-row-button"
+            aria-haspopup="dialog"
+            onClick={() => setViewing(true)}
+          >
+            <span className="row-text">
+              <span className="row-title">Bot's computer</span>
+              <span className="row-subtitle">{cardState(computer)}</span>
+            </span>
+            <span className="computer-thumb" aria-hidden="true">
+              <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
+            </span>
+          </button>
+        ) : (
+          // A plain folder has no desktop: informational, not a button, so it doesn't promise an action.
+          <div className="panel-row">
+            <span className="row-text">
+              <span className="row-title">Bot's computer</span>
+              <span className="row-subtitle">{cardState(computer)}</span>
+            </span>
+            <span className="computer-thumb" aria-hidden="true">
+              <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
+            </span>
+          </div>
+        )}
+        {viewing && computer?.kind === "container" && (
+          <ComputerView
+            botId={bot.id}
+            botName={bot.name}
+            existed={computer.state !== "absent"}
+            onClose={() => {
+              setViewing(false);
+              void refreshComputer();
+              // Back to what opened it.
+              requestAnimationFrame(() => card.current?.focus());
+            }}
+          />
+        )}
       </PanelSection>
 
       <PanelSection

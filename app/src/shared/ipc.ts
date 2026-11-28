@@ -6,6 +6,7 @@ import type { SearchResult } from "../../../server/src/search.ts";
 import {
   type ApprovalDecision,
   type BotActivity,
+  type BotComputerStatus,
   type CardAnswerIn,
   type CardKind,
   type ComputerStatus,
@@ -75,6 +76,10 @@ export interface Calls {
   usage: { args: [days: number]; result: UsageReport };
   /** Which kind of computer bots get (#100). */
   computerStatus: { args: []; result: ComputerStatus };
+  /** A bot's computer, for its panel card (#107). */
+  botComputer: { args: [botId: string]; result: BotComputerStatus };
+  /** Wakes a bot's computer for the live view; its result carries the desktop's address and password. */
+  wakeBotComputer: { args: [botId: string]; result: BotComputerStatus };
   listModels: { args: [provider: ProviderId]; result: string[] };
   testProvider: { args: [provider: ProviderId, baseUrl?: string, cached?: boolean]; result: ProviderTest };
   setKey: { args: [provider: ProviderId, key: string]; result: undefined };
@@ -228,6 +233,8 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   search: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,
   usage: (a): a is [number] => a.length === 1 && (a[0] === 7 || a[0] === 30 || a[0] === 90),
   computerStatus: (a): a is [] => a.length === 0,
+  botComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
+  wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   listModels: (a): a is [ProviderId] => a.length === 1 && isProviderId(a[0]),
   testProvider: (a): a is [ProviderId, string?, boolean?] =>
     a.length >= 1 &&

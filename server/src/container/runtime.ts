@@ -18,7 +18,7 @@ export interface RunResult {
  */
 export type Runner = (
   args: readonly string[],
-  opts?: { timeoutMs?: number; env?: Readonly<Record<string, string>> },
+  opts?: { timeoutMs?: number; env?: Readonly<Record<string, string>>; signal?: AbortSignal },
 ) => Promise<RunResult>;
 /** Starts the CLI with `args` as a long-lived process (for exec); `env` is added to the CLI's own environment. */
 export type Spawner = (args: readonly string[], env: Record<string, string>) => ChildProcess;
@@ -35,7 +35,7 @@ export class ContainerCli {
 
   constructor(opts: { command?: string; run?: Runner; spawn?: Spawner } = {}) {
     this.command = opts.command ?? pickCommand();
-    this.run = opts.run ?? ((args, o) => runCli(this.command, args, o?.timeoutMs, o?.env));
+    this.run = opts.run ?? ((args, o) => runCli(this.command, args, o?.timeoutMs, o?.env, o?.signal));
     this.spawnFn = opts.spawn ?? ((args, env) => spawnCli(this.command, args, env));
   }
 
@@ -58,9 +58,9 @@ export class ContainerCli {
     return r.stdout;
   }
 
-  /** Runs a CLI command and reports whether it succeeded, with its output. */
-  attempt(args: readonly string[], timeoutMs?: number): Promise<RunResult> {
-    return this.run(args, timeoutMs === undefined ? {} : { timeoutMs });
+  /** Runs a CLI command and reports whether it succeeded, with its output; `signal` ends it early. */
+  attempt(args: readonly string[], timeoutMs?: number, signal?: AbortSignal): Promise<RunResult> {
+    return this.run(args, { ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(signal ? { signal } : {}) });
   }
 
   spawn(args: readonly string[], env: Record<string, string> = {}): ChildProcess {
@@ -94,12 +94,19 @@ function runCli(
   args: readonly string[],
   timeoutMs = RUN_TIMEOUT_MS,
   env: Readonly<Record<string, string>> = {},
+  signal?: AbortSignal,
 ): Promise<RunResult> {
   return new Promise((resolve) => {
     execFile(
       command,
       [...args],
-      { env: { ...childEnv(), ...env }, windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 },
+      {
+        env: { ...childEnv(), ...env },
+        windowsHide: true,
+        timeout: timeoutMs,
+        maxBuffer: 64 * 1024 * 1024,
+        ...(signal ? { signal } : {}),
+      },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
         resolve({ code, stdout: String(stdout), stderr: String(stderr) || (err && !stderr ? err.message : "") });

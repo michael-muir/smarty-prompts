@@ -21,6 +21,10 @@ Xvfb :1 -screen 0 1280x800x24 -nolisten tcp &
 for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
 
 openbox &
+# A soft grey background, as in the reference, not X's black. After openbox, which paints it black as it starts;
+# in the foreground, since a finished background helper would end `wait -n` below.
+sleep 1
+xsetroot -solid "#5a5a5a" || true
 tint2 >/dev/null 2>&1 &
 x11vnc -display :1 -localhost -rfbport 5900 -rfbauth "$vnc/passwd" -forever -shared -quiet -noxdamage &
 websockify 6080 localhost:5900 >/dev/null 2>&1 &

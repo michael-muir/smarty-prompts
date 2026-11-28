@@ -287,6 +287,20 @@
   background: var(--color-surface);
 }
 
+/* The Computer card as a button (a container's live view): the same row, pressable. */
+.panel-row-button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.panel-row-button:hover {
+  background: var(--color-fill-hover);
+}
+
 .panel-row {
   display: flex;
   align-items: center;
