@@ -16,7 +16,7 @@ import {
   showCardKinds,
 } from "../cards.ts";
 import { redact } from "../secrets.ts";
-import type { CardKind, RunCallbacks } from "../types.ts";
+import type { CardKind, RunCallbacks, SandboxRef } from "../types.ts";
 
 export const CARD_SERVER = "smarty";
 /** The names Claude Code gives the tools. Showing a card changes nothing, so these two are allowed without asking. */
@@ -72,10 +72,11 @@ export function runCommand(
   secrets: () => Readonly<Record<string, string>>,
   signal: AbortSignal,
   shell = shellTool(),
+  sandbox?: SandboxRef,
 ) {
   return async (args: Record<string, unknown>): Promise<ToolText> => {
     try {
-      const r = await shell.run(args, { workspaceDir, signal, secrets });
+      const r = await shell.run(args, { workspaceDir, signal, secrets, ...(sandbox ? { sandbox } : {}) });
       return reply(redact(r.output, secrets()), !r.ok);
     } catch (err) {
       return reply(redact(`Invalid input: ${err instanceof Error ? err.message : String(err)}`, secrets()), true);
@@ -140,6 +141,8 @@ export interface AppToolsOptions {
   ask: Ask | undefined;
   signal: AbortSignal;
   workspaceDir: string;
+  /** The bot's container: run_command runs there (#101). */
+  sandbox?: SandboxRef;
   secrets: () => Readonly<Record<string, string>>;
 }
 
@@ -148,7 +151,7 @@ export interface AppToolsOptions {
  * the app shows widgets or forms, request_secret when it shows secret cards, run_command when the bot has secrets
  * or may get one this run.
  */
-export function appTools({ kinds, ask, signal, workspaceDir, secrets }: AppToolsOptions) {
+export function appTools({ kinds, ask, signal, workspaceDir, sandbox, secrets }: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
   const askSecrets = ask !== undefined && kinds.includes("secret");
   const runs = askSecrets || Object.keys(secrets()).length > 0;
@@ -181,16 +184,17 @@ export function appTools({ kinds, ask, signal, workspaceDir, secrets }: AppTools
     );
   }
   if (runs) {
-    const shell = defaultShell();
-    const example = shell.name === "PowerShell" ? "$env:GITHUB_TOKEN" : "$GITHUB_TOKEN";
+    // In the bot's container commands run in bash, whatever this computer's shell is.
+    const shellName = sandbox ? "bash" : defaultShell().name;
+    const example = shellName === "PowerShell" ? "$env:GITHUB_TOKEN" : "$GITHUB_TOKEN";
     tools.push(
       tool(
         "run_command",
-        `Run a ${shell.name} command in your workspace with the user's saved secrets as environment variables ` +
+        `Run a ${shellName} command in your workspace with the user's saved secrets as environment variables ` +
           `(write them as ${example}). Use it, not Bash, for any command that needs a secret, and never write a ` +
           "secret to a file. Output that contains a secret's value shows [secret NAME]. The user approves each command.",
         { command: z.string(), timeout_seconds: z.number().int().min(1).max(600).optional() },
-        runCommand(workspaceDir, secrets, signal),
+        runCommand(workspaceDir, secrets, signal, shellTool(), sandbox),
       ),
     );
   }
