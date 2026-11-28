@@ -3,6 +3,9 @@
 //
 //   GET   /health
 //   GET   /computer                      {mode: "container", runtime} | {mode: "folder", reason}
+//   GET   /computer/settings             {sleepAfterMinutes}  (15, 30, 60, 240 or null for never)
+//   PUT   /computer/settings             {sleepAfterMinutes}
+//   POST  /bots/:id/computer/touch       the live view is open: not idle
 //   GET   /bots/:id/computer             {kind: "folder"} | {kind: "container", state, desktop?}
 //   POST  /bots/:id/computer/wake        the same, after starting it (desktop: {url, password})
 //   GET   /providers                     [{id, label, local, configured, needsKey, keySource}] (never a key)
@@ -34,6 +37,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotRegistry } from "./bots.ts";
 import type { ComputerManager } from "./computer.ts";
+import type { ComputerSettingsStore } from "./container/sleep.ts";
 import { NotConfiguredError } from "./errors.ts";
 import {
   BotBusyError,
@@ -104,6 +108,8 @@ export interface HttpDeps {
   computerStatus?: ComputerStatus;
   /** Bots' computers, for their status and desktops (#106). */
   computers?: ComputerManager;
+  /** The computer settings (#29): how long an idle computer waits before it sleeps. */
+  computerSettings?: ComputerSettingsStore;
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -129,6 +135,16 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   const method = req.method ?? "GET";
 
   if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
+  if (url.pathname === "/computer/settings" && (method === "GET" || method === "PUT")) {
+    if (!d.computerSettings) return send(res, 404, { error: "There are no computer settings here." });
+    if (method === "GET") return send(res, 200, d.computerSettings.get());
+    const body = await readJson(req);
+    try {
+      return send(res, 200, d.computerSettings.set({ sleepAfterMinutes: body.sleepAfterMinutes }));
+    } catch (err) {
+      return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
   if (method === "GET" && url.pathname === "/computer") {
     return send(res, 200, d.computerStatus ?? { mode: "folder", reason: "containers aren't set up" });
   }
@@ -235,6 +251,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 
   switch (`${method} ${parts.slice(2).join("/") || ""}`) {
+    case "POST computer/touch":
+      // The live view is open: the computer isn't idle (#29).
+      d.computers?.used?.(bot.id);
+      res.writeHead(204).end();
+      return;
+
     case "GET computer":
       return send(res, 200, await botComputer(d.computers, bot.id));
 

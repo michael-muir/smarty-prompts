@@ -20,6 +20,8 @@ export interface BotComputer {
 export type ContainerState = "absent" | "asleep" | "awake";
 
 export interface ComputerManager {
+  /** Containers only: the bot's computer is in use now (a run, the live view), so it isn't put to sleep. */
+  used?(botId: string): void;
   /** Containers only: whether the bot's container exists and runs. */
   status?(botId: string): Promise<ContainerState>;
   /** Containers only: wakes the bot's computer and returns where its desktop is, and its VNC password. */

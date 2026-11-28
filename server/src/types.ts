@@ -422,3 +422,7 @@ export interface SandboxRef {
   /** The bot's sign-in folder on the host, mounted as /run/signin (#102): Codex's and Cursor's copies go here. */
   readonly signinDir?: string;
 }
+
+/** How long a bot's computer may sit idle before it sleeps (#29): minutes, or null for never. */
+export const SLEEP_CHOICES = [15, 30, 60, 240] as const;
+export type ComputerSettings = { sleepAfterMinutes: (typeof SLEEP_CHOICES)[number] | null };

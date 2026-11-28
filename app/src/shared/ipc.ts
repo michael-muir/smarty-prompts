@@ -9,6 +9,7 @@ import {
   type BotComputerStatus,
   type CardAnswerIn,
   type CardKind,
+  type ComputerSettings,
   type ComputerStatus,
   type Feedback,
   isAvatarColor,
@@ -19,6 +20,7 @@ import {
   type ProviderId,
   type ProviderSummary,
   type PublicBot,
+  SLEEP_CHOICES,
   type TranscriptEntry,
 } from "../../../server/src/types.ts";
 import type { AppSettings } from "./settings.ts";
@@ -78,6 +80,11 @@ export interface Calls {
   computerStatus: { args: []; result: ComputerStatus };
   /** A bot's computer, for its panel card (#107). */
   botComputer: { args: [botId: string]; result: BotComputerStatus };
+  /** The live view is open: the computer isn't idle. */
+  touchBotComputer: { args: [botId: string]; result: undefined };
+  /** How long an idle computer waits before it sleeps. */
+  computerSettings: { args: []; result: ComputerSettings };
+  setComputerSettings: { args: [settings: ComputerSettings]; result: ComputerSettings };
   /** Wakes a bot's computer for the live view; its result carries the desktop's address and password. */
   wakeBotComputer: { args: [botId: string]; result: BotComputerStatus };
   listModels: { args: [provider: ProviderId]; result: string[] };
@@ -235,6 +242,17 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   computerStatus: (a): a is [] => a.length === 0,
   botComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
+  touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
+  computerSettings: (a): a is [] => a.length === 0,
+  setComputerSettings: (a): a is [ComputerSettings] => {
+    const s = a[0] as { sleepAfterMinutes?: unknown } | undefined;
+    return (
+      a.length === 1 &&
+      typeof s === "object" &&
+      s !== null &&
+      (s.sleepAfterMinutes === null || (SLEEP_CHOICES as readonly unknown[]).includes(s.sleepAfterMinutes))
+    );
+  },
   listModels: (a): a is [ProviderId] => a.length === 1 && isProviderId(a[0]),
   testProvider: (a): a is [ProviderId, string?, boolean?] =>
     a.length >= 1 &&

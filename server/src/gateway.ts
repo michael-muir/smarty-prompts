@@ -746,6 +746,7 @@ export class Gateway {
     try {
       const computer = await this.computers.ensure(bot.id, controller.signal);
       // Only a bot running Codex or Cursor holds a copy of that sign-in (#102).
+      // (ensure marked the computer as used; the run's end below does again, for sleep, #29.)
       if (computer.sandbox?.signinDir) clearSignins(computer.sandbox.signinDir, provider.id);
       const resumable = session.sessionProvider === provider.id ? session.sessionId : undefined;
       outcome = await provider.run(
@@ -848,6 +849,8 @@ export class Gateway {
         ? { status: "interrupted" }
         : { status: "failed", error: err instanceof Error ? err.message : String(err) };
     }
+    // Used until now: its idle time for sleep (#29) starts at the run's end.
+    this.computers.used?.(bot.id);
 
     // Close anything still marked as in progress.
     for (const id of textEntries.values()) {

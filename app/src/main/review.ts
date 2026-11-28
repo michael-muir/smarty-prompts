@@ -62,6 +62,9 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "react") return [];
   if (name === "search") return { previews: [], messages: [] };
   if (name === "botComputer") return { kind: "folder" };
+  // Containers, so the capture shows the Computer page's sleep setting as in the reference.
+  if (name === "computerStatus") return { mode: "container", runtime: "podman" };
+  if (name === "computerSettings") return { sleepAfterMinutes: 30 };
   if (name === "usage") {
     const zero = { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 };
     return { from: "", to: "", days: [], bots: [], total: zero, costReported: false };
