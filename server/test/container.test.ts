@@ -127,7 +127,10 @@ class FakeRuntime {
 function setup() {
   const fake = new FakeRuntime();
   const cli = new ContainerCli({ command: "podman", run: fake.run });
-  const computers = new ContainerComputers(join(TMP, "data"), cli, DOCKERFILE_DIR, { runtime: "podman" });
+  const computers = new ContainerComputers(join(TMP, "data"), cli, DOCKERFILE_DIR, {
+    runtime: "podman",
+    ready: async () => {},
+  });
   return { fake, cli, computers };
 }
 
@@ -384,4 +387,26 @@ test("desktop: the image tag follows every build input, and a status read never 
   assert.deepEqual(fake.verbs(), ["port", "container inspect"], "read only");
   c.running = false;
   assert.equal(await computers.desktopInfo("info"), undefined, "not running: no desktop");
+});
+
+test("desktop: waking waits, inside the container, until the desktop listens", async () => {
+  const fake = new FakeRuntime();
+  const waited: string[][] = [];
+  const run = fake.run;
+  fake.run = async (args, opts) => {
+    if (args[0] === "exec") {
+      waited.push([...args]);
+      return { code: waited.length < 2 ? 1 : 0, stdout: "", stderr: "" };
+    }
+    return run(args, opts);
+  };
+  const computers = new ContainerComputers(
+    join(TMP, "data-ready"),
+    new ContainerCli({ command: "podman", run: fake.run }),
+    DOCKERFILE_DIR,
+  );
+  await assert.rejects(computers.desktop("rdy"), /didn't start/, "not listening: a clear failure");
+  assert.deepEqual(waited[0]?.slice(0, 2), ["exec", containerName("rdy")]);
+  assert.ok(waited[0]?.join(" ").includes("/dev/tcp/127.0.0.1/6080"), "checked inside the container");
+  assert.ok(await computers.desktop("rdy"), "listening: the desktop");
 });

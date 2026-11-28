@@ -141,6 +141,16 @@ export function readInspect(json: string): Inspected | undefined {
   }
 }
 
+/**
+ * The command that waits, inside the container, until the desktop's WebSocket listens: every 200 ms for up to 15 s.
+ * Checked inside because the runtime's port forwarder takes connections on this computer before websockify is up.
+ */
+export const READY_CHECK = [
+  "bash",
+  "-c",
+  `for _ in $(seq 75); do (exec 3<>/dev/tcp/127.0.0.1/${DESKTOP_PORT}) 2>/dev/null && exit 0; sleep 0.2; done; exit 1`,
+];
+
 /** The VNC password a container was created with, from its inspect output (Config.Env). */
 export function readPassword(json: string): string | undefined {
   try {
@@ -172,6 +182,8 @@ export class ContainerComputers implements ComputerManager {
   /** One ensure at a time per bot: two runs starting together mustn't both create its container. */
   private readonly pending = new Map<string, Promise<BotComputer>>();
 
+  /** Resolves once a container's desktop listens. */
+  private readonly ready: (container: string, signal?: AbortSignal) => Promise<void>;
   /** The host user to run commands as ("uid:gid"), where the runtime would make root's files otherwise. */
   private readonly user: string | undefined;
 
@@ -179,8 +191,20 @@ export class ContainerComputers implements ComputerManager {
     dataDir: string,
     cli: ContainerCli,
     dockerfileDir: string,
-    opts: { runtime?: "docker" | "podman"; user?: string } = {},
+    opts: {
+      runtime?: "docker" | "podman";
+      user?: string;
+      /** Waits until a container's desktop listens (tests skip it). */
+      ready?: (container: string, signal?: AbortSignal) => Promise<void>;
+    } = {},
   ) {
+    this.ready =
+      opts.ready ??
+      (async (container, signal) => {
+        signal?.throwIfAborted();
+        const r = await this.cli.attempt(["exec", container, ...READY_CHECK], 20_000);
+        if (r.code !== 0) throw new Error("The bot's desktop didn't start.");
+      });
     this.folders = new LocalFolderComputers(dataDir);
     this.cli = cli;
     this.dockerfileDir = dockerfileDir;
@@ -258,6 +282,8 @@ export class ContainerComputers implements ComputerManager {
     await this.ensure(botId, signal);
     const found = await this.desktopInfo(botId);
     if (!found) throw new Error("The bot's desktop isn't available.");
+    // A just-started container answers before its desktop does: wait until it listens.
+    await this.ready(containerName(botId), signal);
     return found;
   }
 

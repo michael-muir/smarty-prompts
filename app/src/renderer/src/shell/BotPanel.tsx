@@ -1,8 +1,11 @@
 // The right-hand bot panel: the open bot's avatar and name (editable), its computer, and its model.
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { modelLabel } from "../../../../../server/src/model-label.ts";
-import type { AvatarColor, AvatarShape, PublicBot } from "../../../../../server/src/types.ts";
+import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../../../server/src/types.ts";
 import { botColor, botShape } from "../bot-colors.ts";
+import { ComputerView } from "../computer/ComputerView.tsx";
+import { canOpen, cardState } from "../computer/computer-state.ts";
+import { call } from "../gateway.ts";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
 
@@ -56,6 +59,21 @@ export function BotPanel({
     }
   };
 
+  const [computer, setComputer] = useState<BotComputerStatus>();
+  const [viewing, setViewing] = useState(false);
+  const refreshComputer = useCallback(async () => {
+    try {
+      setComputer(await call("botComputer", bot.id));
+    } catch {
+      setComputer({ kind: "folder" }); // unknown: shown as before, with nothing to open
+    }
+  }, [bot.id]);
+  useEffect(() => {
+    setComputer(undefined);
+    setViewing(false);
+    void refreshComputer();
+  }, [refreshComputer]);
+
   return (
     <aside
       id={PANEL_ID}
@@ -106,16 +124,45 @@ export function BotPanel({
       </div>
 
       <PanelSection title="Computer">
-        {/* Informational until the computer view exists: not a button, so it doesn't promise an action. */}
-        <div className="panel-row">
-          <span className="row-text">
-            <span className="row-title">Bot's computer</span>
-            <span className="row-subtitle">Local folder</span>
-          </span>
-          <span className="computer-thumb" aria-hidden="true">
-            <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
-          </span>
-        </div>
+        {canOpen(computer) ? (
+          // A container: the card opens its live view (issue 107).
+          <button
+            type="button"
+            className="panel-row panel-row-button"
+            aria-haspopup="dialog"
+            onClick={() => setViewing(true)}
+          >
+            <span className="row-text">
+              <span className="row-title">Bot's computer</span>
+              <span className="row-subtitle">{cardState(computer)}</span>
+            </span>
+            <span className="computer-thumb" aria-hidden="true">
+              <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
+            </span>
+          </button>
+        ) : (
+          // A plain folder has no desktop: informational, not a button, so it doesn't promise an action.
+          <div className="panel-row">
+            <span className="row-text">
+              <span className="row-title">Bot's computer</span>
+              <span className="row-subtitle">{cardState(computer)}</span>
+            </span>
+            <span className="computer-thumb" aria-hidden="true">
+              <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
+            </span>
+          </div>
+        )}
+        {viewing && computer?.kind === "container" && (
+          <ComputerView
+            botId={bot.id}
+            botName={bot.name}
+            existed={computer.state !== "absent"}
+            onClose={() => {
+              setViewing(false);
+              void refreshComputer();
+            }}
+          />
+        )}
       </PanelSection>
 
       <PanelSection

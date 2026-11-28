@@ -81,3 +81,34 @@ It's a dialog over the whole window, in a portal:
 | The card shows the computer and its state | `computer-view.test.ts`: the card label per status (folder, absent, asleep, awake); manual check |
 | Opening shows the live desktop, watching only; Take control and back | `computer-view.test.ts`: the phase machine (waking → connecting → settled; disconnect → asleep; errors → failed) and that viewOnly follows the choice; manual check in the built app with a container bot: the desktop shows; keys and clicks reach it only in control |
 | Keyboard and reduced motion | manual check: Tab reaches close, Watching, Take control; Escape closes while watching; tokens test (no literals) |
+
+## Found in the manual check, and changed
+
+- **Waking waits for the desktop.** It answered as soon as the container started, before websockify listened, so
+  the view sometimes opened too early ("Couldn't reach the desktop"). A check of the host port isn't enough: Podman's
+  port forwarder accepts connections on this computer before anything listens inside. So `desktop()` now waits, inside
+  the container (`bash` `/dev/tcp`, every 200 ms, up to 15 s), until the desktop listens.
+- **A grey background,** as in the reference, not X's black. It's set after openbox starts (openbox paints the root
+  black as it starts), in the foreground, so `wait -n` isn't ended by a finished helper.
+
+## Manual check (2026-11-28)
+
+In the built app, isolated profile and data dir, in container mode on the owner's Podman, with a bot on the fake
+provider:
+
+1. **The card.** The bot panel's Computer card is a button, "Bot's computer · Not started". It opens the view.
+2. **The view.**
+   - It went from "creating" to the desktop: 1280×800 scaled to fit, with the taskbar (desktop name, window list,
+     clock), and "Watching" selected.
+   - An `xterm` the bot opened in its container appeared on it.
+   - `file://` counts as a secure context for noVNC.
+3. **Control.**
+   - With **Take control,** typing `touch /tmp/typed-in-control` (real key events) into the bot's terminal created
+     the file in the container.
+   - Back on **Watching,** typing the same with `…-while-watching` reached nothing.
+4. **The keyboard.** Tab moves from the close button to "Watching" to "Take control"; Escape closes while watching.
+   The card then read "Awake".
+5. **Asleep.** After the app quit (the container stopped), the card read "Asleep". Opening it went from waking to
+   the desktop, with the grey background (sampled `90,90,90`).
+6. **Quitting** stopped the container and left no app process.
+
