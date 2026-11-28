@@ -16,7 +16,7 @@ import type {
 } from "../types.ts";
 import { type ChatMessage, INVALID_ARGUMENTS, type ModelAdapter, type ToolCall } from "./model.ts";
 import type { SessionStore } from "./sessions.ts";
-import { defaultTools, type Tool, ToolInputError } from "./tools.ts";
+import { defaultTools, type RunShape, type Tool, ToolInputError } from "./tools.ts";
 
 export const DEFAULT_MAX_STEPS = 25;
 const STOPPED_BEFORE_RUNNING = "The run was stopped before this tool ran.";
@@ -95,8 +95,9 @@ export class LoopProvider implements AgentProvider {
       cb.emit({ type: "checkpoint", at: String(saved.length) });
     };
     const offered = this.offered(req);
-    const system = systemPrompt(req.instructions, offered);
-    const specs = offered.map((t) => t.specFor?.({ cardKinds: req.cardKinds }) ?? t.spec);
+    const shape = runShape(req);
+    const system = systemPrompt(req.instructions, offered, shape);
+    const specs = offered.map((t) => t.specFor?.(shape) ?? t.spec);
     // The model turn in progress, kept so an interrupt mid-stream still saves what the model said.
     let partial: { blockId: string; text: string; calls: ToolCall[]; meta?: Record<string, unknown> } | undefined;
     /** Ends the turn in progress: closes its streamed text and keeps it in the history. */
@@ -172,7 +173,7 @@ export class LoopProvider implements AgentProvider {
 
   /** The tools this run offers: some depend on the user's app (show_card needs card kinds). */
   private offered(req: RunRequest): Tool[] {
-    return [...this.tools.values()].filter((t) => t.available?.({ cardKinds: req.cardKinds }) ?? true);
+    return [...this.tools.values()].filter((t) => t.available?.(runShape(req)) ?? true);
   }
 
   private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {
@@ -222,6 +223,7 @@ export class LoopProvider implements AgentProvider {
       const card = cb.requestCard;
       const r = await tool.run(call.input, {
         workspaceDir: req.workspaceDir,
+        ...(req.sandbox ? { sandbox: req.sandbox } : {}),
         signal: req.signal,
         ...(ask ? { ask: (q: ChoiceRequest) => ask(q, req.signal) } : {}),
         cardKinds: req.cardKinds ?? [],
@@ -238,14 +240,25 @@ export class LoopProvider implements AgentProvider {
   }
 }
 
-function systemPrompt(instructions: string, tools: Tool[]): string {
-  const os = { win32: "Windows", darwin: "macOS", linux: "Linux" }[platform() as string] ?? platform();
+/** What tools may depend on in this run. */
+const runShape = (req: RunRequest): RunShape => ({
+  ...(req.cardKinds ? { cardKinds: req.cardKinds } : {}),
+  inContainer: req.sandbox !== undefined,
+});
+
+function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {
+  const host = { win32: "Windows", darwin: "macOS", linux: "Linux" }[platform() as string] ?? platform();
+  // In its container a bot's computer is Linux, with its workspace as its home.
+  const os = shape.inContainer ? "Linux" : host;
   return [
     instructions,
     "",
     "You can use tools to work in your workspace. File paths are relative to it.",
     `The computer runs ${os}.`,
-    ...tools.flatMap((t) => (t.promptNote ? [t.promptNote] : [])),
+    ...tools.flatMap((t) => {
+      const note = t.noteFor?.(shape) ?? t.promptNote;
+      return note ? [note] : [];
+    }),
     "Some tools need the user's approval. If the user denies one, don't retry it; explain or pick another way.",
     "When the task is done, reply with a short summary and no tool calls.",
   ].join("\n");

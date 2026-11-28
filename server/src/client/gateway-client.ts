@@ -8,6 +8,7 @@ import type {
   AvatarShape,
   CardAnswerIn,
   CardKind,
+  ComputerStatus,
   Feedback,
   NewBot,
   ProviderId,
@@ -166,6 +167,11 @@ export class GatewayClient {
   }
 
   /** Token and cost totals per day and per bot for the last `days` days (7, 30 or 90). */
+  /** Which kind of computer bots get: their own containers, or plain folders and why (#100). */
+  computerStatus(): Promise<ComputerStatus> {
+    return this.request("GET", "/computer");
+  }
+
   usage(days: number): Promise<UsageReport> {
     return this.request("GET", `/usage?days=${days}`);
   }

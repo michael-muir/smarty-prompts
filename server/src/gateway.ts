@@ -758,6 +758,7 @@ export class Gateway {
           model: bot.model,
           baseUrl: bot.baseUrl,
           workspaceDir: computer.workspaceDir,
+          ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
           instructions: botInstructions(bot),
           signal: controller.signal,
         },

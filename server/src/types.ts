@@ -325,6 +325,8 @@ export interface RunRequest {
   secrets?: () => Readonly<Record<string, string>>;
   /** The bot's computer: the directory the agent works in. */
   workspaceDir: string;
+  /** The bot's container (#100), where its commands run; absent when the bot's computer is a plain folder. */
+  sandbox?: SandboxRef;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -386,4 +388,22 @@ export interface AgentProvider {
   info?(): ProviderInfo;
   /** The models this provider can run, when it can list them. */
   listModels?(signal: AbortSignal, baseUrl?: string): Promise<string[]>;
+}
+
+/** Which kind of computer bots get (#100), for Settings: their own containers, or plain folders and why. */
+export type ComputerStatus = { mode: "container"; runtime: "docker" | "podman" } | { mode: "folder"; reason: string };
+
+/**
+ * A bot's container, as plain data a run carries (#100): how to reach it. container/sandbox.ts runs commands in it.
+ * Plain data, so these shared types stay free of Node's.
+ */
+export interface SandboxRef {
+  /** The runtime's command line, docker or podman (and, for tests, arguments before the subcommand). */
+  readonly cli: string;
+  readonly cliArgs?: readonly string[];
+  readonly container: string;
+  /** The workspace's path inside the container. */
+  readonly home: string;
+  /** The shell commands run in. */
+  readonly shell: "bash";
 }

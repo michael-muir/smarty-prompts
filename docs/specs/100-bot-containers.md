@@ -63,7 +63,9 @@ The runtime is driven through its command line: `docker` or `podman`. They take 
 2. The container `smartyprompts-<id>` is created if missing:
    - `--mount type=bind,source=<workspace>,target=/home/box`;
    - `-w /home/box`, `--hostname <id>`, `--label smartyprompts.bot=<id>`;
-   - `--security-opt no-new-privileges`, `--pids-limit 512`;
+   - `--security-opt no-new-privileges`;
+   - no `--pids-limit`: rootless Podman on WSL2 has no cgroup "pids" controller to apply it, and the container
+     wouldn't start;
    - `sleep infinity`, so it stays up for `exec`.
 3. It's started if it isn't running.
 4. **Recreated if out of date.** If the container's image or mount differs from what we'd create now, it's
@@ -137,3 +139,26 @@ GET /computer → ComputerStatus
 
 `container.live.ts` runs on demand (`npm --prefix server run test:live`). It's not part of `npm run verify`, since it
 needs a runtime and the network for the first image build.
+
+## Manual check (2026-11-28)
+
+On Podman 5.8 (rootless, WSL2) on the owner's machine:
+
+1. **`container.live.ts` passes.**
+   - The image builds, and the bot runs Debian in `/home/box` with its own hostname.
+   - A marker file on the host, next to the workspace, can't be found from inside.
+   - `/tmp` writes stay in the container.
+   - `notes.txt` survives a container stop and start.
+   - Stop ends `sleep 300 & sleep 301` inside the container, in about 1.5 s, leaving no sleeps.
+   - A second bot doesn't see the first's files.
+2. **Through a gateway in container mode**, with a bot on local Ollama (`gemma4:12b`):
+   - "run `uname -s; whoami; pwd`" showed an approval card, then `Linux`, `root`, `/home/box`.
+   - "`cat /mnt/c/Windows/win.ini`" gave "No such file or directory": the host's drives aren't there.
+   - A `persist.txt` it wrote appeared in its workspace folder on the host.
+3. **In the built app,** Settings › General › Bot computers shows "Containers (Podman)". The description says Claude,
+   Codex and Cursor bots still run on this computer until #101 and #102.
+4. **Quitting the app normally** stopped the bot's container (`exited`) and left no app process.
+
+**Found and changed.** `--pids-limit` stopped the container from starting under rootless Podman on WSL2, which has
+no cgroup "pids" controller. It was dropped.
+
