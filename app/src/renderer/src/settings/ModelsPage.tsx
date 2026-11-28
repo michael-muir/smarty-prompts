@@ -2,7 +2,7 @@
 // straight to the gateway (and the OS keychain) and is cleared from the page; it's never shown or read back.
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { modelOptions as labelled, listedModels } from "../../../../../server/src/model-label.ts";
-import type { ProviderId, ProviderSummary, PublicBot } from "../../../../../server/src/types.ts";
+import type { ComputerStatus, ProviderId, ProviderSummary, PublicBot } from "../../../../../server/src/types.ts";
 import { call } from "../gateway.ts";
 import { Row, Section, Select } from "./controls.tsx";
 import {
@@ -11,6 +11,7 @@ import {
   keyStatus,
   modelChoices,
   providerHint,
+  signinNote,
   takesServerAddress,
 } from "./settings-state.ts";
 
@@ -37,6 +38,17 @@ export function ModelsPage({
   const bot = bots.find((b) => b.id === botId) ?? bots[0];
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [models, setModels] = useState<Models>({ state: "idle" });
+  const [computer, setComputer] = useState<ComputerStatus>();
+  useEffect(() => {
+    let live = true;
+    call("computerStatus").then(
+      (status) => live && setComputer(status),
+      () => {}, // without it there's just no sign-in note
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
   const [note, setNote] = useState<Note>();
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState(bot?.baseUrl ?? "");
@@ -178,7 +190,7 @@ export function ModelsPage({
       )}
 
       <Section title="Model">
-        <Row label="Provider" htmlFor={ids.provider}>
+        <Row label="Provider" htmlFor={ids.provider} description={signinNote(bot.provider, computer)}>
           <Select<ProviderId>
             id={ids.provider}
             value={bot.provider}

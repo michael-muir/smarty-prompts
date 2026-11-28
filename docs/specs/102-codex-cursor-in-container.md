@@ -66,6 +66,8 @@ the same line connection:
 - **Sandbox.** `danger-full-access`: Codex's own Linux sandbox (bubblewrap) doesn't run in an unprivileged
   container, and the container is the sandbox. The approval policy stays `untrusted`, so commands still ask.
 - **Stop.** Ends everything the run started in the container, through its tag.
+- **Cards.** There Codex wraps each command as `/bin/bash -lc '<cmd>'`, so cards show just `<cmd>`. As with the
+  PowerShell form (#96), only that exact form is unwrapped.
 
 ### Cursor in the container (`cursor.ts`)
 
@@ -100,3 +102,20 @@ Without a runtime, Codex and Cursor run on the host as before (#25, #26, #96).
 **Live check,** in container mode on the owner's accounts: a Codex bot and a Cursor bot each reply, resume, run an
 approved command (Linux, `/home/box`), and fail to read the host file. Afterwards the user's own host Codex and
 Cursor still work (`codex login status`, `cursor-agent status`).
+
+## Manual check (2026-11-28)
+
+On the owner's Podman, through a gateway in container mode, with the owner's ChatGPT (Codex) and Cursor accounts:
+
+1. **The image.** It rebuilt once with both CLIs, and the checksums passed.
+2. **A Codex bot** was asked to run `uname -s; pwd; cat /mnt/c/Windows/win.ini; ls /run/signin`.
+   - An approval card appeared for the command.
+   - Output: `Linux`, `/home/box`, "No such file or directory", and `codex` (only its own copy).
+   - The card showed `/bin/bash -lc '…'`, which led to the unwrapping above.
+3. **A Cursor bot**, the same: an approval card, then `Linux`, `/home/box`, "No such file or directory", and
+   `cursor xdg` (its config and its sign-in copy).
+4. **A second message to each** ("the first word of that command?", no tools) resumed the session: "uname".
+5. **Afterwards, on the host:** `codex login status` says "Logged in using ChatGPT", and `cursor-agent status` says
+   "Logged in". The owner's own logins are intact.
+6. **Clean up.** No Cursor process was left on the host, and the test containers were removed.
+

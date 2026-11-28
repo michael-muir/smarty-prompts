@@ -34,9 +34,14 @@ export class LocalFolderComputers implements ComputerManager {
     this.dataDir = dataDir;
   }
 
-  async ensure(botId: string): Promise<BotComputer> {
+  /** Where a bot's workspace folder is (whether or not it exists yet). */
+  folderOf(botId: string): string {
     checkBotId(botId);
-    const workspaceDir = resolve(join(this.dataDir, "bots", botId, "computer"));
+    return resolve(join(this.dataDir, "bots", botId, "computer"));
+  }
+
+  async ensure(botId: string): Promise<BotComputer> {
+    const workspaceDir = this.folderOf(botId);
     // Shared across bots, like Grok Bot's /home/box/agent-data/workflows skills library.
     mkdirSync(join(workspaceDir, "agent-data", "workflows"), { recursive: true });
     return { workspaceDir };

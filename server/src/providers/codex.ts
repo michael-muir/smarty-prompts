@@ -12,8 +12,10 @@
 // A bot mustn't inherit tools that act outside its workspace, so every run switches those off (codexArgs).
 import { execFile } from "node:child_process";
 import { childEnv } from "../child-env.ts";
+import { sandboxLines } from "../container/sandbox.ts";
+import { SIGNIN_MOUNT, signinIn, syncSigninOut } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest } from "../types.ts";
+import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
 import { findExecutable, type Json, type LineConnection, launchSpec, Rpc, spawnLines } from "./stdio-rpc.ts";
 
 /** A connection to one `codex app-server` process. Tests replace it with a scripted server. */
@@ -60,7 +62,7 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
 
 export interface CodexOptions {
   /** Opens the connection for a run in `cwd`, giving up when `signal` fires. Defaults to spawning `codex app-server`. */
-  connect?: (cwd: string, signal: AbortSignal) => Promise<CodexConnection>;
+  connect?: (cwd: string, signal: AbortSignal, sandbox?: SandboxRef) => Promise<CodexConnection>;
   /** The Codex executable: CODEX_PATH, or `codex` on the PATH. */
   command?: string;
   /** How long Stop waits for Codex to end the turn before the process is killed. */
@@ -74,12 +76,14 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 export class CodexProvider implements AgentProvider {
   readonly id = "codex" as const;
   private readonly command: string;
-  private readonly connectFn: (cwd: string, signal: AbortSignal) => Promise<CodexConnection>;
+  private readonly connectFn: (cwd: string, signal: AbortSignal, sandbox?: SandboxRef) => Promise<CodexConnection>;
   private readonly stopGraceMs: number;
 
   constructor(opts: CodexOptions = {}) {
     this.command = opts.command ?? process.env.CODEX_PATH ?? "codex";
-    this.connectFn = opts.connect ?? ((cwd, signal) => this.spawnIsolated(cwd, signal));
+    this.connectFn =
+      opts.connect ??
+      ((cwd, signal, sandbox) => (sandbox ? this.spawnInSandbox(sandbox) : this.spawnIsolated(cwd, signal)));
     this.stopGraceMs = opts.stopGraceMs ?? 2000;
   }
 
@@ -123,7 +127,7 @@ export class CodexProvider implements AgentProvider {
     if (req.signal.aborted) return { status: "interrupted", sessionId: req.sessionId };
     let conn: CodexConnection;
     try {
-      conn = await this.connectFn(req.workspaceDir, req.signal);
+      conn = await this.connectFn(req.workspaceDir, req.signal, req.sandbox);
     } catch (err) {
       if (req.signal.aborted) return { status: "interrupted", sessionId: req.sessionId };
       return { status: "failed", error: `Couldn't start Codex: ${(err as Error).message}` };
@@ -274,9 +278,11 @@ export class CodexProvider implements AgentProvider {
     try {
       await this.initialize(rpc);
       const threadParams: Json = {
-        cwd: req.workspaceDir,
+        cwd: req.sandbox ? req.sandbox.home : req.workspaceDir,
         approvalPolicy: "untrusted",
-        sandbox: "workspace-write",
+        // In the bot's container, the container is the sandbox: Codex's own (bubblewrap) can't run there. Commands
+        // still ask first (untrusted).
+        sandbox: req.sandbox ? "danger-full-access" : "workspace-write",
         developerInstructions: req.instructions,
         ...(req.model ? { model: req.model } : {}),
       };
@@ -306,6 +312,7 @@ export class CodexProvider implements AgentProvider {
       req.signal.removeEventListener("abort", onAbort);
       clearTimeout(graceTimer);
       conn.close();
+      if (req.sandbox?.signinDir) syncSigninOut(req.sandbox.signinDir, "codex");
     }
   }
 
@@ -315,6 +322,22 @@ export class CodexProvider implements AgentProvider {
       capabilities: null,
     });
     rpc.notify("initialized");
+  }
+
+  /**
+   * `codex app-server` in the bot's container (#102), with a home of its own holding the bot's copy of the user's
+   * sign-in: none of the user's config, plugins, MCP servers or history is there to switch off.
+   */
+  private async spawnInSandbox(sandbox: SandboxRef): Promise<CodexConnection> {
+    if (sandbox.signinDir && !signinIn(sandbox.signinDir, "codex")) {
+      throw new Error('Codex isn\'t signed in on this computer. Run "codex login" first.');
+    }
+    return sandboxLines(
+      sandbox,
+      ["codex", "app-server", ...codexArgs([])],
+      { CODEX_HOME: `${SIGNIN_MOUNT}/codex` },
+      "Codex",
+    );
   }
 
   /** Spawns `codex app-server` with the user's plugins, hooks and MCP servers switched off. */
@@ -370,8 +393,10 @@ export function shownCommand(command: string): string {
     /^"?[^"]*?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+(?:'((?:[^']|'')*)'|"([^"]*)")$/i.exec(
       command.trim(),
     );
-  if (!wrapped) return command;
-  return wrapped[1] !== undefined ? wrapped[1].replaceAll("''", "'") : (wrapped[2] ?? command);
+  if (wrapped) return wrapped[1] !== undefined ? wrapped[1].replaceAll("''", "'") : (wrapped[2] ?? command);
+  // In the bot's container (Linux) Codex wraps them as `/bin/bash -lc '<cmd>'`, a quote inside written '\''.
+  const bash = /^(?:\/usr)?\/bin\/(?:bash|sh)\s+-lc\s+'((?:[^']|'\\'')*)'$/.exec(command.trim());
+  return bash?.[1] !== undefined ? bash[1].replaceAll("'\\''", "'") : command;
 }
 
 /** Our approval decision in the shape Codex asked for (the v2 requests, or the legacy ones). */

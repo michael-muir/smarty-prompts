@@ -2,7 +2,9 @@
 // `<cli> exec -i -w <home> [-e NAME]… <container> argv…`. Values reach the command through the CLI's environment,
 // never its command line, where other processes could read them.
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { childEnv } from "../child-env.ts";
+import { type LineConnection, linesFrom } from "../providers/stdio-rpc.ts";
 import type { SandboxRef } from "../types.ts";
 
 /** The variable that tags a command and everything it starts, so a kill can find them all. */
@@ -20,6 +22,23 @@ export function sandboxSpawn(
     env: { ...childEnv(), ...env },
     windowsHide: true,
     stdio: ["pipe", "pipe", "pipe"],
+  });
+}
+
+/** argv in the container as a line connection (an agent CLI's JSON-RPC), killed there too. */
+export function sandboxLines(
+  ref: SandboxRef,
+  argv: readonly string[],
+  env: Readonly<Record<string, string>>,
+  name: string,
+): LineConnection {
+  const tag = randomBytes(8).toString("hex");
+  const child = sandboxSpawn(ref, argv, { env, tag });
+  return linesFrom(child, name, {
+    kill: () => {
+      void sandboxKill(ref, tag);
+      child.kill();
+    },
   });
 }
 

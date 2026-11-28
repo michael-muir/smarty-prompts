@@ -1,6 +1,6 @@
 // The Settings pages' decisions as pure functions: provider hints, key status, model choices, and which providers
 // take a server address.
-import type { ProviderId, ProviderSummary } from "../../../../../server/src/types.ts";
+import type { ComputerStatus, ProviderId, ProviderSummary } from "../../../../../server/src/types.ts";
 
 /** Local servers whose address can be changed (OpenAI-compatible, on this machine or the network). */
 const SERVERS: readonly ProviderId[] = ["ollama", "lmstudio"];
@@ -52,4 +52,16 @@ export function checkServerAddress(
     return { ok: false, error: "The address must start with http:// or https://" };
   }
   return { ok: true, url: text.replace(/\/+$/, "") };
+}
+
+/**
+ * The warning for a Codex or Cursor bot in a container (issue 102): its container holds a copy of the user's sign-in,
+ * which anything the bot runs there could read. None elsewhere.
+ */
+export function signinNote(provider: ProviderId, computer: ComputerStatus | undefined): string | undefined {
+  if (computer?.mode !== "container") return undefined;
+  const name = provider === "codex" ? "Codex" : provider === "cursor" ? "Cursor" : undefined;
+  return name
+    ? `This bot's container holds a copy of your ${name} sign-in. Anything the bot runs there could read it.`
+    : undefined;
 }
