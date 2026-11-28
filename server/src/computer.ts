@@ -7,19 +7,23 @@
 import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import type { SandboxRef } from "./types.ts";
 
 export interface BotComputer {
-  /** Directory the agent treats as its home/workspace. */
+  /** Directory the agent treats as its home/workspace. In a container, it's mounted as the container's home. */
   readonly workspaceDir: string;
+  /** The bot's container, where its commands run (#100). Absent for a plain folder: commands run on the host. */
+  readonly sandbox?: SandboxRef;
 }
 
 export interface ComputerManager {
-  ensure(botId: string): Promise<BotComputer>;
+  /** The bot's computer, made or started if need be; `signal` ends the wait (Stop). */
+  ensure(botId: string, signal?: AbortSignal): Promise<BotComputer>;
   /** Deletes the bot's computer and everything on it. */
   remove(botId: string): Promise<void>;
 }
 
-const checkId = (botId: string) => {
+export const checkBotId = (botId: string) => {
   if (!/^[a-z0-9-]+$/.test(botId)) throw new Error(`Invalid bot id ${botId}`);
 };
 
@@ -31,7 +35,7 @@ export class LocalFolderComputers implements ComputerManager {
   }
 
   async ensure(botId: string): Promise<BotComputer> {
-    checkId(botId);
+    checkBotId(botId);
     const workspaceDir = resolve(join(this.dataDir, "bots", botId, "computer"));
     // Shared across bots, like Grok Bot's /home/box/agent-data/workflows skills library.
     mkdirSync(join(workspaceDir, "agent-data", "workflows"), { recursive: true });
@@ -39,7 +43,7 @@ export class LocalFolderComputers implements ComputerManager {
   }
 
   async remove(botId: string): Promise<void> {
-    checkId(botId); // the id becomes a path: never let it climb out of bots/
+    checkBotId(botId); // the id becomes a path: never let it climb out of bots/
     const botDir = resolve(join(this.dataDir, "bots", botId));
     // A few retries: on Windows a file just closed by a tool can stay locked for a moment.
     await rm(join(botDir, "computer"), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

@@ -743,7 +743,7 @@ export class Gateway {
 
     let outcome: RunOutcome;
     try {
-      const computer = await this.computers.ensure(bot.id);
+      const computer = await this.computers.ensure(bot.id, controller.signal);
       const resumable = session.sessionProvider === provider.id ? session.sessionId : undefined;
       outcome = await provider.run(
         {
@@ -758,6 +758,7 @@ export class Gateway {
           model: bot.model,
           baseUrl: bot.baseUrl,
           workspaceDir: computer.workspaceDir,
+          ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
           instructions: botInstructions(bot),
           signal: controller.signal,
         },

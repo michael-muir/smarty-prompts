@@ -8,6 +8,7 @@ import {
   type BotActivity,
   type CardAnswerIn,
   type CardKind,
+  type ComputerStatus,
   type Feedback,
   isAvatarColor,
   isAvatarShape,
@@ -72,6 +73,8 @@ export interface Calls {
   search: { args: [query: string]; result: SearchResult };
   /** Token and cost totals for the last 7, 30 or 90 days. */
   usage: { args: [days: number]; result: UsageReport };
+  /** Which kind of computer bots get (#100). */
+  computerStatus: { args: []; result: ComputerStatus };
   listModels: { args: [provider: ProviderId]; result: string[] };
   testProvider: { args: [provider: ProviderId, baseUrl?: string, cached?: boolean]; result: ProviderTest };
   setKey: { args: [provider: ProviderId, key: string]; result: undefined };
@@ -224,6 +227,7 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   listProviders: (a): a is [] => a.length === 0,
   search: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,
   usage: (a): a is [number] => a.length === 1 && (a[0] === 7 || a[0] === 30 || a[0] === 90),
+  computerStatus: (a): a is [] => a.length === 0,
   listModels: (a): a is [ProviderId] => a.length === 1 && isProviderId(a[0]),
   testProvider: (a): a is [ProviderId, string?, boolean?] =>
     a.length >= 1 &&

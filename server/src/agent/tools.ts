@@ -14,12 +14,21 @@ import {
 } from "../cards.ts";
 import { labelPath } from "../display-path.ts";
 import { redact } from "../secrets.ts";
-import { CARD_KINDS, type CardAnswer, type CardKind, type CardRequest, type ChoiceRequest } from "../types.ts";
+import {
+  CARD_KINDS,
+  type CardAnswer,
+  type CardKind,
+  type CardRequest,
+  type ChoiceRequest,
+  type SandboxRef,
+} from "../types.ts";
 import type { ToolSpec } from "./model.ts";
-import { defaultShell, runShell, type ShellInfo } from "./shell.ts";
+import { defaultShell, launchInSandbox, runShell, type ShellInfo } from "./shell.ts";
 
 export interface ToolContext {
   workspaceDir: string;
+  /** The bot's container: commands run there (#100). The workspace folder is its home. */
+  sandbox?: SandboxRef;
   signal: AbortSignal;
   /** Asks the user a question with choices; undefined if the run was stopped. Absent where nobody can answer. */
   ask?(request: ChoiceRequest): Promise<string | undefined>;
@@ -29,6 +38,12 @@ export interface ToolContext {
   card?(card: CardRequest): Promise<CardAnswer | undefined>;
   /** The bot's secrets, for the environment of its commands (#20). Never put into output: the loop redacts it. */
   secrets?(): Readonly<Record<string, string>>;
+}
+
+/** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
+export interface RunShape {
+  cardKinds?: readonly CardKind[];
+  inContainer?: boolean;
 }
 
 export interface ToolResult {
@@ -43,9 +58,11 @@ export interface Tool {
   /** A line for the system prompt, when the model needs to know something about this tool. */
   promptNote?: string;
   /** Whether a run offers this tool at all (default: always). */
-  available?(run: { cardKinds?: readonly CardKind[] }): boolean;
+  available?(run: RunShape): boolean;
   /** The spec for one run, when it depends on the run (default: `spec`). */
-  specFor?(run: { cardKinds?: readonly CardKind[] }): ToolSpec;
+  specFor?(run: RunShape): ToolSpec;
+  /** The system prompt line for one run, when it depends on the run (default: `promptNote`). */
+  noteFor?(run: RunShape): string | undefined;
   /** Short label for the status row, like "Running npm test". Paths in it are shown relative to the workspace. */
   summarize(input: Record<string, unknown>, workspaceDir: string): string;
   run(input: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
@@ -58,7 +75,14 @@ const MAX_MATCHES = 200;
 const MAX_SEARCH_FILE_BYTES = 1_000_000;
 const SKIP_DIRS = new Set([".git", "node_modules"]);
 export const SHELL_TIMEOUT_MS = 120_000;
+
 export const SHELL_MAX_OUTPUT = 30_000;
+
+/** The run's sandbox, for a tool that's only called with one. */
+function sandbox(ctx: ToolContext): SandboxRef {
+  if (!ctx.sandbox) throw new Error("No container for this run.");
+  return ctx.sandbox;
+}
 
 export class ToolInputError extends Error {}
 
@@ -321,21 +345,26 @@ export const searchFilesTool: Tool = {
 };
 
 export function shellTool(shell: ShellInfo = defaultShell()): Tool {
-  return {
-    spec: {
-      name: "shell",
-      description: `Run a ${shell.name} command in your workspace. Returns the exit code and output. Times out after ${SHELL_TIMEOUT_MS / 1000} seconds by default.`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          command: { type: "string" },
-          timeout_seconds: { type: "integer", minimum: 1, maximum: 600 },
-        },
-        required: ["command"],
+  // In the bot's container the shell is bash, whatever the host runs.
+  const shellName = (run: RunShape) => (run.inContainer ? "bash" : shell.name);
+  const specOf = (name: string): ToolSpec => ({
+    name: "shell",
+    description: `Run a ${name} command in your workspace. Returns the exit code and output. Times out after ${SHELL_TIMEOUT_MS / 1000} seconds by default.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string" },
+        timeout_seconds: { type: "integer", minimum: 1, maximum: 600 },
       },
+      required: ["command"],
     },
+  });
+  return {
+    spec: specOf(shell.name),
+    specFor: (run) => specOf(shellName(run)),
     readOnly: false,
     promptNote: `The shell tool uses ${shell.name}, so write commands in its syntax.`,
+    noteFor: (run) => `The shell tool uses ${shellName(run)}, so write commands in its syntax.`,
     summarize: (input) => `Running ${short(input.command)}`,
     async run(input, ctx) {
       const command = str(input, "command");
@@ -350,6 +379,7 @@ export function shellTool(shell: ShellInfo = defaultShell()): Tool {
           maxOutput: SHELL_MAX_OUTPUT,
           env: ctx.secrets?.(),
           redact: (text) => redact(text, ctx.secrets?.() ?? {}),
+          ...(ctx.sandbox ? { launch: () => launchInSandbox(sandbox(ctx), command, { ...ctx.secrets?.() }) } : {}),
         },
         shell,
       );

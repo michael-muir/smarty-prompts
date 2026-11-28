@@ -1,8 +1,11 @@
 // Runs one shell command for the agent: PowerShell on Windows, the user's shell elsewhere. Kills the whole process
-// tree on abort or timeout, and caps the captured output.
-import { spawn } from "node:child_process";
+// tree on abort or timeout, and caps the captured output. In a bot's container it runs bash there (#100).
+import { type ChildProcess, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { platform } from "node:os";
 import { childEnv } from "../child-env.ts";
+import { sandboxKill, sandboxSpawn } from "../container/sandbox.ts";
+import type { SandboxRef } from "../types.ts";
 
 export interface ShellOptions {
   cwd: string;
@@ -17,6 +20,8 @@ export interface ShellOptions {
    * survive in halves.
    */
   redact?: (text: string) => string;
+  /** Starts the command somewhere else than the host's shell (the bot's container); `cwd` and `env` are its job. */
+  launch?: () => Launched;
 }
 
 export interface ShellResult {
@@ -60,17 +65,64 @@ export function truncateMiddle(text: string, max: number): string {
   return `${text.slice(0, keep)}\n\n[… ${dropped} characters omitted …]\n\n${text.slice(-keep)}`;
 }
 
+/** A started command, and how to kill it with everything it started. */
+export interface Launched {
+  child: ChildProcess;
+  killTree(): void;
+}
+
+/** Starts `script` in the host's shell, in its own process group (POSIX) so the whole tree can be killed. */
+function launchOnHost(script: string, opts: ShellOptions, shell: ShellInfo): Launched {
+  const windows = platform() === "win32";
+  const child = spawn(shell.command, shell.args(script), {
+    cwd: opts.cwd,
+    env: { ...childEnv(), ...opts.env },
+    detached: !windows,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  // Runs even after the shell itself has exited, because a background child can outlive it (the POSIX process group
+  // stays valid while any member is alive).
+  const killTree = () => {
+    if (child.pid === undefined) return;
+    if (windows) {
+      const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+      killer.on("error", (err) => {
+        console.warn("taskkill failed; killing the shell only", err);
+        child.kill();
+      });
+    } else {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ESRCH") console.warn("couldn't kill the process group", err);
+        child.kill("SIGKILL");
+      }
+    }
+  };
+  return { child, killTree };
+}
+
+/**
+ * Starts `script` with bash inside the bot's container. Killing the `exec` client wouldn't stop the command in the
+ * container, so it carries a tag that its children inherit, and a kill ends every process with that tag.
+ */
+export function launchInSandbox(sandbox: SandboxRef, script: string, env: Record<string, string> = {}): Launched {
+  const tag = randomBytes(8).toString("hex");
+  const child = sandboxSpawn(sandbox, ["bash", "-lc", script], { env, tag });
+  child.stdin?.end(); // nothing to read: a command waiting on input gets end of file, as on the host
+  return {
+    child,
+    killTree: () => {
+      void sandboxKill(sandbox, tag);
+      child.kill();
+    },
+  };
+}
+
 export function runShell(script: string, opts: ShellOptions, shell: ShellInfo = defaultShell()): Promise<ShellResult> {
   return new Promise((resolve) => {
-    const windows = platform() === "win32";
-    const child = spawn(shell.command, shell.args(script), {
-      cwd: opts.cwd,
-      env: { ...childEnv(), ...opts.env },
-      // Own process group on POSIX, so the whole tree can be killed at once.
-      detached: !windows,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const { child, killTree } = opts.launch?.() ?? launchOnHost(script, opts, shell);
 
     let output = "";
     const clean = opts.redact ?? ((text: string) => text);
@@ -103,25 +155,6 @@ export function runShell(script: string, opts: ShellOptions, shell: ShellInfo = 
       resolve({ exitCode: code, output: truncateMiddle(clean(output + extra), opts.maxOutput), timedOut, aborted });
     };
 
-    // Kills the shell and everything it started. Runs even after the shell itself has exited, because a
-    // background child can outlive it (the POSIX process group stays valid while any member is alive).
-    const killTree = () => {
-      if (child.pid === undefined) return;
-      if (windows) {
-        const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-        killer.on("error", (err) => {
-          console.warn("taskkill failed; killing the shell only", err);
-          child.kill();
-        });
-      } else {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== "ESRCH") console.warn("couldn't kill the process group", err);
-          child.kill("SIGKILL");
-        }
-      }
-    };
     const stop = (why: "timeout" | "abort") => {
       if (why === "timeout") timedOut = true;
       else aborted = true;

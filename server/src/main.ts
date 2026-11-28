@@ -1,7 +1,9 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
 import { resolve } from "node:path";
 import { BotRegistry } from "./bots.ts";
-import { LocalFolderComputers } from "./computer.ts";
+import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
+import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts";
+import { ContainerCli } from "./container/runtime.ts";
 import { Gateway } from "./gateway.ts";
 import { createHttpServer } from "./http.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
@@ -10,6 +12,7 @@ import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { TranscriptStore } from "./transcript.ts";
+import type { ComputerStatus } from "./types.ts";
 
 const dataDir = resolve(process.env.DATA_DIR || "../data");
 const port = Number(process.env.PORT || 8787);
@@ -17,15 +20,27 @@ const port = Number(process.env.PORT || 8787);
 const bots = new BotRegistry(dataDir);
 const store = new TranscriptStore(dataDir);
 const credentials = new Credentials(new KeychainKeyStore());
+
+// Each bot's computer: its own container when Docker or Podman is there and running, else a plain folder.
+const cli = new ContainerCli();
+const detected = process.env.BOT_COMPUTER === "folder" ? undefined : await cli.detect();
+const containers = detected?.ok
+  ? new ContainerComputers(dataDir, cli, DEFAULT_IMAGE_DIR, { runtime: detected.runtime })
+  : undefined;
+const computers: ComputerManager = containers ?? new LocalFolderComputers(dataDir);
+const computerStatus: ComputerStatus = detected?.ok
+  ? { mode: "container", runtime: detected.runtime }
+  : detected
+    ? { mode: "folder", reason: detected.reason }
+    : { mode: "folder", reason: "chosen in the gateway's settings", chosen: true };
+console.log(
+  computerStatus.mode === "container"
+    ? `Bot computers: containers (${computerStatus.runtime})`
+    : `Bot computers: plain folders (${computerStatus.reason})`,
+);
 const providers = defaultProviders(dataDir, credentials);
 const modelLists = new ModelLists(providers);
-const gateway = new Gateway(
-  bots,
-  store,
-  providers,
-  new LocalFolderComputers(dataDir),
-  new BotSecrets(new KeychainSecretStore()),
-);
+const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(new KeychainSecretStore()));
 const server = createHttpServer({
   gateway,
   bots,
@@ -33,6 +48,7 @@ const server = createHttpServer({
   providers,
   credentials,
   modelLists,
+  computerStatus,
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -68,7 +84,10 @@ function shutdown(reason: string) {
     endAllNow();
     process.exit(1);
   }, SHUTDOWN_GRACE_MS);
-  void gateway.shutdown().then(() => {
+  void gateway.shutdown().then(async () => {
+    // Containers keep running between runs; they're stopped with the gateway (a few seconds at most), and started
+    // again on the next run. The forced exit stays armed meanwhile.
+    await containers?.stopAll().catch((err: unknown) => console.warn("Couldn't stop the bot containers", err));
     clearTimeout(forced);
     // Agent CLIs still closing would outlive the gateway (Windows doesn't end children with their parent).
     endAllNow();

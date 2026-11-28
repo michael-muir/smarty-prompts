@@ -8,6 +8,7 @@ import type {
   AvatarShape,
   CardAnswerIn,
   CardKind,
+  ComputerStatus,
   Feedback,
   NewBot,
   ProviderId,
@@ -163,6 +164,11 @@ export class GatewayClient {
   /** Each bot's latest message, and the messages that contain `q` (#23). */
   search(q: string): Promise<SearchResult> {
     return this.request("GET", `/search?q=${enc(q)}`);
+  }
+
+  /** Which kind of computer bots get: their own containers, or plain folders and why (#100). */
+  computerStatus(): Promise<ComputerStatus> {
+    return this.request("GET", "/computer");
   }
 
   /** Token and cost totals per day and per bot for the last `days` days (7, 30 or 90). */

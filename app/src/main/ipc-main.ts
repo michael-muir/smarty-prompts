@@ -39,6 +39,7 @@ const HANDLERS: Handlers = {
   answerChoice: (c, [botId, entryId, answer]) => done(c.answerChoice(botId, entryId, answer)),
   listProviders: (c) => c.listProviders(),
   usage: (c, [days]) => c.usage(days),
+  computerStatus: (c) => c.computerStatus(),
   search: (c, [query]) => c.search(query),
   listModels: (c, [provider]) => c.listModels(provider),
   testProvider: (c, [provider, baseUrl, cached]) => c.testProvider(provider, baseUrl, cached),
