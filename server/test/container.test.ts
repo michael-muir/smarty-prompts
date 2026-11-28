@@ -11,9 +11,12 @@ import {
   ContainerComputers,
   containerName,
   createArgs,
+  hostUser,
   imageTag,
+  normImage,
   readInspect,
   sameFolder,
+  WORKSPACE_LABEL,
 } from "../src/container/computers.ts";
 import { ContainerCli, type RunResult } from "../src/container/runtime.ts";
 import type { SandboxRef } from "../src/types.ts";
@@ -33,14 +36,19 @@ const IMAGE = imageTag(DOCKERFILE);
 /** A scripted runtime: containers it knows, with their image, mount and state; every command it was given. */
 class FakeRuntime {
   readonly calls: string[][] = [];
-  readonly containers = new Map<string, { image: string; source: string; running: boolean }>();
+  readonly containers = new Map<string, { image: string; source: string; label: string; running: boolean }>();
   images = new Set<string>();
+  /** The runtime has stopped: every command fails as Docker's would. */
+  down = false;
+  /** inspect answers with output that isn't JSON. */
+  garbledInspect = false;
 
   run = async (args: readonly string[]): Promise<RunResult> => {
     this.calls.push([...args]);
     const ok = (stdout = ""): RunResult => ({ code: 0, stdout, stderr: "" });
     const fail = (stderr: string): RunResult => ({ code: 1, stdout: "", stderr });
     const [cmd, ...rest] = args;
+    if (this.down) return fail("Cannot connect to the Docker daemon. Is the docker daemon running?");
     if (cmd === "info") return ok("{}");
     if (cmd === "image" && rest[0] === "inspect")
       return this.images.has(rest[1] ?? "") ? ok("[]") : fail("no such image");
@@ -51,12 +59,14 @@ class FakeRuntime {
     if (cmd === "container" && rest[0] === "inspect") {
       const c = this.containers.get(rest[1] ?? "");
       if (!c) return fail("no such container");
+      if (this.garbledInspect) return ok("WARN something\n{not json");
       return ok(
         JSON.stringify([
           {
             State: { Running: c.running },
-            Config: { Image: c.image },
-            Mounts: [{ Destination: BOX_HOME, Source: c.source }],
+            // As Podman reports them: the registry prefix on the image, the mount in the machine's own form.
+            Config: { Image: `localhost/${c.image}`, Labels: { [WORKSPACE_LABEL]: c.label } },
+            Mounts: [{ Destination: BOX_HOME, Source: `/mnt/wsl/elsewhere${c.source.length}` }],
           },
         ]),
       );
@@ -64,8 +74,10 @@ class FakeRuntime {
     if (cmd === "create") {
       const name = args[args.indexOf("--name") + 1] ?? "";
       const mount = args[args.indexOf("--mount") + 1] ?? "";
+      if (this.containers.has(name)) return fail(`the container name "${name}" is already in use`);
       const source = /source=([^,]+)/.exec(mount)?.[1] ?? "";
-      this.containers.set(name, { image: args[args.length - 3] ?? "", source, running: false });
+      const label = args.find((a) => a.startsWith(`${WORKSPACE_LABEL}=`))?.slice(WORKSPACE_LABEL.length + 1) ?? "";
+      this.containers.set(name, { image: args[args.length - 3] ?? "", source, label, running: false });
       return ok();
     }
     if (cmd === "start") {
@@ -89,7 +101,7 @@ class FakeRuntime {
 function setup() {
   const fake = new FakeRuntime();
   const cli = new ContainerCli({ command: "podman", run: fake.run });
-  const computers = new ContainerComputers(join(TMP, "data"), cli, DOCKERFILE_DIR);
+  const computers = new ContainerComputers(join(TMP, "data"), cli, DOCKERFILE_DIR, { runtime: "podman" });
   return { fake, cli, computers };
 }
 
@@ -116,7 +128,7 @@ test("containers: the runtime check names what's missing or stopped", async () =
 test("containers: a bot gets its own container, its workspace mounted as its home, safely set up", async () => {
   const { fake, computers } = setup();
   const computer = await computers.ensure("alpha");
-  assert.deepEqual(fake.verbs(), ["image inspect", "build", "container inspect", "create", "start"]);
+  assert.deepEqual(fake.verbs(), ["image inspect", "build", "container inspect", "rm", "create", "start"]);
   const create = fake.calls.find((c) => c[0] === "create") ?? [];
   assert.deepEqual(create, createArgs("alpha", computer.workspaceDir, IMAGE));
   assert.ok(create.includes(`type=bind,source=${computer.workspaceDir},target=${BOX_HOME}`));
@@ -128,7 +140,8 @@ test("containers: a bot gets its own container, its workspace mounted as its hom
     shell: "bash",
   });
 
-  // Running and up to date: nothing to do but check. A second bot gets a container of its own.
+  // Running and up to date, as Podman reports it (localhost/ image, its own mount form, our label): nothing to do
+  // but check. A second bot gets a container of its own.
   fake.calls.length = 0;
   await computers.ensure("alpha");
   assert.deepEqual(fake.verbs(), ["container inspect"]);
@@ -153,7 +166,7 @@ test("containers: a stopped container is started; an out-of-date one is replaced
   await computers.ensure("gamma");
   assert.deepEqual(fake.verbs(), ["container inspect", "rm", "create", "start"]);
   assert.equal(fake.containers.get(name)?.image, IMAGE);
-  assert.ok(sameFolder(fake.containers.get(name)?.source ?? "", workspaceDir));
+  assert.equal(fake.containers.get(name)?.label, workspaceDir);
 
   fake.calls.length = 0;
   fake.containers.delete(name);
@@ -176,7 +189,7 @@ test("containers: reading inspect output, and matching the mount however the run
         { State: { Running: true }, ImageName: "img", Mounts: [{ Destination: BOX_HOME, Source: "/x" }] },
       ]),
     ),
-    { running: true, image: "img", mountSource: "/x" },
+    { running: true, image: "img", mountSource: "/x", workspace: "" },
   );
   assert.equal(readInspect("not json"), undefined);
   assert.ok(sameFolder("/mnt/d/GitHub/data/bots/a/computer", "D:\\GitHub\\data\\bots\\a\\computer"));
@@ -219,4 +232,69 @@ test("containers: the shell tool runs bash inside the container, secrets by name
   assert.ok(!printed.args.join(" ").includes("s3cret-value"), "its value isn't");
   assert.deepEqual(printed.args.slice(-4), ["smartyprompts-x", "bash", "-lc", "echo hi"]);
   assert.equal(printed.token, "[secret API_TOKEN]", "the value reached the CLI's environment (and output is redacted)");
+});
+
+test("containers: an unreadable inspect or a leftover name doesn't block a bot; Stop ends a long setup", async () => {
+  const { fake, computers } = setup();
+  await computers.ensure("eps");
+  fake.garbledInspect = true;
+  fake.calls.length = 0;
+  await computers.ensure("eps");
+  assert.deepEqual(fake.verbs(), ["container inspect", "rm", "create", "start"], "replaced, not a name conflict");
+  fake.garbledInspect = false;
+
+  // A first build that takes long: Stop ends the run's wait; the build goes on and the next run uses it.
+  const slow = new FakeRuntime();
+  let finishBuild: () => void = () => {};
+  const built = new Promise<void>((r) => {
+    finishBuild = r;
+  });
+  const run = slow.run;
+  slow.run = async (args) => {
+    if (args[0] === "build") await built;
+    return run(args);
+  };
+  const waiting = new ContainerComputers(
+    join(TMP, "data2"),
+    new ContainerCli({ command: "podman", run: slow.run }),
+    DOCKERFILE_DIR,
+  );
+  const stop = new AbortController();
+  const first = waiting.ensure("zeta", stop.signal);
+  stop.abort();
+  await assert.rejects(first, /Stopped/);
+  finishBuild();
+  const next = await waiting.ensure("zeta");
+  assert.ok(next.sandbox);
+  assert.equal(slow.calls.filter((c) => c[0] === "build").length, 1, "built once");
+});
+
+test("containers: a bot can be deleted while the runtime is stopped", async () => {
+  const { fake, computers } = setup();
+  await computers.ensure("eta");
+  fake.down = true;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await computers.remove("eta");
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test("containers: image names compare without registry prefixes; a comma path is refused clearly", () => {
+  assert.equal(normImage("localhost/smartyprompts-box:abc"), "smartyprompts-box:abc");
+  assert.equal(normImage("docker.io/library/debian:bookworm"), "debian:bookworm");
+  assert.equal(normImage("smartyprompts-box:abc"), "smartyprompts-box:abc");
+  assert.throws(() => createArgs("a", "C:\\Users\\Smith, John\\data", IMAGE), /comma/);
+});
+
+test("containers: commands run as the host user only where the runtime would leave root's files", () => {
+  assert.equal(hostUser("podman", "linux"), undefined, "rootless Podman maps root to the user");
+  assert.equal(hostUser("docker", "win32"), undefined, "Docker Desktop maps ownership itself");
+  if (process.platform === "linux" && process.getuid?.() !== 0) {
+    assert.match(hostUser("docker", "linux") ?? "", /^\d+:\d+$/);
+  }
+  assert.ok(createArgs("a", "/data/a", IMAGE, "1000:1000").join(" ").includes("--user 1000:1000"));
+  assert.ok(!createArgs("a", "/data/a", IMAGE).includes("--user"));
 });

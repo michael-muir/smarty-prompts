@@ -24,11 +24,15 @@ const credentials = new Credentials(new KeychainKeyStore());
 // Each bot's computer: its own container when Docker or Podman is there and running, else a plain folder.
 const cli = new ContainerCli();
 const detected = process.env.BOT_COMPUTER === "folder" ? undefined : await cli.detect();
-const containers = detected?.ok ? new ContainerComputers(dataDir, cli, DEFAULT_IMAGE_DIR) : undefined;
+const containers = detected?.ok
+  ? new ContainerComputers(dataDir, cli, DEFAULT_IMAGE_DIR, { runtime: detected.runtime })
+  : undefined;
 const computers: ComputerManager = containers ?? new LocalFolderComputers(dataDir);
 const computerStatus: ComputerStatus = detected?.ok
   ? { mode: "container", runtime: detected.runtime }
-  : { mode: "folder", reason: detected ? detected.reason : "plain folders were chosen (BOT_COMPUTER=folder)" };
+  : detected
+    ? { mode: "folder", reason: detected.reason }
+    : { mode: "folder", reason: "chosen in the gateway's settings", chosen: true };
 console.log(
   computerStatus.mode === "container"
     ? `Bot computers: containers (${computerStatus.runtime})`
@@ -81,9 +85,10 @@ function shutdown(reason: string) {
     process.exit(1);
   }, SHUTDOWN_GRACE_MS);
   void gateway.shutdown().then(async () => {
-    clearTimeout(forced);
-    // Containers keep running between runs; they're stopped with the gateway, and started again on the next run.
+    // Containers keep running between runs; they're stopped with the gateway (a few seconds at most), and started
+    // again on the next run. The forced exit stays armed meanwhile.
     await containers?.stopAll().catch((err: unknown) => console.warn("Couldn't stop the bot containers", err));
+    clearTimeout(forced);
     // Agent CLIs still closing would outlive the gateway (Windows doesn't end children with their parent).
     endAllNow();
     process.exit(0);

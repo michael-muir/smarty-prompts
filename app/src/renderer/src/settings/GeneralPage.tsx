@@ -91,5 +91,6 @@ export function computerDescription(status: ComputerStatus | "loading" | "unknow
     // Until issues 101 and 102 move them in, the CLI-based providers still run on this computer.
     return "Each bot gets its own Linux container. Bots on API and local models run their commands there; Claude, Codex and Cursor bots still run on this computer for now.";
   }
+  if (status.chosen) return "Bots work in a folder on this computer.";
   return `Bots work in a folder on this computer: ${status.reason}. Install Docker or Podman for a container per bot.`;
 }

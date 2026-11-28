@@ -17,7 +17,8 @@ export interface BotComputer {
 }
 
 export interface ComputerManager {
-  ensure(botId: string): Promise<BotComputer>;
+  /** The bot's computer, made or started if need be; `signal` ends the wait (Stop). */
+  ensure(botId: string, signal?: AbortSignal): Promise<BotComputer>;
   /** Deletes the bot's computer and everything on it. */
   remove(botId: string): Promise<void>;
 }

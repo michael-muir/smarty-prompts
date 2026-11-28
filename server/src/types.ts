@@ -391,7 +391,10 @@ export interface AgentProvider {
 }
 
 /** Which kind of computer bots get (#100), for Settings: their own containers, or plain folders and why. */
-export type ComputerStatus = { mode: "container"; runtime: "docker" | "podman" } | { mode: "folder"; reason: string };
+export type ComputerStatus =
+  | { mode: "container"; runtime: "docker" | "podman" }
+  /** `chosen`: folders were picked on purpose, not for want of a runtime. */
+  | { mode: "folder"; reason: string; chosen?: boolean };
 
 /**
  * A bot's container, as plain data a run carries (#100): how to reach it. container/sandbox.ts runs commands in it.

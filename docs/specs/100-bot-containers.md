@@ -117,6 +117,27 @@ see them.
 Containers keep running between runs, for speed. The gateway's shutdown stops them (`<cli> stop -t 2`), and the
 next `ensure` starts them again. #29 replaces this with idle sleep.
 
+### Review changes
+
+- **When a container is up to date.** A container counts as up to date when its image and its folder match.
+  - **The image.** It's compared without registry prefixes. Podman reports `localhost/smartyprompts-box:…`, which
+    made every run recreate the container.
+  - **The folder.** It's compared by the label `smartyprompts.workspace=<path>`, set when the container is created.
+    Runtimes report mounts in their own form, such as Podman's `/mnt/d/…` and Docker Desktop's
+    `/run/desktop/mnt/host/…`. Containers from before the label fall back to comparing the mount.
+- **Replacing.** Before a create, `rm -f` always clears the name, so an unreadable inspect can't end in a name
+  conflict.
+- **The host user.** On Linux with rootful Docker, commands run as the host user (`--user uid:gid`), so the files
+  they write stay the user's. Rootless Podman and the Windows and macOS runtimes map ownership themselves.
+- **Commas.** A data folder whose path has a comma is refused with a clear message. `--mount` is comma-separated,
+  and Podman can't quote a field; a test showed the path mangled.
+- **Stop during setup.** `ensure(botId, signal)` ends the run's wait on Stop. The setup (a first build can take
+  minutes) goes on, shared, for the next run.
+- **Deleting a bot.** It works while the runtime is stopped: a warning is logged and the folder is still removed.
+- **Shutdown.** Stopping the containers has its own short deadline (4 s), and the forced exit stays armed until it's
+  done.
+- **Folders chosen on purpose** (`chosen`) read "Bots work in a folder on this computer.", with no install hint.
+
 ## Interfaces
 
 ```ts
@@ -145,6 +166,7 @@ needs a runtime and the network for the first image build.
 On Podman 5.8 (rootless, WSL2) on the owner's machine:
 
 1. **`container.live.ts` passes.**
+   - A second run keeps the same container: the same id, after the Podman image-name fix.
    - The image builds, and the bot runs Debian in `/home/box` with its own hostname.
    - A marker file on the host, next to the workspace, can't be found from inside.
    - `/tmp` writes stay in the container.

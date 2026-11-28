@@ -19,8 +19,20 @@ export function imageTag(dockerfile: string): string {
 
 export const containerName = (botId: string) => `smartyprompts-${botId}`;
 
-/** The arguments that create a bot's container. */
-export function createArgs(botId: string, workspaceDir: string, image: string): string[] {
+/** The label that records which folder a container mounts, as we gave it (runtimes report mounts in their own form). */
+export const WORKSPACE_LABEL = "smartyprompts.workspace";
+
+/**
+ * The arguments that create a bot's container. `user` ("uid:gid") runs its commands as the host's user, where the
+ * runtime would otherwise make the files they write root's on the host (Docker on Linux).
+ */
+export function createArgs(botId: string, workspaceDir: string, image: string, user?: string): string[] {
+  // --mount is comma-separated, and Podman can't quote a field, so a comma in the path can't be mounted.
+  if (workspaceDir.includes(",")) {
+    throw new Error(
+      `The bots' data folder (${workspaceDir}) has a comma in its path, which Docker and Podman can't mount. Move it to a path without one.`,
+    );
+  }
   return [
     "create",
     "--name",
@@ -29,6 +41,9 @@ export function createArgs(botId: string, workspaceDir: string, image: string): 
     botId,
     "--label",
     `smartyprompts.bot=${botId}`,
+    "--label",
+    `${WORKSPACE_LABEL}=${workspaceDir}`,
+    ...(user ? ["--user", user] : []),
     "--mount",
     `type=bind,source=${workspaceDir},target=${BOX_HOME}`,
     "-w",
@@ -45,6 +60,13 @@ interface Inspected {
   running: boolean;
   image: string;
   mountSource: string;
+  /** The folder we created it with (our label); "" for one made before the label. */
+  workspace: string;
+}
+
+/** An image name without the registry prefixes runtimes add (Podman: localhost/; Docker Hub: docker.io/library/). */
+export function normImage(name: string): string {
+  return name.replace(/^(localhost\/|docker\.io\/library\/|docker\.io\/)/, "");
 }
 
 /** What `inspect` says about a container, in the parts we compare; undefined if it can't be read. */
@@ -55,7 +77,7 @@ export function readInspect(json: string): Inspected | undefined {
     if (typeof first !== "object" || first === null) return undefined;
     const c = first as {
       State?: { Running?: boolean };
-      Config?: { Image?: string };
+      Config?: { Image?: string; Labels?: Record<string, string> | null };
       ImageName?: string;
       Mounts?: { Destination?: string; Source?: string }[];
     };
@@ -64,6 +86,7 @@ export function readInspect(json: string): Inspected | undefined {
       running: c.State?.Running === true,
       image: c.Config?.Image ?? c.ImageName ?? "",
       mountSource: mount?.Source ?? "",
+      workspace: c.Config?.Labels?.[WORKSPACE_LABEL] ?? "",
     };
   } catch {
     return undefined;
@@ -89,23 +112,35 @@ export class ContainerComputers implements ComputerManager {
   /** One ensure at a time per bot: two runs starting together mustn't both create its container. */
   private readonly pending = new Map<string, Promise<BotComputer>>();
 
-  constructor(dataDir: string, cli: ContainerCli, dockerfileDir: string) {
+  /** The host user to run commands as ("uid:gid"), where the runtime would make root's files otherwise. */
+  private readonly user: string | undefined;
+
+  constructor(
+    dataDir: string,
+    cli: ContainerCli,
+    dockerfileDir: string,
+    opts: { runtime?: "docker" | "podman"; user?: string } = {},
+  ) {
     this.folders = new LocalFolderComputers(dataDir);
     this.cli = cli;
     this.dockerfileDir = dockerfileDir;
+    this.user = opts.user ?? hostUser(opts.runtime ?? "docker");
   }
 
-  ensure(botId: string): Promise<BotComputer> {
+  ensure(botId: string, signal?: AbortSignal): Promise<BotComputer> {
     try {
       checkBotId(botId);
     } catch (err) {
       return Promise.reject(err);
     }
-    const running = this.pending.get(botId);
-    if (running) return running;
-    const work = this.ensureNow(botId).finally(() => this.pending.delete(botId));
-    this.pending.set(botId, work);
-    return work;
+    let work = this.pending.get(botId);
+    if (!work) {
+      work = this.ensureNow(botId).finally(() => this.pending.delete(botId));
+      this.pending.set(botId, work);
+    }
+    // Stop ends this wait at once. The setup itself (a first image build can take minutes) carries on, shared, so
+    // the next run finds it done.
+    return signal ? untilAborted(work, signal) : work;
   }
 
   private async ensureNow(botId: string): Promise<BotComputer> {
@@ -114,12 +149,15 @@ export class ContainerComputers implements ComputerManager {
     const name = containerName(botId);
     const found = await this.cli.attempt(["container", "inspect", name]);
     const current = found.code === 0 ? readInspect(found.stdout) : undefined;
-    const fresh = current !== undefined && current.image === image && sameFolder(current.mountSource, workspaceDir);
+    const fresh =
+      current !== undefined &&
+      normImage(current.image) === normImage(image) &&
+      (current.workspace ? current.workspace === workspaceDir : sameFolder(current.mountSource, workspaceDir));
     if (!fresh) {
-      // Missing, or out of date (a new image, or the data folder moved). Its files are in the workspace, so an old
-      // one is simply replaced.
-      if (current) await this.cli.must(["rm", "-f", name]);
-      await this.cli.must(createArgs(botId, workspaceDir, image));
+      // Missing, out of date (a new image, or the data folder moved), or not readable. Its files are in the
+      // workspace, so whatever has the name is simply replaced.
+      await this.cli.attempt(["rm", "-f", name]);
+      await this.cli.must(createArgs(botId, workspaceDir, image, this.user));
     }
     if (!fresh || !current.running) await this.cli.must(["start", name]);
     return { workspaceDir, sandbox: this.sandbox(name) };
@@ -151,17 +189,50 @@ export class ContainerComputers implements ComputerManager {
     checkBotId(botId);
     const r = await this.cli.attempt(["rm", "-f", containerName(botId)]);
     if (r.code !== 0 && !/no such container|no container with name/i.test(r.stderr)) {
-      throw new Error(`Couldn't remove the bot's container: ${r.stderr.trim()}`);
+      // The runtime may be stopped. The bot still goes: a container left behind holds only a mount of a folder
+      // that's being deleted, and a new bot with this id replaces it (ensure clears the name first).
+      console.warn(`Couldn't remove ${containerName(botId)}: ${r.stderr.trim()}`);
     }
     await this.folders.remove(botId);
   }
 
   /** Stops every bot container (the gateway's shutdown); the next ensure starts them again. */
-  async stopAll(): Promise<void> {
-    const r = await this.cli.attempt(["ps", "-q", "--filter", "label=smartyprompts.bot"]);
+  async stopAll(timeoutMs = 4000): Promise<void> {
+    const r = await this.cli.attempt(["ps", "-q", "--filter", "label=smartyprompts.bot"], timeoutMs);
     const ids = r.stdout.split(/\s+/).filter(Boolean);
-    if (ids.length) await this.cli.attempt(["stop", "-t", "2", ...ids], 30_000);
+    if (ids.length) await this.cli.attempt(["stop", "-t", "1", ...ids], timeoutMs);
   }
+}
+
+/**
+ * "uid:gid" of the host's user where commands should run as them: rootful Docker on Linux makes the files a root
+ * command writes in the mount root's on the host. Rootless Podman maps root to the user already, and Docker Desktop
+ * and the Podman machine (Windows, macOS) map ownership themselves.
+ */
+export function hostUser(runtime: "docker" | "podman", platform = process.platform): string | undefined {
+  if (runtime !== "docker" || platform !== "linux") return undefined;
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  return uid === undefined || gid === undefined || uid === 0 ? undefined : `${uid}:${gid}`;
+}
+
+/** `work`, or a rejection as soon as `signal` fires. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("Stopped."));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new Error("Stopped."));
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 /** The repo's image folder, from the server's own location. */

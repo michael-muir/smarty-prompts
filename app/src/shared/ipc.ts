@@ -1,5 +1,4 @@
 // The contract between the renderer and the main process: call names with their argument and result types,
-
 // stream events, and the checks main runs on everything the renderer sends.
 import type { BotPatch, ProviderTest, UsageReport } from "../../../server/src/client/gateway-client.ts";
 import type { StreamState } from "../../../server/src/client/subscribe.ts";

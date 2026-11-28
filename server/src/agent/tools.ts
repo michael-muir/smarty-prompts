@@ -76,12 +76,13 @@ const MAX_SEARCH_FILE_BYTES = 1_000_000;
 const SKIP_DIRS = new Set([".git", "node_modules"]);
 export const SHELL_TIMEOUT_MS = 120_000;
 
+export const SHELL_MAX_OUTPUT = 30_000;
+
 /** The run's sandbox, for a tool that's only called with one. */
 function sandbox(ctx: ToolContext): SandboxRef {
   if (!ctx.sandbox) throw new Error("No container for this run.");
   return ctx.sandbox;
 }
-export const SHELL_MAX_OUTPUT = 30_000;
 
 export class ToolInputError extends Error {}
 

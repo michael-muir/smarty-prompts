@@ -29,6 +29,12 @@ test("containers, live: a bot's commands stay in its container", { skip, timeout
   try {
     const { workspaceDir, sandbox } = await computers.ensure("live-a");
     assert.ok(sandbox, "a container, not a folder");
+    // Up to date as the runtime reports it: a second run keeps the same container (not a new one each time).
+    const idOf = async () =>
+      (await cli.must(["container", "inspect", "--format", "{{.Id}}", containerName("live-a")])).trim();
+    const firstId = await idOf();
+    await computers.ensure("live-a");
+    assert.equal(await idOf(), firstId, "the same container");
 
     const os = await sh(sandbox, "grep '^ID=' /etc/os-release; pwd; hostname");
     assert.match(os.output, /ID=debian/);

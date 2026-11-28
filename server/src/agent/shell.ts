@@ -1,6 +1,5 @@
 // Runs one shell command for the agent: PowerShell on Windows, the user's shell elsewhere. Kills the whole process
-// tree on abort or timeout, and caps the captured output.
-
+// tree on abort or timeout, and caps the captured output. In a bot's container it runs bash there (#100).
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { platform } from "node:os";
