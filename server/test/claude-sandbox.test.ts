@@ -7,7 +7,15 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeProvider, summarizeTool } from "../src/providers/claude.ts";
-import { claudeSpawner, containerEnv, moveSessionIn, projectDir } from "../src/providers/claude-sandbox.ts";
+import {
+  claudeSpawner,
+  containerArg,
+  containerEnv,
+  hostPath,
+  moveSessionIn,
+  moveSessionOut,
+  projectDir,
+} from "../src/providers/claude-sandbox.ts";
 import type { SandboxRef } from "../src/types.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "claude-sandbox-"));
@@ -159,4 +167,58 @@ test("claude in a container: the image's Claude Code is the SDK's version", () =
     pkg.dependencies["@anthropic-ai/claude-agent-sdk"],
     "update container/box/Dockerfile with the SDK",
   );
+});
+
+test("claude in a container: back on a folder, a container session moves out to the user's Claude home, once", () => {
+  const claudeHome = join(TMP, "user-claude-out");
+  const workspace = join(TMP, "bots", "out", "computer");
+  const inside = join(workspace, ".claude", "projects", "-home-box");
+  mkdirSync(inside, { recursive: true });
+  writeFileSync(join(inside, "sess-9.jsonl"), "{}\n");
+  assert.equal(moveSessionOut(workspace, "sess-9", HOME, claudeHome), true);
+  assert.ok(existsSync(join(claudeHome, "projects", projectDir(workspace), "sess-9.jsonl")));
+  assert.equal(moveSessionOut(workspace, "sess-9", HOME, claudeHome), false, "once");
+});
+
+test("claude in a container: a session under a shortened folder name is still found", () => {
+  const claudeHome = join(TMP, "user-claude-long");
+  const workspace = join(TMP, "bots", "x".repeat(150), "computer");
+  // Claude Code shortens a long name and adds a hash: the start stays the same.
+  const shortened = `${projectDir(workspace).slice(0, 200)}-abc123`;
+  mkdirSync(join(claudeHome, "projects", shortened), { recursive: true });
+  writeFileSync(join(claudeHome, "projects", shortened, "sess-long.jsonl"), "{}\n");
+  assert.equal(moveSessionIn(workspace, "sess-long", HOME, claudeHome), true);
+});
+
+test("claude in a container: paths that leave home aren't shown as this computer's; arguments and proxies map", () => {
+  const sandbox: SandboxRef = { cli: "podman", container: "c", home: HOME, shell: "bash" };
+  assert.equal(hostPath(sandbox, TMP, "/home/box/../../etc/passwd"), "/etc/passwd");
+  assert.equal(
+    summarizeTool("Write", { file_path: "/home/box/../../etc/passwd" }, { workspaceDir: TMP, sandbox }),
+    "Writing /etc/passwd",
+  );
+  assert.equal(containerArg(join(TMP, "sub", "dir"), TMP, HOME), "/home/box/sub/dir");
+  assert.equal(containerArg("--model", TMP, HOME), "--model");
+  const env = containerEnv(
+    { https_proxy: "http://p:8080", NO_PROXY: "localhost", NODE_EXTRA_CA_CERTS: "C:ca.pem" },
+    HOME,
+  );
+  assert.deepEqual(Object.keys(env).sort(), ["HOME", "NO_PROXY", "https_proxy"]);
+});
+
+test("claude in a container: Stop that came before the start still ends Claude Code", async () => {
+  const fake = join(TMP, "fake-cli-slow.mjs");
+  writeFileSync(fake, "setTimeout(() => {}, 30000);\n");
+  const sandbox: SandboxRef = { cli: process.execPath, cliArgs: [fake], container: "c", home: HOME, shell: "bash" };
+  const stop = new AbortController();
+  stop.abort();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const proc = claudeSpawner(sandbox, TMP)({ command: "claude", args: [], cwd: TMP, env: {}, signal: stop.signal });
+    await new Promise<void>((resolve) => proc.on("exit", () => resolve()));
+    assert.equal(proc.killed, true);
+  } finally {
+    console.warn = warn;
+  }
 });

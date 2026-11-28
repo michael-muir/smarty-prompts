@@ -61,6 +61,32 @@ the bot's folder, kept across restarts and recreation (#100); resume and fork wo
 - **The system prompt.** It tells Claude its computer is Linux, with the workspace as its home.
 - **Settings.** The "Bot computers" description no longer lists Claude among the bots still on this computer.
 
+### Review changes
+
+- **Claude Code's stderr** is drained, so a full pipe can't stall it. Its last lines are logged when it stops with
+  an error (a stopped container, a missing binary); the SDK doesn't read stderr from a custom process.
+- **Moving a session** can't throw out of the run: a failure is logged, and Claude Code says plainly if it can't find
+  the session.
+- **Sessions move both ways.** A bot back on a plain folder (no runtime any more) has its container session copied
+  out to the user's `~/.claude`, where Claude Code on the host looks.
+- **Long workspace paths.** Where Claude Code shortened a long folder name, the session is found in the project
+  folder that starts like it.
+- **Labels.** Container paths are normalized (`..` resolved) before mapping. One that leaves home shows as the
+  container path it is, never as a file on this computer.
+- **Stop while starting.** A run already stopped as Claude Code starts kills it at once, and the abort listener goes
+  when it exits.
+- **Proxies.** `HTTP(S)_PROXY`, `NO_PROXY` and `ALL_PROXY` pass in, matched in any case. A CA bundle named by path
+  doesn't: that path is on the host.
+- **Host paths in arguments.** Arguments under the workspace map to `/home/box/…` too.
+
+**Accepted: the bot can edit its own session history.** Claude Code's sessions live in the workspace (its home), so
+the bot can read and change them, which it couldn't when they were in the user's `~/.claude`.
+
+- **Why keep them there.** Keeping them in the container instead, outside the mount, would lose every conversation
+  whenever the container is recreated (a new image, #100).
+- **What's at stake.** They hold only that bot's own conversation, and the bot already shapes its context through
+  its own files. A tampered history affects only that bot's next replies.
+
 ## Interfaces
 
 ```ts

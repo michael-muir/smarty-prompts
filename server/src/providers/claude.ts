@@ -11,10 +11,12 @@
 //   AskUserQuestion      -> choice cards (claude-questions.ts)
 //   show_card (MCP)      -> widget and form cards, when the app can show them (claude-cards.ts)
 //   request_secret, run_command (MCP) -> secret cards, and commands that use secrets with their output redacted
+import { posix } from "node:path";
 import { type Options, query, type SDKAssistantMessage, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { apiErrorMessage } from "../agent/openai-compatible.ts";
 import { short } from "../agent/tools.ts";
 import { childEnv } from "../child-env.ts";
+import { BOX_HOME } from "../container/computers.ts";
 import { labelPath } from "../display-path.ts";
 import { NotConfiguredError } from "../errors.ts";
 import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
@@ -27,7 +29,7 @@ import {
   SHOW_CARD_TOOL,
 } from "./claude-cards.ts";
 import { ASK_USER_QUESTION, answerQuestions } from "./claude-questions.ts";
-import { claudeSpawner, hostPath, moveSessionIn } from "./claude-sandbox.ts";
+import { claudeSpawner, hostPath, inHome, moveSessionIn, moveSessionOut } from "./claude-sandbox.ts";
 
 /** Where a run's tools act: the workspace on the host, and its container when the bot has one (#101). */
 export interface Where {
@@ -108,8 +110,17 @@ export class ClaudeProvider implements AgentProvider {
       secrets: req.secrets ?? (() => ({})),
     });
     const where: Where = { workspaceDir: req.workspaceDir, ...(req.sandbox ? { sandbox: req.sandbox } : {}) };
-    // In the bot's container Claude Code keeps its sessions in the workspace: one from before moves in, once.
-    if (req.sandbox && req.sessionId) moveSessionIn(req.workspaceDir, req.sessionId, req.sandbox.home);
+    // In the bot's container Claude Code keeps its sessions in the workspace; on the host, in the user's ~/.claude.
+    // A session moves to where this run's Claude Code will look, once (a bot newly in a container, or back out).
+    if (req.sessionId) {
+      try {
+        if (req.sandbox) moveSessionIn(req.workspaceDir, req.sessionId, req.sandbox.home);
+        else moveSessionOut(req.workspaceDir, req.sessionId, BOX_HOME);
+      } catch (err) {
+        // The run goes on: Claude Code says plainly if it can't find the session.
+        console.warn(`Couldn't move Claude session ${req.sessionId} for ${req.botId}:`, err);
+      }
+    }
     const options: Options = {
       cwd: req.workspaceDir,
       model: req.model || DEFAULT_CLAUDE_MODEL,
@@ -405,8 +416,10 @@ export function summarizeTool(tool: string, input: Record<string, unknown>, at: 
   // it, and as written when they're elsewhere in the container (they aren't paths on this computer).
   const file = (v: unknown) => {
     if (!sandbox) return labelPath(workspaceDir, v);
-    const mapped = hostPath(sandbox, workspaceDir, v);
-    return typeof v === "string" && mapped === v && v.startsWith("/") ? short(v) : labelPath(workspaceDir, mapped);
+    // An absolute container path outside its home isn't in the workspace: shown as it is in the container. (Not
+    // judged by the mapped path: on Linux and macOS the workspace's own paths start with "/" too.)
+    if (typeof v === "string" && v.startsWith("/") && !inHome(sandbox, v)) return short(posix.normalize(v));
+    return labelPath(workspaceDir, hostPath(sandbox, workspaceDir, v));
   };
   switch (tool) {
     case SHOW_CARD_TOOL:
