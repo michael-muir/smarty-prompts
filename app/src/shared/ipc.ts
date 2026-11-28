@@ -20,6 +20,7 @@ import {
   type ProviderId,
   type ProviderSummary,
   type PublicBot,
+  SLEEP_CHOICES,
   type TranscriptEntry,
 } from "../../../server/src/types.ts";
 import type { AppSettings } from "./settings.ts";
@@ -249,7 +250,7 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
       a.length === 1 &&
       typeof s === "object" &&
       s !== null &&
-      (s.sleepAfterMinutes === null || [15, 30, 60, 240].includes(s.sleepAfterMinutes as number))
+      (s.sleepAfterMinutes === null || (SLEEP_CHOICES as readonly unknown[]).includes(s.sleepAfterMinutes))
     );
   },
   listModels: (a): a is [ProviderId] => a.length === 1 && isProviderId(a[0]),

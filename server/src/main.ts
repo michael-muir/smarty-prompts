@@ -33,7 +33,9 @@ const sleep = detected?.ok
 const containers = detected?.ok
   ? new ContainerComputers(dataDir, cli, DEFAULT_IMAGE_DIR, {
       runtime: detected.runtime,
-      ...(sleep ? { onUse: (botId: string) => sleep.used(botId) } : {}),
+      ...(sleep
+        ? { onUse: (botId: string) => sleep.used(botId), settled: (botId: string) => sleep.settled(botId) }
+        : {}),
     })
   : undefined;
 const computers: ComputerManager = containers ?? new LocalFolderComputers(dataDir);

@@ -34,13 +34,16 @@ export function ComputerView({
 
   useEffect(() => closeButton.current?.focus(), []);
 
-  // While the view is open the computer isn't idle: it mustn't fall asleep under the user (issue 29).
+  // While the view shows the desktop the computer isn't idle: it mustn't fall asleep under the user (issue 29).
+  const showing = phase.phase === "settled";
   useEffect(() => {
+    if (!showing) return;
     const touch = () =>
       call("touchBotComputer", botId).catch((err: unknown) => console.warn("Couldn't keep the computer awake:", err));
+    touch();
     const timer = setInterval(touch, TOUCH_EVERY_MS);
     return () => clearInterval(timer);
-  }, [botId]);
+  }, [botId, showing]);
 
   useEffect(() => {
     let live = true;

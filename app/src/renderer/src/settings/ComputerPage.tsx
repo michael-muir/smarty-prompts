@@ -1,6 +1,6 @@
 // Settings › Computer (issue 29): what bots' computers are (containers or plain folders), and how long an idle one
 // waits before it sleeps, as in the reference (reference/screens/23-settings-Computer.png).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ComputerSettings, ComputerStatus } from "../../../../../server/src/types.ts";
 import { call } from "../gateway.ts";
 import {
@@ -17,6 +17,13 @@ export function ComputerPage() {
   const [computer, setComputer] = useState<ComputerStatus | "loading" | "unknown">("loading");
   const [settings, setSettings] = useState<ComputerSettings>();
   const [problem, setProblem] = useState<string>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     let live = true;
     call("computerStatus").then(
@@ -34,8 +41,12 @@ export function ComputerPage() {
 
   const change = (value: SleepValue) => {
     setProblem(undefined);
-    call("setComputerSettings", { sleepAfterMinutes: sleepMinutes(value) }).then(setSettings, (err: unknown) =>
-      setProblem(err instanceof Error ? err.message : String(err)),
+    call("setComputerSettings", { sleepAfterMinutes: sleepMinutes(value) }).then(
+      (s) => mounted.current && setSettings(s),
+      (err: unknown) => {
+        if (mounted.current) setProblem(err instanceof Error ? err.message : String(err));
+        else console.warn("Couldn't save the sleep setting:", err);
+      },
     );
   };
 

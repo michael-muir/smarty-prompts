@@ -58,6 +58,8 @@ export class SleepWatch {
   private readonly began: number;
   private timer: ReturnType<typeof setInterval> | undefined;
   private checking = false;
+  /** Stops in flight: a run that starts meanwhile waits for its stop, then starts the computer again. */
+  private readonly stopping = new Map<string, Promise<unknown>>();
 
   constructor(opts: {
     cli: ContainerCli;
@@ -77,6 +79,11 @@ export class SleepWatch {
   /** The bot's computer is in use now: a run, a wake, the live view. */
   used(botId: string): void {
     this.lastUse.set(botId, this.now());
+  }
+
+  /** Resolves once the bot's computer isn't being put to sleep, so a new run never lands on a stopping container. */
+  async settled(botId: string): Promise<void> {
+    await this.stopping.get(botId);
   }
 
   start(): void {
@@ -105,13 +112,20 @@ export class SleepWatch {
         "--format",
         '{{.Label "smartyprompts.bot"}}',
       ]);
-      if (listed.code !== 0) return [];
+      if (listed.code !== 0) {
+        console.warn(`Couldn't list the bot computers to check for sleep: ${listed.stderr.trim()}`);
+        return [];
+      }
       const idleFor = minutes * 60_000;
       const asleep: string[] = [];
       for (const botId of listed.stdout.split(/\s+/).filter((id) => /^[a-z0-9-]+$/.test(id))) {
         const last = this.lastUse.get(botId) ?? this.began;
         if (this.isBusy(botId) || this.now() - last < idleFor) continue;
-        const r = await this.cli.attempt(["stop", "-t", "2", `smartyprompts-${botId}`], 30_000);
+        // Set before any await: a run arriving from here on waits for the stop (see settled).
+        const stopped = this.cli.attempt(["stop", "-t", "2", `smartyprompts-${botId}`], 30_000);
+        const done = stopped.catch(() => undefined).finally(() => this.stopping.delete(botId));
+        this.stopping.set(botId, done);
+        const r = await stopped;
         if (r.code === 0) asleep.push(botId);
         else console.warn(`Couldn't put ${botId}'s computer to sleep: ${r.stderr.trim()}`);
       }

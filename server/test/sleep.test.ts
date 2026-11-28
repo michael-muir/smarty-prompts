@@ -131,3 +131,34 @@ test("sleep: the routes read and change the setting; the live view's touch marks
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("sleep: a run arriving while its computer is being stopped waits for the stop", async () => {
+  let release: (() => void) | undefined;
+  const run = async (args: readonly string[]): Promise<RunResult> => {
+    if (args[0] === "ps") return { code: 0, stdout: "slow\n", stderr: "" };
+    await new Promise<void>((r) => {
+      release = r;
+    });
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  let clock = 0;
+  const w = new SleepWatch({
+    cli: new ContainerCli({ command: "podman", run }),
+    settings: new ComputerSettingsStore(join(TMP, "d")),
+    isBusy: () => false,
+    now: () => clock,
+  });
+  clock = 31 * MIN;
+  const checking = w.check();
+  while (!release) await new Promise((r) => setImmediate(r)); // the stop has begun
+  let settled = false;
+  const waiting = w.settled("slow").then(() => {
+    settled = true;
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, "still stopping");
+  release();
+  await waiting;
+  assert.deepEqual(await checking, ["slow"]);
+  await w.settled("other");
+});

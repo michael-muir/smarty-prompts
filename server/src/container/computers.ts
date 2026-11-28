@@ -185,6 +185,7 @@ export class ContainerComputers implements ComputerManager {
 
   /** Told whenever a bot's computer is used. */
   private readonly onUse: (botId: string) => void;
+  private readonly settled: (botId: string) => Promise<void>;
   /** Resolves once a container's desktop listens. */
   private readonly ready: (container: string, signal?: AbortSignal) => Promise<void>;
   /** The host user to run commands as ("uid:gid"), where the runtime would make root's files otherwise. */
@@ -201,9 +202,12 @@ export class ContainerComputers implements ComputerManager {
       ready?: (container: string, signal?: AbortSignal) => Promise<void>;
       /** Told whenever a bot's computer is used, for sleep (#29). */
       onUse?: (botId: string) => void;
+      /** Resolves once the computer isn't being put to sleep (#29). */
+      settled?: (botId: string) => Promise<void>;
     } = {},
   ) {
     this.onUse = opts.onUse ?? (() => {});
+    this.settled = opts.settled ?? (async () => {});
     this.ready =
       opts.ready ??
       (async (container, signal) => {
@@ -235,6 +239,7 @@ export class ContainerComputers implements ComputerManager {
   }
 
   private async ensureNow(botId: string): Promise<BotComputer> {
+    await this.settled(botId);
     const { workspaceDir } = await this.folders.ensure(botId);
     const image = await this.ensureImage();
     const name = containerName(botId);
