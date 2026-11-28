@@ -236,16 +236,21 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
 
   switch (`${method} ${parts.slice(2).join("/") || ""}`) {
     case "GET computer":
-      return send(res, 200, await botComputer(d.computers, bot.id, false));
+      return send(res, 200, await botComputer(d.computers, bot.id));
 
-    case "POST computer/wake":
+    case "POST computer/wake": {
+      // Waking can take minutes (a first image build): it stops if the app goes away.
+      const gone = new AbortController();
+      res.on("close", () => gone.abort());
       try {
-        return send(res, 200, await botComputer(d.computers, bot.id, true));
+        return send(res, 200, await botComputer(d.computers, bot.id, gone.signal));
       } catch (err) {
+        if (gone.signal.aborted) return;
         return send(res, 502, {
           error: `Couldn't wake the bot's computer: ${err instanceof Error ? err.message : err}`,
         });
       }
+    }
 
     case "GET transcript":
       return send(res, 200, d.store.list(bot.id, since));
@@ -552,19 +557,23 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
-/** A bot's computer as the panel sees it; `wake` starts it first (and makes it if need be). */
+/**
+ * A bot's computer as the panel sees it. With `wake` (a signal for the request), it's started first, made if need be;
+ * without, it's only read: its state, and its desktop when it's running (none if that can't be read just now).
+ */
 async function botComputer(
   computers: ComputerManager | undefined,
   botId: string,
-  wake: boolean,
+  wake?: AbortSignal,
 ): Promise<BotComputerStatus> {
-  if (!computers?.status || !computers.desktop) return { kind: "folder" };
-  if (wake) {
-    const { port, password } = await computers.desktop(botId);
-    return { kind: "container", state: "awake", desktop: { url: `ws://127.0.0.1:${port}`, password } };
-  }
+  if (!computers?.status || !computers.desktop || !computers.desktopInfo) return { kind: "folder" };
+  const desktopOf = ({ port, password }: { port: number; password: string }) => ({
+    url: `ws://127.0.0.1:${port}`,
+    password,
+  });
+  if (wake) return { kind: "container", state: "awake", desktop: desktopOf(await computers.desktop(botId, wake)) };
   const state = await computers.status(botId);
   if (state !== "awake") return { kind: "container", state };
-  const { port, password } = await computers.desktop(botId);
-  return { kind: "container", state, desktop: { url: `ws://127.0.0.1:${port}`, password } };
+  const found = await computers.desktopInfo(botId).catch(() => undefined);
+  return found ? { kind: "container", state, desktop: desktopOf(found) } : { kind: "container", state };
 }

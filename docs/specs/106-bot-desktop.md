@@ -69,11 +69,36 @@ connection (localhost, or with its token).
 
 There's no desktop, and `GET` says `{kind: "folder"}`.
 
+### Review changes
+
+**The start script.**
+
+- **Bash.** It's bash, so `wait -n` stops the container as soon as any part exits; `sh` (dash) has no `wait -n` and
+  would wait for all of them.
+- **Restarts.** It clears Xvfb's lock from the last run: `/tmp` survives a restart. This was found by the live test
+  once `wait -n` worked: a restarted container's desktop exited at once.
+- **Any user.** It writes only under `/tmp`: the password file in a private temp folder, and the desktop's settings
+  and caches in `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` there, not the bot's workspace. So it runs as whichever user
+  the container does: the host user on Docker for Linux (#100), who can't write `/run`.
+
+**The image tag** hashes every file in the build folder (the Dockerfile and `desktop.sh`), so a changed script means
+a new image.
+
+**Reading versus waking.**
+
+- **`GET` only reads.** It reads the state and, for a running container, its port and password (`desktopInfo`).
+  It never recreates a container mid-run or starts an image build. Only waking (and a run) may.
+- **A failed read** reports the state without a desktop, not an error.
+- **Waking stops if the app goes away.** The request's close aborts the wait.
+
+**The password's characters** are picked evenly (`randomInt`).
+
 ## Interfaces
 
 ```ts
 ContainerComputers.desktop(botId: string, signal?: AbortSignal): Promise<{ port: number; password: string }>
 ContainerComputers.status(botId: string): Promise<"absent" | "asleep" | "awake">
+ContainerComputers.desktopInfo(botId: string): Promise<{ port: number; password: string } | undefined>  // read only
 GET  /bots/:id/computer       → BotComputerStatus
 POST /bots/:id/computer/wake  → BotComputerStatus
 type BotComputerStatus =

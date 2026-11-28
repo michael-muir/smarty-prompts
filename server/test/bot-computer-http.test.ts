@@ -35,6 +35,12 @@ class FakeContainers implements ComputerManager {
     this.states.set(botId, "awake");
     return { port: 41234, password: "Pw3dEf7h" };
   }
+  /** Reading only: a status check must never wake or make anything. */
+  async desktopInfo(botId: string): Promise<{ port: number; password: string } | undefined> {
+    this.reads++;
+    return this.states.get(botId) === "awake" ? { port: 41234, password: "Pw3dEf7h" } : undefined;
+  }
+  reads = 0;
 }
 
 async function setup(computers: ComputerManager | undefined) {
@@ -75,6 +81,13 @@ test("bot computer: absent, then woken with its desktop; asleep shows no desktop
       state: "awake",
       desktop: { url: "ws://127.0.0.1:41234", password: "Pw3dEf7h" },
     });
+    // A status check of a running computer reads its desktop without waking or remaking anything.
+    assert.deepEqual(await t.call("GET", "/bots/nova/computer"), {
+      kind: "container",
+      state: "awake",
+      desktop: { url: "ws://127.0.0.1:41234", password: "Pw3dEf7h" },
+    });
+    assert.equal(containers.reads, 1);
     containers.states.set("nova", "asleep");
     assert.deepEqual(await t.call("GET", "/bots/nova/computer"), { kind: "container", state: "asleep" });
   } finally {

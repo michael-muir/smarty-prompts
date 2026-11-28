@@ -13,6 +13,7 @@ import {
   createArgs,
   hostUser,
   imageTag,
+  imageTagOf,
   normImage,
   readInspect,
   readPassword,
@@ -361,4 +362,26 @@ test("desktop: a bot's computer reads absent, asleep or awake", async () => {
   assert.equal(readPassword(JSON.stringify([{ Config: { Env: ["A=1", "VNC_PASSWORD=Ab3dEf7h"] } }])), "Ab3dEf7h");
   assert.equal(readPassword("[]"), undefined);
   assert.match(vncPassword(), /^[A-Za-z0-9]{8}$/);
+});
+
+test("desktop: the image tag follows every build input, and a status read never remakes a container", async () => {
+  const dir = join(TMP, "tag-box");
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "Dockerfile"), "FROM scratch\n");
+  writeFileSync(join(dir, "desktop.sh"), "echo one\n");
+  const before = imageTagOf(dir);
+  writeFileSync(join(dir, "desktop.sh"), "echo two\n");
+  assert.notEqual(imageTagOf(dir), before, "a changed script means a new image");
+
+  const { fake, computers } = setup();
+  await computers.ensure("info");
+  const c = fake.containers.get(containerName("info"));
+  assert.ok(c);
+  c.layout = "1"; // out of date: only a wake or a run may replace it
+  fake.calls.length = 0;
+  assert.ok(await computers.desktopInfo("info"));
+  assert.deepEqual(fake.verbs(), ["port", "container inspect"], "read only");
+  c.running = false;
+  assert.equal(await computers.desktopInfo("info"), undefined, "not running: no desktop");
 });

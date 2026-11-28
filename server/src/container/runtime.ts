@@ -12,8 +12,10 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Runs the CLI with `args` and collects its output; never throws for a non-zero exit. */
-/** `env` is added to the CLI's own environment (values the command line mustn't show). */
+/**
+ * Runs the CLI with `args` and collects its output; never throws for a non-zero exit. `env` is added to the CLI's own
+ * environment (values the command line mustn't show).
+ */
 export type Runner = (
   args: readonly string[],
   opts?: { timeoutMs?: number; env?: Readonly<Record<string, string>> },

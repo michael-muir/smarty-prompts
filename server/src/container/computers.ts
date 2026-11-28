@@ -1,7 +1,7 @@
 // Bot computers as containers (#100): one per bot, its workspace folder mounted as /home/box, kept running between
 // runs. Commands reach it through `exec`; files live in the mounted folder, so they outlast the container.
-import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { createHash, randomInt } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BotComputer, ComputerManager } from "../computer.ts";
 import { checkBotId, LocalFolderComputers } from "../computer.ts";
@@ -14,8 +14,21 @@ export const BOX_HOME = "/home/box";
 const BUILD_TIMEOUT_MS = 15 * 60_000;
 
 /** The image's tag: a changed Dockerfile gets a new one, so it's rebuilt. */
-export function imageTag(dockerfile: string): string {
-  return `smartyprompts-box:${createHash("sha256").update(dockerfile).digest("hex").slice(0, 12)}`;
+export function imageTag(dockerfile: string, ...others: readonly string[]): string {
+  const h = createHash("sha256").update(dockerfile);
+  for (const o of others) h.update("\0").update(o);
+  return `smartyprompts-box:${h.digest("hex").slice(0, 12)}`;
+}
+
+/** The image's tag from every file in its build folder (the Dockerfile and what it copies), in name order. */
+export function imageTagOf(dir: string): string {
+  const names = readdirSync(dir)
+    .filter((n) => n !== "Dockerfile")
+    .sort();
+  return imageTag(
+    readFileSync(join(dir, "Dockerfile"), "utf8"),
+    ...names.map((n) => `${n}\0${readFileSync(join(dir, n), "utf8")}`),
+  );
 }
 
 export const containerName = (botId: string) => `smartyprompts-${botId}`;
@@ -26,7 +39,8 @@ export const DESKTOP_PORT = 6080;
 /** A new VNC password: VNC uses at most 8 characters. */
 export function vncPassword(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  return Array.from(randomBytes(8), (b) => chars[b % chars.length]).join("");
+  // randomInt picks each character evenly (a byte modulo the length would favour some).
+  return Array.from({ length: 8 }, () => chars[randomInt(chars.length)]).join("");
 }
 
 /**
@@ -217,8 +231,7 @@ export class ContainerComputers implements ComputerManager {
   /** Builds the image once per gateway (and only when the runtime doesn't have it). */
   private ensureImage(): Promise<string> {
     this.image ??= (async () => {
-      const dockerfile = readFileSync(join(this.dockerfileDir, "Dockerfile"), "utf8");
-      const tag = imageTag(dockerfile);
+      const tag = imageTagOf(this.dockerfileDir);
       const has = await this.cli.attempt(["image", "inspect", tag]);
       if (has.code !== 0) {
         console.log(`Building the bot computer image ${tag} (once; this takes a minute)…`);
@@ -243,11 +256,24 @@ export class ContainerComputers implements ComputerManager {
   /** Wakes the bot's computer (making it if need be) and returns where its desktop is and its password. */
   async desktop(botId: string, signal?: AbortSignal): Promise<{ port: number; password: string }> {
     await this.ensure(botId, signal);
+    const found = await this.desktopInfo(botId);
+    if (!found) throw new Error("The bot's desktop isn't available.");
+    return found;
+  }
+
+  /**
+   * Where a running container's desktop is, and its password, read without changing anything: a status check mustn't
+   * recreate a container mid-run or start an image build. Undefined when it isn't running or can't be read.
+   */
+  async desktopInfo(botId: string): Promise<{ port: number; password: string } | undefined> {
+    checkBotId(botId);
     const name = containerName(botId);
-    const port = Number(/:(\d+)\s*$/m.exec(await this.cli.must(["port", name, String(DESKTOP_PORT)]))?.[1]);
-    const password = readPassword(await this.cli.must(["container", "inspect", name]));
-    if (!Number.isInteger(port) || port <= 0 || !password) throw new Error("The bot's desktop isn't available.");
-    return { port, password };
+    const mapped = await this.cli.attempt(["port", name, String(DESKTOP_PORT)]);
+    const inspected = await this.cli.attempt(["container", "inspect", name]);
+    if (mapped.code !== 0 || inspected.code !== 0) return undefined;
+    const port = Number(/:(\d+)\s*$/m.exec(mapped.stdout)?.[1]);
+    const password = readPassword(inspected.stdout);
+    return Number.isInteger(port) && port > 0 && password ? { port, password } : undefined;
   }
 
   private sandbox(name: string, signinDir: string): SandboxRef {
