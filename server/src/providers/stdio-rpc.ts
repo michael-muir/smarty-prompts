@@ -160,6 +160,18 @@ export function linesFrom(
   };
 }
 
+/** Resolves when the connection's process has exited, or after `ms` (it's killed by then). */
+export function exited(conn: LineConnection, ms = EXIT_GRACE_MS + 2000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+    conn.onExit(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 /** JSON-RPC over a LineConnection: requests, notifications, and answering the server's requests. */
 export class Rpc {
   private next = 1;

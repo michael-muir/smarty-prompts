@@ -91,12 +91,46 @@ With a sandbox, the connection is `cursor-agent acp` inside the container:
 
 Without a runtime, Codex and Cursor run on the host as before (#25, #26, #96).
 
+## Review changes
+
+**The sign-in.**
+
+- **Which side changed** is told by content, not by file times: a hash of what was last copied in. File times differ
+  between the host and the container's VM, whose clock can drift after sleep. The bot's copy is never overwritten
+  while it holds a refresh not yet written back.
+- **Write-back only for the same account.** A copy goes back only when it's a valid sign-in for the same account as
+  the user's: Codex's `account_id` and ID token `sub`, Cursor's access token `sub`. Anything a bot writes in place
+  of its copy is refused and logged, and the user's file stays as it is.
+- **Only after the CLI has exited,** so a half-written file is never read.
+- **One run at a time, per CLI.** Codex runs in containers take turns, and so do Cursor runs, so two bots can't
+  refresh the same rotating token at once. Stop ends the wait.
+  - **The case that remains:** the user's own CLI refreshing during a bot's run. The bot's copy then holds a
+    refresh token the server has already replaced, and that bot (not the user) is asked to sign in again on its next
+    refresh.
+- **No sign-in file.** The message says the CLI may keep its sign-in in the system keyring, which bots can't use.
+
+**Planted config.**
+
+- **Codex.** Its home in the sign-in folder is cleaned to an allowlist before each run: `auth.json`, sessions, logs,
+  its state databases. A `config.toml` with MCP servers or a provider, hooks, rules or `AGENTS.md` the bot planted
+  are gone before Codex reads them.
+- **Cursor.** Its config folder is cleaned the same way: sessions, `acp-config.json` (ours) and its caches. Its home
+  is a fresh `/run/signin/home` each run, not the workspace, so user-level hooks, `mcp.json`, plugins and an approval
+  mode the bot planted don't carry over.
+- **What still applies.** Project-level hooks in the workspace are still refused (#26).
+
+**Other changes.**
+
+- **Codex resume.** A thread Codex can't find (a bot newly in a container, or back out) starts a new one, rather than
+  failing every message.
+- **No sign-in folder.** Codex refuses a container without one, as Cursor does.
+
 ## Test plan
 
 | Acceptance criterion | Shown by |
 | --- | --- |
-| Codex and Cursor run inside the container | `signin-cli.test.ts`: with a sandbox, the providers start their CLI through `exec` with the env above and container paths; live check |
-| The sign-in works there; Settings warns | `signin.test.ts`: copied in when newer, written back in place when refreshed, removed for other providers; live check (a reply from each); the Models page note |
+| Codex and Cursor run inside the container | `signin-cli.test.ts`: a fake runtime records `exec … codex app-server` and `cursor-agent acp`, their environment and tag, the sign-in copied in and planted config gone; `codex.test.ts` and `cursor.test.ts` (container paths, the sandbox mode); live check |
+| The sign-in works there; Settings warns | `signin.test.ts`: copied in when the user's changed, a refresh written back in place, a bot's write of another account or garbage refused, cleared for other providers, runs taking turns; `settings-pages.test.ts` (the note); live check |
 | Neither can read or write the host | live check: each asked to `cat /mnt/c/Windows/win.ini` gets "No such file" |
 
 **Live check,** in container mode on the owner's accounts: a Codex bot and a Cursor bot each reply, resume, run an

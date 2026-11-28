@@ -482,3 +482,36 @@ test("codex: in the bot's container the thread works in its home, with the conta
     ["/home/box", "danger-full-access", "untrusted"],
   );
 });
+
+test("codex: a thread this Codex doesn't have (a bot newly in a container) starts a new one, not a failure", async () => {
+  class NoSuchThread extends ScriptedServer {
+    override send(line: string): void {
+      const msg = JSON.parse(line) as Json;
+      if (msg.method === "thread/resume") {
+        this.emit({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "thread not found" } });
+        return;
+      }
+      super.send(line);
+    }
+  }
+  const server = new NoSuchThread(SCRIPTS.reply);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const outcome = await new CodexProvider({ connect: async () => server }).run(
+      {
+        botId: "b",
+        botName: "B",
+        prompt: "hi",
+        workspaceDir: "/w",
+        instructions: "",
+        sessionId: "old",
+        signal: new AbortController().signal,
+      },
+      { emit: () => {}, requestApproval: async () => ({ allow: true }) },
+    );
+    assert.deepEqual(outcome, { status: "finished", sessionId: "thread-new" });
+  } finally {
+    console.warn = warn;
+  }
+});

@@ -32,7 +32,15 @@ import type { ChatMessage } from "../agent/model.ts";
 import { SessionStore } from "../agent/sessions.ts";
 import { childEnv } from "../child-env.ts";
 import { sandboxLines } from "../container/sandbox.ts";
-import { SIGNIN_MOUNT, signinIn, syncSigninOut } from "../container/signin.ts";
+import {
+  CURSOR_KEEPS,
+  hostSigninFile,
+  keepOnly,
+  oneAtATime,
+  SIGNIN_MOUNT,
+  signinIn,
+  syncSigninOut,
+} from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
 import type {
   AgentProvider,
@@ -43,7 +51,7 @@ import type {
   RunRequest,
   SandboxRef,
 } from "../types.ts";
-import { EXIT_GRACE_MS, findExecutable, type Json, type LineConnection, Rpc, spawnLines } from "./stdio-rpc.ts";
+import { EXIT_GRACE_MS, exited, findExecutable, type Json, type LineConnection, Rpc, spawnLines } from "./stdio-rpc.ts";
 
 /** Where and how a Cursor process starts: its home folder, and the model it's to use (none: Cursor's default). */
 export interface CursorLaunch {
@@ -65,6 +73,8 @@ export interface CursorOptions {
   command?: string;
   /** How long Stop waits for Cursor to end the turn before the process is killed. */
   stopGraceMs?: number;
+  /** The user's sign-in file on this computer (default: where the CLI keeps it); tests point it elsewhere. */
+  hostSignin?: string;
 }
 
 const isRecord = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -194,6 +204,7 @@ export class CursorProvider implements AgentProvider {
   private readonly command: string;
   private readonly connectFn: (cwd: string, signal: AbortSignal, launch: CursorLaunch) => Promise<LineConnection>;
   private readonly stopGraceMs: number;
+  private readonly hostSignin: string;
   private turnLog: SessionStore | undefined;
 
   constructor(opts: CursorOptions) {
@@ -204,6 +215,7 @@ export class CursorProvider implements AgentProvider {
       ((cwd, _signal, launch) =>
         launch.sandbox ? this.spawnInSandbox(launch.sandbox, launch.model) : this.spawnIsolated(cwd, launch));
     this.stopGraceMs = opts.stopGraceMs ?? 2000;
+    this.hostSignin = opts.hostSignin ?? hostSigninFile("cursor");
   }
 
   /** Each session's turns, as text, for forks. Under the bots' Cursor home; created on first use. */
@@ -263,6 +275,19 @@ export class CursorProvider implements AgentProvider {
   }
 
   async run(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
+    // In containers, Cursor runs take turns: two refreshing the same rotating token at once could kill the login.
+    if (req.sandbox) {
+      return oneAtATime(
+        "cursor",
+        req.signal,
+        () => this.runNow(req, cb),
+        () => ({ status: "interrupted", sessionId: req.sessionId }),
+      );
+    }
+    return this.runNow(req, cb);
+  }
+
+  private async runNow(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
     if (req.signal.aborted) return { status: "interrupted", sessionId: req.sessionId };
     const hooks = workspaceHooks(req.workspaceDir);
     if (hooks) {
@@ -501,7 +526,11 @@ export class CursorProvider implements AgentProvider {
       req.signal.removeEventListener("abort", onAbort);
       clearTimeout(graceTimer);
       conn.close();
-      if (req.sandbox?.signinDir) syncSigninOut(req.sandbox.signinDir, "cursor");
+      // A refresh is written back only once Cursor has exited: never a half-written file.
+      if (req.sandbox?.signinDir) {
+        await exited(conn);
+        syncSigninOut(req.sandbox.signinDir, "cursor", this.hostSignin);
+      }
     }
   }
 
@@ -511,16 +540,21 @@ export class CursorProvider implements AgentProvider {
    */
   private async spawnInSandbox(sandbox: SandboxRef, model: string | undefined): Promise<LineConnection> {
     if (!sandbox.signinDir) throw new Error("The bot's container has no sign-in folder.");
-    if (!signinIn(sandbox.signinDir, "cursor")) {
+    // The bot can write in its sign-in folder: whatever it planted (hooks, MCP servers, plugins, an approval mode)
+    // goes before Cursor reads it. Its home is a fresh folder there each run, so nothing user-level carries over.
+    keepOnly(join(sandbox.signinDir, "cursor"), CURSOR_KEEPS);
+    rmSync(join(sandbox.signinDir, "home"), { recursive: true, force: true });
+    mkdirSync(join(sandbox.signinDir, "home"), { recursive: true });
+    if (!signinIn(sandbox.signinDir, "cursor", this.hostSignin)) {
       throw new Error('Cursor isn\'t signed in on this computer. Run "cursor-agent login" first.');
     }
-    // The config folder is the sign-in folder's `cursor`: chooseModel writes it from here, as `<home>/.cursor`.
+    // The config folder is the sign-in folder's `cursor`: the chosen model goes in it from here.
     chooseModelIn(join(sandbox.signinDir, "cursor"), model);
     return sandboxLines(
       sandbox,
       ["cursor-agent", "acp"],
       {
-        HOME: sandbox.home,
+        HOME: `${SIGNIN_MOUNT}/home`,
         XDG_CONFIG_HOME: `${SIGNIN_MOUNT}/xdg`,
         CURSOR_CONFIG_DIR: `${SIGNIN_MOUNT}/cursor`,
       },
