@@ -1,6 +1,6 @@
 // Bot computers as containers (#100): one per bot, its workspace folder mounted as /home/box, kept running between
 // runs. Commands reach it through `exec`; files live in the mounted folder, so they outlast the container.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BotComputer, ComputerManager } from "../computer.ts";
@@ -20,8 +20,20 @@ export function imageTag(dockerfile: string): string {
 
 export const containerName = (botId: string) => `smartyprompts-${botId}`;
 
-/** Mounts and settings a container is created with; a container of another layout is replaced. 2: the sign-in mount. */
-export const LAYOUT = "2";
+/** The desktop's WebSocket port inside the container (websockify in desktop.sh). */
+export const DESKTOP_PORT = 6080;
+
+/** A new VNC password: VNC uses at most 8 characters. */
+export function vncPassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  return Array.from(randomBytes(8), (b) => chars[b % chars.length]).join("");
+}
+
+/**
+ * Mounts and settings a container is created with; a container of another layout is replaced. 2: the sign-in mount.
+ * 3: the desktop (#106), its WebSocket port published on 127.0.0.1 and its VNC password.
+ */
+export const LAYOUT = "3";
 const LAYOUT_LABEL = "smartyprompts.layout";
 
 /** The label that records which folder a container mounts, as we gave it (runtimes report mounts in their own form). */
@@ -65,9 +77,13 @@ export function createArgs(
     BOX_HOME,
     "--security-opt",
     "no-new-privileges",
+    // The desktop's WebSocket, on a free port of this computer, reachable only from it (#106).
+    "-p",
+    `127.0.0.1::${DESKTOP_PORT}`,
+    // Its VNC password: the value comes from the CLI's environment, never this command line.
+    "-e",
+    "VNC_PASSWORD",
     image,
-    "sleep",
-    "infinity",
   ];
 }
 
@@ -106,6 +122,18 @@ export function readInspect(json: string): Inspected | undefined {
       workspace: c.Config?.Labels?.[WORKSPACE_LABEL] ?? "",
       layout: c.Config?.Labels?.[LAYOUT_LABEL] ?? "",
     };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The VNC password a container was created with, from its inspect output (Config.Env). */
+export function readPassword(json: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    const first = (Array.isArray(parsed) ? parsed[0] : parsed) as { Config?: { Env?: string[] } } | undefined;
+    const entry = first?.Config?.Env?.find((e) => e.startsWith("VNC_PASSWORD="));
+    return entry?.slice("VNC_PASSWORD=".length) || undefined;
   } catch {
     return undefined;
   }
@@ -178,7 +206,9 @@ export class ContainerComputers implements ComputerManager {
       // Missing, out of date (a new image, or the data folder moved), or not readable. Its files are in the
       // workspace, so whatever has the name is simply replaced.
       await this.cli.attempt(["rm", "-f", name]);
-      await this.cli.must(createArgs(botId, workspaceDir, image, this.user, signinDir));
+      await this.cli.must(createArgs(botId, workspaceDir, image, this.user, signinDir), undefined, {
+        VNC_PASSWORD: vncPassword(),
+      });
     }
     if (!fresh || !current.running) await this.cli.must(["start", name]);
     return { workspaceDir, sandbox: this.sandbox(name, signinDir) };
@@ -200,6 +230,24 @@ export class ContainerComputers implements ComputerManager {
       throw err;
     });
     return this.image;
+  }
+
+  /** Whether the bot's container exists, and whether it's running. */
+  async status(botId: string): Promise<"absent" | "asleep" | "awake"> {
+    checkBotId(botId);
+    const found = await this.cli.attempt(["container", "inspect", containerName(botId)]);
+    const current = found.code === 0 ? readInspect(found.stdout) : undefined;
+    return !current ? "absent" : current.running ? "awake" : "asleep";
+  }
+
+  /** Wakes the bot's computer (making it if need be) and returns where its desktop is and its password. */
+  async desktop(botId: string, signal?: AbortSignal): Promise<{ port: number; password: string }> {
+    await this.ensure(botId, signal);
+    const name = containerName(botId);
+    const port = Number(/:(\d+)\s*$/m.exec(await this.cli.must(["port", name, String(DESKTOP_PORT)]))?.[1]);
+    const password = readPassword(await this.cli.must(["container", "inspect", name]));
+    if (!Number.isInteger(port) || port <= 0 || !password) throw new Error("The bot's desktop isn't available.");
+    return { port, password };
   }
 
   private sandbox(name: string, signinDir: string): SandboxRef {

@@ -40,7 +40,8 @@ It then waits. If any of them exits, the script exits, the container stops, and 
   from it.
 - **The password.** `-e VNC_PASSWORD` sets a random 8-character password per container (VNC passwords are at most
   8). It's generated when the container is created and read back from `inspect` (`Config.Env`) when needed, so it
-  survives a gateway restart. It's never logged or shown in the transcript.
+  survives a gateway restart. It's never logged or shown in the transcript. Commands in the container can see it in their environment (it's the container's own). That
+  gives a bot the password to its own desktop only, not a way onto this computer.
 - **The display.** Every command run in the container gets `DISPLAY=:1` (`sandboxSpawn`), so graphical programs show
   on the desktop.
 
@@ -87,3 +88,14 @@ type BotComputerStatus =
 | A desktop over VNC per container, only from this computer, with a password | `container.test.ts`: create arguments (`-p 127.0.0.1::6080`, a `VNC_PASSWORD`, layout 3); `desktop()` reads the port and password; `container.live.ts`: the desktop's processes run, the port answers a WebSocket upgrade on 127.0.0.1, and VNC asks for a password |
 | Graphical programs appear on it | `container.live.ts`: a command sees `DISPLAY=:1`, and `xdpyinfo` (or `xterm` started) works on it |
 | The gateway wakes it and returns the address; folder mode says none | `http` tests of `GET` and `POST /wake` with a fake manager; `container.test.ts` |
+
+## Manual check (2026-11-28)
+
+On the owner's Podman (rootless, WSL2):
+
+1. **A test container of the new image** ran `Xvfb`, `openbox`, `tint2`, `x11vnc` and `websockify`. `DISPLAY=:1`
+   answered `xdpyinfo`, and the password file is root-only.
+2. **From this computer,** a WebSocket to the published `127.0.0.1:<port>` got `RFB 003.008`. The only security type
+   offered was 2, the VNC password.
+3. **`container.live.ts` passes** with the desktop checks added, in about 44 s, along with all of #100's checks.
+

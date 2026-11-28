@@ -41,6 +41,35 @@ test("containers, live: a bot's commands stay in its container", { skip, timeout
     assert.match(os.output, /\/home\/box/);
     assert.match(os.output, /live-a/);
 
+    // Its desktop (#106): running, used by graphical commands, and served on this computer over VNC with a password.
+    const desk = await sh(
+      sandbox,
+      "sleep 2; echo DISPLAY=$DISPLAY; xdpyinfo | sed -n 2p; ps -eo comm | sort -u | tr '\\n' ' '",
+    );
+    assert.match(desk.output, /DISPLAY=:1/);
+    assert.match(desk.output, /version number/);
+    for (const p of ["Xvfb", "openbox", "tint2", "x11vnc", "websockify"]) assert.match(desk.output, new RegExp(p));
+    const { port, password } = await computers.desktop("live-a");
+    assert.match(password, /^[A-Za-z0-9]{8}$/);
+    const handshake = await new Promise<string>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, ["binary"]);
+      ws.binaryType = "arraybuffer";
+      let step = 0;
+      ws.onmessage = (e) => {
+        const b = Buffer.from(e.data as ArrayBuffer);
+        if (step === 0) {
+          step = 1;
+          ws.send(Buffer.from("RFB 003.008\n"));
+          return;
+        }
+        ws.close();
+        resolve([...b.subarray(1, 1 + (b[0] ?? 0))].join(","));
+      };
+      ws.onerror = () => reject(new Error("no desktop on that port"));
+      setTimeout(() => reject(new Error("the desktop didn't answer")), 10_000);
+    });
+    assert.equal(handshake, "2", "VNC asks for the password, and only that");
+
     // A file on the host, next to (not in) the workspace: nowhere to be found from inside.
     const marker = `smarty-host-marker-${Date.now()}`;
     writeFileSync(join(dir, marker), "host only");

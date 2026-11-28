@@ -15,7 +15,9 @@ import {
   imageTag,
   normImage,
   readInspect,
+  readPassword,
   sameFolder,
+  vncPassword,
   WORKSPACE_LABEL,
 } from "../src/container/computers.ts";
 import { ContainerCli, type RunResult } from "../src/container/runtime.ts";
@@ -38,7 +40,7 @@ class FakeRuntime {
   readonly calls: string[][] = [];
   readonly containers = new Map<
     string,
-    { image: string; source: string; label: string; layout: string; running: boolean }
+    { image: string; source: string; label: string; layout: string; running: boolean; password: string }
   >();
   images = new Set<string>();
   /** The runtime has stopped: every command fails as Docker's would. */
@@ -46,8 +48,12 @@ class FakeRuntime {
   /** inspect answers with output that isn't JSON. */
   garbledInspect = false;
 
-  run = async (args: readonly string[]): Promise<RunResult> => {
+  /** The environment the last command was given (values kept off the command line). */
+  lastEnv: Readonly<Record<string, string>> = {};
+
+  run = async (args: readonly string[], opts?: { env?: Readonly<Record<string, string>> }): Promise<RunResult> => {
     this.calls.push([...args]);
+    this.lastEnv = opts?.env ?? {};
     const ok = (stdout = ""): RunResult => ({ code: 0, stdout, stderr: "" });
     const fail = (stderr: string): RunResult => ({ code: 1, stdout: "", stderr });
     const [cmd, ...rest] = args;
@@ -69,6 +75,7 @@ class FakeRuntime {
             State: { Running: c.running },
             // As Podman reports them: the registry prefix on the image, the mount in the machine's own form.
             Config: {
+              Env: [`VNC_PASSWORD=${c.password}`, "HOME=/home/box"],
               Image: `localhost/${c.image}`,
               Labels: { [WORKSPACE_LABEL]: c.label, "smartyprompts.layout": c.layout },
             },
@@ -84,8 +91,19 @@ class FakeRuntime {
       const source = /source=([^,]+)/.exec(mount)?.[1] ?? "";
       const label = args.find((a) => a.startsWith(`${WORKSPACE_LABEL}=`))?.slice(WORKSPACE_LABEL.length + 1) ?? "";
       const layout = args.find((a) => a.startsWith("smartyprompts.layout="))?.split("=")[1] ?? "";
-      this.containers.set(name, { image: args[args.length - 3] ?? "", source, label, layout, running: false });
+      this.containers.set(name, {
+        image: args[args.length - 1] ?? "",
+        source,
+        label,
+        layout,
+        running: false,
+        password: this.lastEnv.VNC_PASSWORD ?? "",
+      });
       return ok();
+    }
+    if (cmd === "port") {
+      const c = this.containers.get(rest[0] ?? "");
+      return c?.running ? ok("127.0.0.1:41234\n") : fail("no port");
     }
     if (cmd === "start") {
       const c = this.containers.get(rest[0] ?? "");
@@ -317,4 +335,30 @@ test("containers: commands run as the host user only where the runtime would lea
   }
   assert.ok(createArgs("a", "/data/a", IMAGE, "1000:1000").join(" ").includes("--user 1000:1000"));
   assert.ok(!createArgs("a", "/data/a", IMAGE).includes("--user"));
+});
+
+test("desktop: published on 127.0.0.1 only, with its own password kept off the command line", async () => {
+  const { fake, computers } = setup();
+  await computers.ensure("desk");
+  const create = fake.calls.find((c) => c[0] === "create") ?? [];
+  assert.ok(create.join(" ").includes("-p 127.0.0.1::6080"), "reachable only from this computer");
+  assert.ok(create.includes("VNC_PASSWORD") && !create.some((a) => a.startsWith("VNC_PASSWORD=")), "by name only");
+  assert.ok(!create.includes("sleep"), "the image's own command (the desktop) runs");
+  const password = fake.containers.get(containerName("desk"))?.password ?? "";
+  assert.match(password, /^[A-Za-z0-9]{8}$/);
+  assert.deepEqual(await computers.desktop("desk"), { port: 41234, password });
+});
+
+test("desktop: a bot's computer reads absent, asleep or awake", async () => {
+  const { fake, computers } = setup();
+  assert.equal(await computers.status("zz"), "absent");
+  await computers.ensure("zz");
+  assert.equal(await computers.status("zz"), "awake");
+  const c = fake.containers.get(containerName("zz"));
+  assert.ok(c);
+  c.running = false;
+  assert.equal(await computers.status("zz"), "asleep");
+  assert.equal(readPassword(JSON.stringify([{ Config: { Env: ["A=1", "VNC_PASSWORD=Ab3dEf7h"] } }])), "Ab3dEf7h");
+  assert.equal(readPassword("[]"), undefined);
+  assert.match(vncPassword(), /^[A-Za-z0-9]{8}$/);
 });

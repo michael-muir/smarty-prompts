@@ -3,6 +3,8 @@
 //
 //   GET   /health
 //   GET   /computer                      {mode: "container", runtime} | {mode: "folder", reason}
+//   GET   /bots/:id/computer             {kind: "folder"} | {kind: "container", state, desktop?}
+//   POST  /bots/:id/computer/wake        the same, after starting it (desktop: {url, password})
 //   GET   /providers                     [{id, label, local, configured, needsKey, keySource}] (never a key)
 //   GET   /providers/:id/models          {models}  (409 when not set up, 502 when it can't be reached)
 //   PUT   /providers/:id/key             {key}  -> 204, saved in the OS keychain (never returned)
@@ -31,6 +33,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { BotRegistry } from "./bots.ts";
+import type { ComputerManager } from "./computer.ts";
 import { NotConfiguredError } from "./errors.ts";
 import {
   BotBusyError,
@@ -50,6 +53,7 @@ import {
   type AvatarShape,
   type Bot,
   type BotActivity,
+  type BotComputerStatus,
   type ComputerStatus,
   isAvatarColor,
   isAvatarShape,
@@ -98,6 +102,8 @@ export interface HttpDeps {
   modelLists?: ModelLists;
   /** Which kind of computer bots get (#100), for Settings. */
   computerStatus?: ComputerStatus;
+  /** Bots' computers, for their status and desktops (#106). */
+  computers?: ComputerManager;
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -229,6 +235,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 
   switch (`${method} ${parts.slice(2).join("/") || ""}`) {
+    case "GET computer":
+      return send(res, 200, await botComputer(d.computers, bot.id, false));
+
+    case "POST computer/wake":
+      try {
+        return send(res, 200, await botComputer(d.computers, bot.id, true));
+      } catch (err) {
+        return send(res, 502, {
+          error: `Couldn't wake the bot's computer: ${err instanceof Error ? err.message : err}`,
+        });
+      }
+
     case "GET transcript":
       return send(res, 200, d.store.list(bot.id, since));
 
@@ -532,4 +550,21 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   } catch {
     return {};
   }
+}
+
+/** A bot's computer as the panel sees it; `wake` starts it first (and makes it if need be). */
+async function botComputer(
+  computers: ComputerManager | undefined,
+  botId: string,
+  wake: boolean,
+): Promise<BotComputerStatus> {
+  if (!computers?.status || !computers.desktop) return { kind: "folder" };
+  if (wake) {
+    const { port, password } = await computers.desktop(botId);
+    return { kind: "container", state: "awake", desktop: { url: `ws://127.0.0.1:${port}`, password } };
+  }
+  const state = await computers.status(botId);
+  if (state !== "awake") return { kind: "container", state };
+  const { port, password } = await computers.desktop(botId);
+  return { kind: "container", state, desktop: { url: `ws://127.0.0.1:${port}`, password } };
 }

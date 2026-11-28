@@ -16,7 +16,14 @@ export interface BotComputer {
   readonly sandbox?: SandboxRef;
 }
 
+/** A container computer's state, for the bot panel (#106). */
+export type ContainerState = "absent" | "asleep" | "awake";
+
 export interface ComputerManager {
+  /** Containers only: whether the bot's container exists and runs. */
+  status?(botId: string): Promise<ContainerState>;
+  /** Containers only: wakes the bot's computer and returns where its desktop is, and its VNC password. */
+  desktop?(botId: string, signal?: AbortSignal): Promise<{ port: number; password: string }>;
   /** The bot's computer, made or started if need be; `signal` ends the wait (Stop). */
   ensure(botId: string, signal?: AbortSignal): Promise<BotComputer>;
   /** Deletes the bot's computer and everything on it. */

@@ -390,6 +390,16 @@ export interface AgentProvider {
   listModels?(signal: AbortSignal, baseUrl?: string): Promise<string[]>;
 }
 
+/** A bot's computer for the bot panel (#106): a plain folder, or a container and its live desktop when awake. */
+export type BotComputerStatus =
+  | { kind: "folder" }
+  | {
+      kind: "container";
+      state: "absent" | "asleep" | "awake";
+      /** The desktop's WebSocket (on 127.0.0.1) and VNC password; only when awake. */
+      desktop?: { url: string; password: string };
+    };
+
 /** Which kind of computer bots get (#100), for Settings: their own containers, or plain folders and why. */
 export type ComputerStatus =
   | { mode: "container"; runtime: "docker" | "podman" }
