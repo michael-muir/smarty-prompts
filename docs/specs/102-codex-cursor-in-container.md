@@ -117,5 +117,8 @@ On the owner's Podman, through a gateway in container mode, with the owner's Cha
 4. **A second message to each** ("the first word of that command?", no tools) resumed the session: "uname".
 5. **Afterwards, on the host:** `codex login status` says "Logged in using ChatGPT", and `cursor-agent status` says
    "Logged in". The owner's own logins are intact.
-6. **Clean up.** No Cursor process was left on the host, and the test containers were removed.
+6. **Clean up.** A start and stop of the gateway (with its model-list warm-up) left no Cursor process on the host;
+   the processes were counted before and after. The test containers were removed.
+   - About 18 other `cursor-agent acp` processes kept appearing on the machine, two at a time, while no gateway or app
+     of ours was running. Something else starts them, possibly T3 Code's own Cursor support. They were left alone.
 
