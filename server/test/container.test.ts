@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { shellTool } from "../src/agent/tools.ts";
 import {
@@ -36,7 +36,10 @@ const IMAGE = imageTag(DOCKERFILE);
 /** A scripted runtime: containers it knows, with their image, mount and state; every command it was given. */
 class FakeRuntime {
   readonly calls: string[][] = [];
-  readonly containers = new Map<string, { image: string; source: string; label: string; running: boolean }>();
+  readonly containers = new Map<
+    string,
+    { image: string; source: string; label: string; layout: string; running: boolean }
+  >();
   images = new Set<string>();
   /** The runtime has stopped: every command fails as Docker's would. */
   down = false;
@@ -65,7 +68,10 @@ class FakeRuntime {
           {
             State: { Running: c.running },
             // As Podman reports them: the registry prefix on the image, the mount in the machine's own form.
-            Config: { Image: `localhost/${c.image}`, Labels: { [WORKSPACE_LABEL]: c.label } },
+            Config: {
+              Image: `localhost/${c.image}`,
+              Labels: { [WORKSPACE_LABEL]: c.label, "smartyprompts.layout": c.layout },
+            },
             Mounts: [{ Destination: BOX_HOME, Source: `/mnt/wsl/elsewhere${c.source.length}` }],
           },
         ]),
@@ -77,7 +83,8 @@ class FakeRuntime {
       if (this.containers.has(name)) return fail(`the container name "${name}" is already in use`);
       const source = /source=([^,]+)/.exec(mount)?.[1] ?? "";
       const label = args.find((a) => a.startsWith(`${WORKSPACE_LABEL}=`))?.slice(WORKSPACE_LABEL.length + 1) ?? "";
-      this.containers.set(name, { image: args[args.length - 3] ?? "", source, label, running: false });
+      const layout = args.find((a) => a.startsWith("smartyprompts.layout="))?.split("=")[1] ?? "";
+      this.containers.set(name, { image: args[args.length - 3] ?? "", source, label, layout, running: false });
       return ok();
     }
     if (cmd === "start") {
@@ -138,7 +145,12 @@ test("containers: a bot gets its own container, its workspace mounted as its hom
     container: containerName("alpha"),
     home: BOX_HOME,
     shell: "bash",
+    signinDir: join(dirname(computer.workspaceDir), "signin"),
   });
+  assert.ok(
+    create.includes(`type=bind,source=${join(dirname(computer.workspaceDir), "signin")},target=/run/signin`),
+    "the bot's sign-in folder is mounted, outside its workspace",
+  );
 
   // Running and up to date, as Podman reports it (localhost/ image, its own mount form, our label): nothing to do
   // but check. A second bot gets a container of its own.
@@ -162,6 +174,14 @@ test("containers: a stopped container is started; an out-of-date one is replaced
   assert.deepEqual(fake.verbs(), ["container inspect", "start"]);
 
   c.image = "smartyprompts-box:old";
+  fake.calls.length = 0;
+  await computers.ensure("gamma");
+  assert.deepEqual(fake.verbs(), ["container inspect", "rm", "create", "start"]);
+
+  // One made before the sign-in mount (an older layout) is replaced too.
+  const again = fake.containers.get(name);
+  assert.ok(again);
+  again.layout = "1";
   fake.calls.length = 0;
   await computers.ensure("gamma");
   assert.deepEqual(fake.verbs(), ["container inspect", "rm", "create", "start"]);
@@ -189,7 +209,7 @@ test("containers: reading inspect output, and matching the mount however the run
         { State: { Running: true }, ImageName: "img", Mounts: [{ Destination: BOX_HOME, Source: "/x" }] },
       ]),
     ),
-    { running: true, image: "img", mountSource: "/x", workspace: "" },
+    { running: true, image: "img", mountSource: "/x", workspace: "", layout: "" },
   );
   assert.equal(readInspect("not json"), undefined);
   assert.ok(sameFolder("/mnt/d/GitHub/data/bots/a/computer", "D:\\GitHub\\data\\bots\\a\\computer"));

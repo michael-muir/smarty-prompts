@@ -446,4 +446,72 @@ test("codex: a command Codex wraps in PowerShell is shown as the user would type
   // Not Codex's form: something follows the quoted part, so the whole line shows.
   const tricky = "powershell -Command 'echo a' ; Remove-Item x ; 'b'";
   assert.equal(shownCommand(tricky), tricky);
+  // In the bot's container (Linux).
+  assert.equal(shownCommand("/bin/bash -lc 'uname -s; pwd'"), "uname -s; pwd");
+  assert.equal(shownCommand(String.raw`/bin/bash -lc 'echo '\''hi'\'''`), "echo 'hi'");
+  const tail = "/bin/bash -lc 'echo a' ; rm -rf x";
+  assert.equal(shownCommand(tail), tail, "something after the quoted part: shown whole");
+});
+
+test("codex: in the bot's container the thread works in its home, with the container as its sandbox", async () => {
+  const sandbox = { cli: "podman", container: "c", home: "/home/box", shell: "bash" as const, signinDir: "/x/signin" };
+  const seen: unknown[] = [];
+  const server = new ScriptedServer(SCRIPTS.reply);
+  const outcome = await new CodexProvider({
+    connect: async (_cwd, _signal, sb) => {
+      seen.push(sb);
+      return server;
+    },
+  }).run(
+    {
+      botId: "b",
+      botName: "B",
+      prompt: "hi",
+      workspaceDir: "/work",
+      instructions: "",
+      sandbox,
+      signal: new AbortController().signal,
+    },
+    { emit: () => {}, requestApproval: async () => ({ allow: true }) },
+  );
+  assert.equal(outcome.status, "finished");
+  assert.deepEqual(seen, [sandbox], "connect is told about the container");
+  const start = server.requests.find((q) => q.method === "thread/start")?.params;
+  assert.deepEqual(
+    [start?.cwd, start?.sandbox, start?.approvalPolicy],
+    ["/home/box", "danger-full-access", "untrusted"],
+  );
+});
+
+test("codex: a thread this Codex doesn't have (a bot newly in a container) starts a new one, not a failure", async () => {
+  class NoSuchThread extends ScriptedServer {
+    override send(line: string): void {
+      const msg = JSON.parse(line) as Json;
+      if (msg.method === "thread/resume") {
+        this.emit({ jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: "thread not found" } });
+        return;
+      }
+      super.send(line);
+    }
+  }
+  const server = new NoSuchThread(SCRIPTS.reply);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const outcome = await new CodexProvider({ connect: async () => server }).run(
+      {
+        botId: "b",
+        botName: "B",
+        prompt: "hi",
+        workspaceDir: "/w",
+        instructions: "",
+        sessionId: "old",
+        signal: new AbortController().signal,
+      },
+      { emit: () => {}, requestApproval: async () => ({ allow: true }) },
+    );
+    assert.deepEqual(outcome, { status: "finished", sessionId: "thread-new" });
+  } finally {
+    console.warn = warn;
+  }
 });

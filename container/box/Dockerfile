@@ -23,6 +23,44 @@ RUN set -eu; \
     install -m 0755 /tmp/package/claude /usr/local/bin/claude; \
     rm -rf /tmp/claude.tgz /tmp/package
 
+# Codex (#102): the owner's version, from its GitHub release (the musl builds), checked against the release's
+# sha256 digests. codex-code-mode-host is its shell host and sits beside it, as on the host.
+ARG CODEX_VERSION=0.172.0
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) triple=x86_64-unknown-linux-musl; \
+             codex_sum=a2342a8f7f68f088be30620ccfe9cb84162c93a6b56177855961cda3ed6be392; \
+             host_sum=20b0a4bcf332415a5997914c943d04af6c3627af0c379fdbf65400550e352bb4 ;; \
+      arm64) triple=aarch64-unknown-linux-musl; \
+             codex_sum=0b99526c185a4425fe96a2214fb7b6a6a7f7c1471883b7afbebe97e15e83e79e; \
+             host_sum=b6637ebaa353ea3a934d40e3751289a9a39ed81cf96fe3fa3afea11e3840dc68 ;; \
+      *) echo "no Codex build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    base="https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}"; \
+    curl -fsSL -o /tmp/codex.tgz "${base}/codex-${triple}.tar.gz"; \
+    curl -fsSL -o /tmp/host.tgz "${base}/codex-code-mode-host-${triple}.tar.gz"; \
+    echo "${codex_sum}  /tmp/codex.tgz" | sha256sum -c -; \
+    echo "${host_sum}  /tmp/host.tgz" | sha256sum -c -; \
+    mkdir /tmp/codex; tar -xzf /tmp/codex.tgz -C /tmp/codex; tar -xzf /tmp/host.tgz -C /tmp/codex; \
+    install -m 0755 "/tmp/codex/codex-${triple}" /usr/local/bin/codex; \
+    install -m 0755 "/tmp/codex/codex-code-mode-host-${triple}" /usr/local/bin/codex-code-mode-host; \
+    rm -rf /tmp/codex /tmp/codex.tgz /tmp/host.tgz
+
+# Cursor's CLI (#102): the owner's version, from Cursor's CDN, checked against the sha256 of our own download (the CDN
+# publishes none). It carries its own Node.
+ARG CURSOR_AGENT_VERSION=2026.11.19-f005e9d
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) arch=x64; sum=a25986eaf0c9330aeeec599a139711cb9f267c64562d073a72b751edf5161695 ;; \
+      arm64) arch=arm64; sum=5ff05be0d7c0b7754574dbcd677c35254a3ff190ed6457e71bbee0f276237e29 ;; \
+      *) echo "no Cursor build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/cursor.tgz "https://downloads.cursor.com/lab/${CURSOR_AGENT_VERSION}/linux/${arch}/agent-cli-package.tar.gz"; \
+    echo "${sum}  /tmp/cursor.tgz" | sha256sum -c -; \
+    mkdir -p /opt/cursor-agent; tar -xzf /tmp/cursor.tgz -C /opt/cursor-agent --strip-components=1; \
+    ln -s /opt/cursor-agent/cursor-agent /usr/local/bin/cursor-agent; \
+    rm -f /tmp/cursor.tgz
+
 ENV HOME=/home/box LANG=C.UTF-8
 WORKDIR /home/box
 CMD ["sleep", "infinity"]

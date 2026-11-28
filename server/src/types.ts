@@ -409,4 +409,6 @@ export interface SandboxRef {
   readonly home: string;
   /** The shell commands run in. */
   readonly shell: "bash";
+  /** The bot's sign-in folder on the host, mounted as /run/signin (#102): Codex's and Cursor's copies go here. */
+  readonly signinDir?: string;
 }

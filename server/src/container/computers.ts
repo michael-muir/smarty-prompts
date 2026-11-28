@@ -1,12 +1,13 @@
 // Bot computers as containers (#100): one per bot, its workspace folder mounted as /home/box, kept running between
 // runs. Commands reach it through `exec`; files live in the mounted folder, so they outlast the container.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { BotComputer, ComputerManager } from "../computer.ts";
 import { checkBotId, LocalFolderComputers } from "../computer.ts";
 import type { SandboxRef } from "../types.ts";
 import type { ContainerCli } from "./runtime.ts";
+import { SIGNIN_MOUNT } from "./signin.ts";
 
 export const BOX_HOME = "/home/box";
 /** How long a first image build may take. */
@@ -19,6 +20,10 @@ export function imageTag(dockerfile: string): string {
 
 export const containerName = (botId: string) => `smartyprompts-${botId}`;
 
+/** Mounts and settings a container is created with; a container of another layout is replaced. 2: the sign-in mount. */
+export const LAYOUT = "2";
+const LAYOUT_LABEL = "smartyprompts.layout";
+
 /** The label that records which folder a container mounts, as we gave it (runtimes report mounts in their own form). */
 export const WORKSPACE_LABEL = "smartyprompts.workspace";
 
@@ -26,7 +31,13 @@ export const WORKSPACE_LABEL = "smartyprompts.workspace";
  * The arguments that create a bot's container. `user` ("uid:gid") runs its commands as the host's user, where the
  * runtime would otherwise make the files they write root's on the host (Docker on Linux).
  */
-export function createArgs(botId: string, workspaceDir: string, image: string, user?: string): string[] {
+export function createArgs(
+  botId: string,
+  workspaceDir: string,
+  image: string,
+  user?: string,
+  signinDir = join(dirname(workspaceDir), "signin"),
+): string[] {
   // --mount is comma-separated, and Podman can't quote a field, so a comma in the path can't be mounted.
   if (workspaceDir.includes(",")) {
     throw new Error(
@@ -43,9 +54,13 @@ export function createArgs(botId: string, workspaceDir: string, image: string, u
     `smartyprompts.bot=${botId}`,
     "--label",
     `${WORKSPACE_LABEL}=${workspaceDir}`,
+    "--label",
+    `${LAYOUT_LABEL}=${LAYOUT}`,
     ...(user ? ["--user", user] : []),
     "--mount",
     `type=bind,source=${workspaceDir},target=${BOX_HOME}`,
+    "--mount",
+    `type=bind,source=${signinDir},target=${SIGNIN_MOUNT}`,
     "-w",
     BOX_HOME,
     "--security-opt",
@@ -62,6 +77,8 @@ interface Inspected {
   mountSource: string;
   /** The folder we created it with (our label); "" for one made before the label. */
   workspace: string;
+  /** Its layout (our label); "" for one made before layouts. */
+  layout: string;
 }
 
 /** An image name without the registry prefixes runtimes add (Podman: localhost/; Docker Hub: docker.io/library/). */
@@ -87,6 +104,7 @@ export function readInspect(json: string): Inspected | undefined {
       image: c.Config?.Image ?? c.ImageName ?? "",
       mountSource: mount?.Source ?? "",
       workspace: c.Config?.Labels?.[WORKSPACE_LABEL] ?? "",
+      layout: c.Config?.Labels?.[LAYOUT_LABEL] ?? "",
     };
   } catch {
     return undefined;
@@ -149,18 +167,21 @@ export class ContainerComputers implements ComputerManager {
     const name = containerName(botId);
     const found = await this.cli.attempt(["container", "inspect", name]);
     const current = found.code === 0 ? readInspect(found.stdout) : undefined;
+    const signinDir = join(dirname(workspaceDir), "signin");
+    mkdirSync(signinDir, { recursive: true });
     const fresh =
       current !== undefined &&
+      current.layout === LAYOUT &&
       normImage(current.image) === normImage(image) &&
       (current.workspace ? current.workspace === workspaceDir : sameFolder(current.mountSource, workspaceDir));
     if (!fresh) {
       // Missing, out of date (a new image, or the data folder moved), or not readable. Its files are in the
       // workspace, so whatever has the name is simply replaced.
       await this.cli.attempt(["rm", "-f", name]);
-      await this.cli.must(createArgs(botId, workspaceDir, image, this.user));
+      await this.cli.must(createArgs(botId, workspaceDir, image, this.user, signinDir));
     }
     if (!fresh || !current.running) await this.cli.must(["start", name]);
-    return { workspaceDir, sandbox: this.sandbox(name) };
+    return { workspaceDir, sandbox: this.sandbox(name, signinDir) };
   }
 
   /** Builds the image once per gateway (and only when the runtime doesn't have it). */
@@ -181,8 +202,8 @@ export class ContainerComputers implements ComputerManager {
     return this.image;
   }
 
-  private sandbox(name: string): SandboxRef {
-    return { cli: this.cli.command, container: name, home: BOX_HOME, shell: "bash" };
+  private sandbox(name: string, signinDir: string): SandboxRef {
+    return { cli: this.cli.command, container: name, home: BOX_HOME, shell: "bash", signinDir };
   }
 
   async remove(botId: string): Promise<void> {
@@ -194,6 +215,13 @@ export class ContainerComputers implements ComputerManager {
       console.warn(`Couldn't remove ${containerName(botId)}: ${r.stderr.trim()}`);
     }
     await this.folders.remove(botId);
+    // Its sign-in copies go with it.
+    rmSync(join(dirname(this.folders.folderOf(botId)), "signin"), {
+      recursive: true,
+      force: true,
+      maxRetries: 3,
+      retryDelay: 100,
+    });
   }
 
   /** Stops every bot container (the gateway's shutdown); the next ensure starts them again. */

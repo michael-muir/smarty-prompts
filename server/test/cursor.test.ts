@@ -708,3 +708,11 @@ test("cursor: a session Cursor can't load goes on in a new one that carries the 
     "its log goes on from the lost one",
   );
 });
+
+test("cursor: in the bot's container the session works in its home, and connect is told about the container", async () => {
+  const sandbox = { cli: "podman", container: "c", home: "/home/box", shell: "bash" as const, signinDir: "/x/signin" };
+  const r = runWith(SCRIPTS.reply, { sandbox });
+  await r.done;
+  assert.equal(r.launches[0]?.sandbox, sandbox);
+  assert.equal(r.server.requests.find((q) => q.method === "session/new")?.params.cwd, "/home/box");
+});

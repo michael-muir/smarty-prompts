@@ -11,10 +11,21 @@
 // Isolation: the user's Codex setup brings plugins (computer use, browser), their MCP servers and a notify hook.
 // A bot mustn't inherit tools that act outside its workspace, so every run switches those off (codexArgs).
 import { execFile } from "node:child_process";
+import { join } from "node:path";
 import { childEnv } from "../child-env.ts";
+import { sandboxLines } from "../container/sandbox.ts";
+import {
+  CODEX_KEEPS,
+  hostSigninFile,
+  keepOnly,
+  oneAtATime,
+  SIGNIN_MOUNT,
+  signinIn,
+  syncSigninOut,
+} from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest } from "../types.ts";
-import { findExecutable, type Json, type LineConnection, launchSpec, Rpc, spawnLines } from "./stdio-rpc.ts";
+import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
+import { exited, findExecutable, type Json, type LineConnection, launchSpec, Rpc, spawnLines } from "./stdio-rpc.ts";
 
 /** A connection to one `codex app-server` process. Tests replace it with a scripted server. */
 export type CodexConnection = LineConnection;
@@ -60,11 +71,13 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
 
 export interface CodexOptions {
   /** Opens the connection for a run in `cwd`, giving up when `signal` fires. Defaults to spawning `codex app-server`. */
-  connect?: (cwd: string, signal: AbortSignal) => Promise<CodexConnection>;
+  connect?: (cwd: string, signal: AbortSignal, sandbox?: SandboxRef) => Promise<CodexConnection>;
   /** The Codex executable: CODEX_PATH, or `codex` on the PATH. */
   command?: string;
   /** How long Stop waits for Codex to end the turn before the process is killed. */
   stopGraceMs?: number;
+  /** The user's sign-in file on this computer (default: where the CLI keeps it); tests point it elsewhere. */
+  hostSignin?: string;
 }
 
 const isRecord = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -74,13 +87,17 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 export class CodexProvider implements AgentProvider {
   readonly id = "codex" as const;
   private readonly command: string;
-  private readonly connectFn: (cwd: string, signal: AbortSignal) => Promise<CodexConnection>;
+  private readonly connectFn: (cwd: string, signal: AbortSignal, sandbox?: SandboxRef) => Promise<CodexConnection>;
   private readonly stopGraceMs: number;
+  private readonly hostSignin: string;
 
   constructor(opts: CodexOptions = {}) {
     this.command = opts.command ?? process.env.CODEX_PATH ?? "codex";
-    this.connectFn = opts.connect ?? ((cwd, signal) => this.spawnIsolated(cwd, signal));
+    this.connectFn =
+      opts.connect ??
+      ((cwd, signal, sandbox) => (sandbox ? this.spawnInSandbox(sandbox) : this.spawnIsolated(cwd, signal)));
     this.stopGraceMs = opts.stopGraceMs ?? 2000;
+    this.hostSignin = opts.hostSignin ?? hostSigninFile("codex");
   }
 
   info(): ProviderInfo {
@@ -120,10 +137,23 @@ export class CodexProvider implements AgentProvider {
   }
 
   async run(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
+    // In containers, Codex runs take turns: two refreshing the same rotating token at once could kill the login.
+    if (req.sandbox) {
+      return oneAtATime(
+        "codex",
+        req.signal,
+        () => this.runNow(req, cb),
+        () => ({ status: "interrupted", sessionId: req.sessionId }),
+      );
+    }
+    return this.runNow(req, cb);
+  }
+
+  private async runNow(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
     if (req.signal.aborted) return { status: "interrupted", sessionId: req.sessionId };
     let conn: CodexConnection;
     try {
-      conn = await this.connectFn(req.workspaceDir, req.signal);
+      conn = await this.connectFn(req.workspaceDir, req.signal, req.sandbox);
     } catch (err) {
       if (req.signal.aborted) return { status: "interrupted", sessionId: req.sessionId };
       return { status: "failed", error: `Couldn't start Codex: ${(err as Error).message}` };
@@ -274,18 +304,29 @@ export class CodexProvider implements AgentProvider {
     try {
       await this.initialize(rpc);
       const threadParams: Json = {
-        cwd: req.workspaceDir,
+        cwd: req.sandbox ? req.sandbox.home : req.workspaceDir,
         approvalPolicy: "untrusted",
-        sandbox: "workspace-write",
+        // In the bot's container, the container is the sandbox: Codex's own (bubblewrap) can't run there. Commands
+        // still ask first (untrusted).
+        sandbox: req.sandbox ? "danger-full-access" : "workspace-write",
         developerInstructions: req.instructions,
         ...(req.model ? { model: req.model } : {}),
       };
-      const opened =
-        req.sessionId && req.resumeAt !== undefined
-          ? await rpc.request("thread/fork", { ...threadParams, threadId: req.sessionId, lastTurnId: req.resumeAt })
-          : req.sessionId
-            ? await rpc.request("thread/resume", { ...threadParams, threadId: req.sessionId })
-            : await rpc.request("thread/start", threadParams);
+      let opened: Json;
+      try {
+        opened =
+          req.sessionId && req.resumeAt !== undefined
+            ? await rpc.request("thread/fork", { ...threadParams, threadId: req.sessionId, lastTurnId: req.resumeAt })
+            : req.sessionId
+              ? await rpc.request("thread/resume", { ...threadParams, threadId: req.sessionId })
+              : await rpc.request("thread/start", threadParams);
+      } catch (err) {
+        if (!req.sessionId || req.signal.aborted || rpc.ended !== undefined) throw err;
+        // The thread isn't in this Codex home (a bot newly in a container, or back out): a new one, rather than
+        // failing every message from now on.
+        console.warn(`codex: couldn't open thread ${req.sessionId} (${(err as Error).message}); starting a new one`);
+        opened = await rpc.request("thread/start", threadParams);
+      }
       threadId = isRecord(opened.thread) ? str(opened.thread.id) : "";
       if (!threadId) throw new Error("Codex didn't open a thread.");
       cb.emit({ type: "session", sessionId: threadId ?? req.sessionId });
@@ -306,6 +347,11 @@ export class CodexProvider implements AgentProvider {
       req.signal.removeEventListener("abort", onAbort);
       clearTimeout(graceTimer);
       conn.close();
+      // A refresh is written back only once Codex has exited: never a half-written file.
+      if (req.sandbox?.signinDir) {
+        await exited(conn);
+        syncSigninOut(req.sandbox.signinDir, "codex", this.hostSignin);
+      }
     }
   }
 
@@ -315,6 +361,28 @@ export class CodexProvider implements AgentProvider {
       capabilities: null,
     });
     rpc.notify("initialized");
+  }
+
+  /**
+   * `codex app-server` in the bot's container (#102), with a home of its own holding the bot's copy of the user's
+   * sign-in: none of the user's config, plugins, MCP servers or history is there to switch off.
+   */
+  private async spawnInSandbox(sandbox: SandboxRef): Promise<CodexConnection> {
+    if (!sandbox.signinDir) throw new Error("The bot's container has no sign-in folder.");
+    // The bot can write in its sign-in folder: whatever it planted there (a config with MCP servers, hooks, rules)
+    // goes before Codex reads it.
+    keepOnly(join(sandbox.signinDir, "codex"), CODEX_KEEPS);
+    if (!signinIn(sandbox.signinDir, "codex", this.hostSignin)) {
+      throw new Error(
+        "Codex isn't signed in on this computer, or keeps its sign-in in the system keyring, which bots can't use. Run \"codex login\" first.",
+      );
+    }
+    return sandboxLines(
+      sandbox,
+      ["codex", "app-server", ...codexArgs([])],
+      { CODEX_HOME: `${SIGNIN_MOUNT}/codex` },
+      "Codex",
+    );
   }
 
   /** Spawns `codex app-server` with the user's plugins, hooks and MCP servers switched off. */
@@ -370,8 +438,10 @@ export function shownCommand(command: string): string {
     /^"?[^"]*?(?:powershell|pwsh)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+(?:'((?:[^']|'')*)'|"([^"]*)")$/i.exec(
       command.trim(),
     );
-  if (!wrapped) return command;
-  return wrapped[1] !== undefined ? wrapped[1].replaceAll("''", "'") : (wrapped[2] ?? command);
+  if (wrapped) return wrapped[1] !== undefined ? wrapped[1].replaceAll("''", "'") : (wrapped[2] ?? command);
+  // In the bot's container (Linux) Codex wraps them as `/bin/bash -lc '<cmd>'`, a quote inside written '\''.
+  const bash = /^(?:\/usr)?\/bin\/(?:bash|sh)\s+-lc\s+'((?:[^']|'\\'')*)'$/.exec(command.trim());
+  return bash?.[1] !== undefined ? bash[1].replaceAll("'\\''", "'") : command;
 }
 
 /** Our approval decision in the shape Codex asked for (the v2 requests, or the legacy ones). */

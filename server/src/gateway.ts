@@ -4,6 +4,7 @@ import { Waiters } from "./approvals.ts";
 import type { BotRegistry } from "./bots.ts";
 import { checkCardAnswer } from "./cards.ts";
 import type { ComputerManager } from "./computer.ts";
+import { clearSignins } from "./container/signin.ts";
 import { modelLabel } from "./model-label.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { isLatestCutOff } from "./runs.ts";
@@ -744,6 +745,8 @@ export class Gateway {
     let outcome: RunOutcome;
     try {
       const computer = await this.computers.ensure(bot.id, controller.signal);
+      // Only a bot running Codex or Cursor holds a copy of that sign-in (#102).
+      if (computer.sandbox?.signinDir) clearSignins(computer.sandbox.signinDir, provider.id);
       const resumable = session.sessionProvider === provider.id ? session.sessionId : undefined;
       outcome = await provider.run(
         {

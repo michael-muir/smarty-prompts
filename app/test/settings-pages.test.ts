@@ -8,6 +8,7 @@ import {
   keyStatus,
   modelChoices,
   providerHint,
+  signinNote,
   takesServerAddress,
 } from "../src/renderer/src/settings/settings-state.ts";
 
@@ -51,4 +52,13 @@ test("settings: server addresses", () => {
   assert.deepEqual(checkServerAddress(""), { ok: true, url: undefined });
   assert.equal(checkServerAddress("localhost:11434").ok, false);
   assert.equal(checkServerAddress("file:///etc/passwd").ok, false);
+});
+
+test("models page: a Codex or Cursor bot in a container is told its container holds a copy of the sign-in", () => {
+  const container = { mode: "container", runtime: "podman" } as const;
+  assert.match(signinNote("codex", container) ?? "", /copy of your Codex sign-in/);
+  assert.match(signinNote("cursor", container) ?? "", /copy of your Cursor sign-in/);
+  assert.equal(signinNote("claude", container), undefined, "other providers hold none");
+  assert.equal(signinNote("codex", { mode: "folder", reason: "x" }), undefined, "no container, no copy");
+  assert.equal(signinNote("codex", undefined), undefined);
 });

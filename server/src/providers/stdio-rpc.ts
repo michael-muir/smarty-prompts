@@ -74,7 +74,6 @@ export function spawnLines(
   name: string,
   opts: { exitGraceMs?: number } = {},
 ): LineConnection {
-  const exitGraceMs = opts.exitGraceMs ?? EXIT_GRACE_MS;
   const launch = launchSpec(command, args);
   const child: ChildProcess = spawn(launch.file, launch.args, {
     cwd,
@@ -83,6 +82,20 @@ export function spawnLines(
     shell: launch.shell,
     stdio: ["pipe", "pipe", "pipe"],
   });
+  return linesFrom(child, name, { ...opts, kill: () => killTree(child) });
+}
+
+/**
+ * A started process as a LineConnection; `kill` ends it with everything it started (a tree on the host, a tag in a
+ * container). Closing ends its input first, so the CLI can save, and kills only if it's late.
+ */
+export function linesFrom(
+  child: ChildProcess,
+  name: string,
+  opts: { exitGraceMs?: number; kill?: () => void } = {},
+): LineConnection {
+  const exitGraceMs = opts.exitGraceMs ?? EXIT_GRACE_MS;
+  const kill = opts.kill ?? (() => killTree(child));
   let buffer = "";
   let tail = "";
   const lineHandlers: ((line: string) => void)[] = [];
@@ -136,15 +149,27 @@ export function spawnLines(
       child.stdin?.end();
       if (gone) return;
       if (now) {
-        killTree(child);
+        kill();
         return;
       }
       const timer = setTimeout(() => {
-        if (!gone) killTree(child);
+        if (!gone) kill();
       }, exitGraceMs);
       timer.unref();
     },
   };
+}
+
+/** Resolves when the connection's process has exited, or after `ms` (it's killed by then). */
+export function exited(conn: LineConnection, ms = EXIT_GRACE_MS + 2000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+    conn.onExit(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 }
 
 /** JSON-RPC over a LineConnection: requests, notifications, and answering the server's requests. */
