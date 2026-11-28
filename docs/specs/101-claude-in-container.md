@@ -1,0 +1,86 @@
+# #101 Bot containers: Claude Code runs inside the bot's container
+
+Issue: #101 (part 2 of #27) · Milestone: Phase 4 · Bot's computer · Requirements: BX-1 · Story: US-17
+
+## Goal
+
+A Claude bot's tools (Bash, file reads and edits, search) run inside its container, as the built-in loop's did in
+#100. Its app tools (cards, secrets, `run_command`) keep working.
+
+## Design
+
+### Claude Code in the image (`container/box/Dockerfile`)
+
+The Agent SDK runs Claude Code as a native binary, one per platform; ours is `claude-agent-sdk-win32-x64`. The
+container needs the Linux build of the same version: `@anthropic-ai/claude-agent-sdk-linux-<arch>@0.3.331`.
+
+- **Download.** The image takes it from npm's tarball, for the build's architecture (`TARGETARCH`: amd64 or arm64).
+- **Checking.** The tarball is checked against the sha512 the registry publishes, and the build fails on a
+  mismatch.
+- **Where it goes.** The binary is installed as `/usr/local/bin/claude`.
+- **The version follows the SDK.** A test fails when the Dockerfile's version differs from the installed SDK's, so
+  updating the SDK means updating the image. A changed Dockerfile gets a new tag (#100), so the image is rebuilt.
+
+### Starting it in the container (`server/src/providers/claude-sandbox.ts`)
+
+With a sandbox, the provider sets the SDK's `spawnClaudeCodeProcess`. The SDK then calls it with the command it
+would have run on the host, its arguments, a working directory and an environment:
+
+- **The command.** Replaced by `claude`, inside the container: `<cli> exec -i -w /home/box [-e NAME]… <container>
+  claude <args>`, through `sandboxSpawn` (#100).
+- **The arguments.** Passed on as they are: they're Claude Code's own flags (`--output-format stream-json`,
+  `--model`, `--resume`…). Any argument equal to the host workspace path is mapped to `/home/box`.
+- **The environment.** Only what Claude Code needs from it goes in:
+  - `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL`;
+  - the variables the SDK adds for its own use (`CLAUDE_CODE_*`, `CLAUDE_AGENT_*`);
+  - `HOME=/home/box`.
+
+  The host's PATH, user profile and other variables stay out. Values reach the container through the CLI's
+  environment, never its command line (#100).
+- **Stop.** The SDK stops the process by closing its stdin, then, after its grace period, by killing it. The kill
+  also ends everything tagged for this run inside the container (`sandboxKill`), so nothing Claude Code started
+  keeps running.
+
+### Claude Code's state lives in the workspace
+
+In the container, Claude Code's home is the workspace, so its sessions are in `/home/box/.claude`. They're files in
+the bot's folder, kept across restarts and recreation (#100); resume and fork work as before.
+
+- **Visible to the bot.** The bot can see its own session files. They hold only its own conversation.
+- **Moving old sessions.** On the host, a Claude bot's sessions were in the user's
+  `~/.claude/projects/<encoded workspace>/`. On a bot's first resume in a container, its session file (and its
+  `<session>/` folder, if any) is copied into the workspace's `.claude/projects/-home-box/`. Only that bot's own
+  session moves, never anything else of the user's. Without this, an existing conversation would fail to resume.
+
+### The app's tools and labels
+
+- **`run_command`.** The in-process MCP tool for commands with secrets runs through the shell tool, with the run's
+  sandbox, so it runs inside the container too.
+- **Labels.** Tool paths come from inside the container (`/home/box/notes.md`), so status rows and approval cards
+  show them relative to `/home/box`.
+- **The system prompt.** It tells Claude its computer is Linux, with the workspace as its home.
+- **Settings.** The "Bot computers" description no longer lists Claude among the bots still on this computer.
+
+## Interfaces
+
+```ts
+claudeSpawner(sandbox: SandboxRef, workspaceDir: string): Options["spawnClaudeCodeProcess"]
+containerEnv(env: Record<string, string | undefined>): Record<string, string>
+moveSessionIn(workspaceDir: string, sessionId: string, claudeHome?: string): boolean
+```
+
+## Test plan
+
+| Acceptance criterion | Shown by |
+| --- | --- |
+| A Claude bot's tools run inside its container | `claude-sandbox.test.ts`: the spawner runs `exec … claude <args>` with only the allowed environment; the provider passes it when there's a sandbox; live check |
+| The app's own tools keep working | `claude-sandbox.test.ts`: `run_command` gets the sandbox; live check: a card in a container run |
+| Can't read or write the host outside its container | live check: Claude asked to read a host path gets "No such file" |
+
+Also tested:
+
+- the Dockerfile's version equals the SDK's;
+- an old session is moved in once, and nothing else is touched.
+
+**Live check:** a Claude bot in container mode (the owner's key, a few cents). Ask it to run `uname -a; pwd` (with
+the card approved), to write a file, and to read `/mnt/c/Windows/win.ini`.
