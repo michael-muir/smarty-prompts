@@ -88,8 +88,8 @@ export function computerLabel(status: ComputerStatus | "loading" | "unknown"): s
 export function computerDescription(status: ComputerStatus | "loading" | "unknown"): string | undefined {
   if (typeof status === "string") return undefined;
   if (status.mode === "container") {
-    // Until issues 101 and 102 move them in, the CLI-based providers still run on this computer.
-    return "Each bot gets its own Linux container. Bots on API and local models run their commands there; Claude, Codex and Cursor bots still run on this computer for now.";
+    // Until issue 102 moves them in, Codex and Cursor still run on this computer.
+    return "Each bot gets its own Linux container and runs its commands there. Codex and Cursor bots still run on this computer for now.";
   }
   if (status.chosen) return "Bots work in a folder on this computer.";
   return `Bots work in a folder on this computer: ${status.reason}. Install Docker or Podman for a container per bot.`;

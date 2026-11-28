@@ -17,7 +17,7 @@ import { short } from "../agent/tools.ts";
 import { childEnv } from "../child-env.ts";
 import { labelPath } from "../display-path.ts";
 import { NotConfiguredError } from "../errors.ts";
-import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest } from "../types.ts";
+import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
 import {
   appTools,
   CARD_SERVER,
@@ -27,6 +27,13 @@ import {
   SHOW_CARD_TOOL,
 } from "./claude-cards.ts";
 import { ASK_USER_QUESTION, answerQuestions } from "./claude-questions.ts";
+import { claudeSpawner, hostPath, moveSessionIn } from "./claude-sandbox.ts";
+
+/** Where a run's tools act: the workspace on the host, and its container when the bot has one (#101). */
+export interface Where {
+  workspaceDir: string;
+  sandbox?: SandboxRef;
+}
 
 export const DEFAULT_CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
 
@@ -97,8 +104,12 @@ export class ClaudeProvider implements AgentProvider {
       ask: cb.requestCard,
       signal: req.signal,
       workspaceDir: req.workspaceDir,
+      ...(req.sandbox ? { sandbox: req.sandbox } : {}),
       secrets: req.secrets ?? (() => ({})),
     });
+    const where: Where = { workspaceDir: req.workspaceDir, ...(req.sandbox ? { sandbox: req.sandbox } : {}) };
+    // In the bot's container Claude Code keeps its sessions in the workspace: one from before moves in, once.
+    if (req.sandbox && req.sessionId) moveSessionIn(req.workspaceDir, req.sessionId, req.sandbox.home);
     const options: Options = {
       cwd: req.workspaceDir,
       model: req.model || DEFAULT_CLAUDE_MODEL,
@@ -119,6 +130,8 @@ export class ClaudeProvider implements AgentProvider {
       // secrets out of it first, wherever they turn up.
       hooks: { PostToolUse: [{ hooks: [redactingHook(req.secrets ?? (() => ({})))] }] },
       abortController,
+      // In the bot's container (#101): Claude Code and so all its tools run there, not on this computer.
+      ...(req.sandbox ? { spawnClaudeCodeProcess: claudeSpawner(req.sandbox, req.workspaceDir) } : {}),
       // The key is read now, so a key saved in Settings works without a restart. Never logged.
       // Claude Code needs its own key, and no other secret of the gateway's.
       env: { ...childEnv(), ...(this.getKey() ? { ANTHROPIC_API_KEY: this.getKey() } : {}) },
@@ -126,7 +139,7 @@ export class ClaudeProvider implements AgentProvider {
         // A question isn't an action to approve: the user answers it on its own card.
         if (toolName === ASK_USER_QUESTION) return answerQuestions(input, cb.requestChoice, signal);
         const decision = await cb.requestApproval(
-          { tool: toolName, summary: summarizeTool(toolName, input, req.workspaceDir), input },
+          { tool: toolName, summary: summarizeTool(toolName, input, where), input },
           signal,
         );
         return decision.allow
@@ -157,16 +170,7 @@ export class ClaudeProvider implements AgentProvider {
           return { status: "interrupted", sessionId };
         }
         if (next.done) break;
-        const outcome = this.handle(
-          next.value,
-          cb,
-          text,
-          apiError,
-          (id) => (sessionId = id),
-          req.workspaceDir,
-          openTools,
-          usage,
-        );
+        const outcome = this.handle(next.value, cb, text, apiError, (id) => (sessionId = id), where, openTools, usage);
         if (outcome) return { ...outcome, sessionId };
       }
       return req.signal.aborted
@@ -204,7 +208,7 @@ export class ClaudeProvider implements AgentProvider {
     text: TextBlocks,
     apiError: { message?: string },
     setSession: (id: string) => void,
-    workspaceDir: string,
+    where: Where,
     openTools: Set<string>,
     usage: { calls: Map<string, { input: number; output: number }>; costBase: number | undefined; reported: boolean },
   ): RunOutcome | undefined {
@@ -253,7 +257,7 @@ export class ClaudeProvider implements AgentProvider {
               type: "tool_start",
               toolUseId: block.id,
               tool: block.name,
-              summary: summarizeTool(block.name, input, workspaceDir),
+              summary: summarizeTool(block.name, input, where),
             });
           }
         }
@@ -394,9 +398,16 @@ class TextBlocks {
 }
 
 /** Short, human label for a tool call, shown as a status row ("Running npm test"). Paths are workspace-relative. */
-export function summarizeTool(tool: string, input: Record<string, unknown>, workspaceDir: string): string {
+export function summarizeTool(tool: string, input: Record<string, unknown>, at: string | Where): string {
+  const { workspaceDir, sandbox } = typeof at === "string" ? { workspaceDir: at, sandbox: undefined } : at;
   const s = (v: unknown) => short(v);
-  const file = (v: unknown) => labelPath(workspaceDir, v);
+  // In a container Claude names paths as it sees them (/home/box/…): shown as the host's workspace when they're in
+  // it, and as written when they're elsewhere in the container (they aren't paths on this computer).
+  const file = (v: unknown) => {
+    if (!sandbox) return labelPath(workspaceDir, v);
+    const mapped = hostPath(sandbox, workspaceDir, v);
+    return typeof v === "string" && mapped === v && v.startsWith("/") ? short(v) : labelPath(workspaceDir, mapped);
+  };
   switch (tool) {
     case SHOW_CARD_TOOL:
       return `Asking: ${s(input.prompt ?? input.title)}`;

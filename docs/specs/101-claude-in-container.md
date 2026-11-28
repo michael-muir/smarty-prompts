@@ -84,3 +84,18 @@ Also tested:
 
 **Live check:** a Claude bot in container mode (the owner's key, a few cents). Ask it to run `uname -a; pwd` (with
 the card approved), to write a file, and to read `/mnt/c/Windows/win.ini`.
+
+## Manual check (2026-11-28)
+
+Through a gateway in container mode on the owner's Podman, with a Claude bot on `claude-haiku-5-5` and the owner's
+key (a few cents):
+
+1. **The image.** It rebuilt with Claude Code once (a new tag), and the checksum passed.
+2. **"Run `uname -s; whoami; pwd; ls /mnt; cat /mnt/c/Windows/win.ini`, then write hello.txt".**
+   - Approval cards came for both the command and the write.
+   - Output: `Linux`, `root`, `/home/box`, and "`/mnt/c/Windows/win.ini`: No such file or directory".
+   - `hello.txt` ("box") appeared in the bot's workspace folder on the host.
+3. **A second message** ("what word did you write?", no tools) resumed the session and answered "box".
+   - The session is in the workspace's `.claude/projects/-home-box/`.
+   - Nothing was written to the owner's `~/.claude/projects` for this bot.
+
