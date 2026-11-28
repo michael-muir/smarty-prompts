@@ -9,6 +9,15 @@ export function cardState(status: BotComputerStatus | undefined): string {
   return status.state === "awake" ? "Awake" : status.state === "asleep" ? "Asleep" : "Not started";
 }
 
+/** Whether the gateway runs on this computer: a desktop's address (127.0.0.1) means this computer. */
+export function gatewayIsLocal(url: string): boolean {
+  try {
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the card opens the live view: only a container has a desktop. */
 export const canOpen = (status: BotComputerStatus | undefined): boolean => status?.kind === "container";
 

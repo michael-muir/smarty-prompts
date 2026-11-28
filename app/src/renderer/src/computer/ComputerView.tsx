@@ -80,17 +80,40 @@ export function ComputerView({
     else client.blur();
   }, [controlling]);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    // While in control, Escape belongs to the desktop; the user presses "Watching" first.
-    if (e.key === "Escape" && !controlling) {
+  // Escape closes while watching, wherever focus is (a click on the desktop leaves it on the page). While in control,
+  // Escape belongs to the desktop; the user presses "Watching" first.
+  useEffect(() => {
+    if (controlling) return;
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
       e.preventDefault();
       onClose();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [controlling, onClose]);
+
+  // Tab stays in the dialog: its controls, round and round.
+  const dialog = useRef<HTMLDivElement>(null);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab") return;
+    const items = [...(dialog.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (!first || !last) return;
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
     }
   };
 
   const text = phaseText(phase);
   return createPortal(
     <div
+      ref={dialog}
       className="computer-view"
       role="dialog"
       aria-modal="true"

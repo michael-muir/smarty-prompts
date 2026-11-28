@@ -4,7 +4,7 @@ import { modelLabel } from "../../../../../server/src/model-label.ts";
 import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../../../server/src/types.ts";
 import { botColor, botShape } from "../bot-colors.ts";
 import { ComputerView } from "../computer/ComputerView.tsx";
-import { canOpen, cardState } from "../computer/computer-state.ts";
+import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.ts";
 import { call } from "../gateway.ts";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
@@ -61,11 +61,20 @@ export function BotPanel({
 
   const [computer, setComputer] = useState<BotComputerStatus>();
   const [viewing, setViewing] = useState(false);
+  // The live view dials the desktop on this computer, so it's offered only when the gateway is here too.
+  const [localGateway, setLocalGateway] = useState(false);
+  const card = useRef<HTMLButtonElement>(null);
+  // Which bot the latest read is for: a reply for a bot no longer shown is dropped.
+  const reading = useRef(bot.id);
   const refreshComputer = useCallback(async () => {
+    const botId = bot.id;
+    reading.current = botId;
     try {
-      setComputer(await call("botComputer", bot.id));
-    } catch {
-      setComputer({ kind: "folder" }); // unknown: shown as before, with nothing to open
+      const status = await call("botComputer", botId);
+      if (reading.current === botId) setComputer(status);
+    } catch (err) {
+      console.warn(`Couldn't read ${botId}'s computer:`, err);
+      if (reading.current === botId) setComputer({ kind: "folder" }); // shown as before, with nothing to open
     }
   }, [bot.id]);
   useEffect(() => {
@@ -73,6 +82,16 @@ export function BotPanel({
     setViewing(false);
     void refreshComputer();
   }, [refreshComputer]);
+  useEffect(() => {
+    let live = true;
+    window.desktop.connection().then(
+      (info) => live && setLocalGateway(info.ok && gatewayIsLocal(info.url)),
+      (err: unknown) => console.warn("Couldn't read the gateway's address:", err),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   return (
     <aside
@@ -124,9 +143,10 @@ export function BotPanel({
       </div>
 
       <PanelSection title="Computer">
-        {canOpen(computer) ? (
+        {canOpen(computer) && localGateway ? (
           // A container: the card opens its live view (issue 107).
           <button
+            ref={card}
             type="button"
             className="panel-row panel-row-button"
             aria-haspopup="dialog"
@@ -160,6 +180,8 @@ export function BotPanel({
             onClose={() => {
               setViewing(false);
               void refreshComputer();
+              // Back to what opened it.
+              requestAnimationFrame(() => card.current?.focus());
             }}
           />
         )}

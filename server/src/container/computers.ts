@@ -148,7 +148,8 @@ export function readInspect(json: string): Inspected | undefined {
 export const READY_CHECK = [
   "bash",
   "-c",
-  `for _ in $(seq 75); do (exec 3<>/dev/tcp/127.0.0.1/${DESKTOP_PORT}) 2>/dev/null && exit 0; sleep 0.2; done; exit 1`,
+  // VNC (5900) and its WebSocket (6080) both: websockify can listen before x11vnc does, and then closes the client.
+  `for _ in $(seq 75); do (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/${DESKTOP_PORT}) 2>/dev/null && exit 0; sleep 0.2; done; exit 1`,
 ];
 
 /** The VNC password a container was created with, from its inspect output (Config.Env). */
@@ -202,7 +203,7 @@ export class ContainerComputers implements ComputerManager {
       opts.ready ??
       (async (container, signal) => {
         signal?.throwIfAborted();
-        const r = await this.cli.attempt(["exec", container, ...READY_CHECK], 20_000);
+        const r = await this.cli.attempt(["exec", container, ...READY_CHECK], 20_000, signal);
         if (r.code !== 0) throw new Error("The bot's desktop didn't start.");
       });
     this.folders = new LocalFolderComputers(dataDir);

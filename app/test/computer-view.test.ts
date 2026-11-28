@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   canOpen,
   cardState,
+  gatewayIsLocal,
   nextPhase,
   phaseText,
   type ViewPhase,
@@ -43,4 +44,12 @@ test("live view: waking, connecting, the desktop; then asleep when it goes; fail
     reason: "Podman isn't running",
   });
   assert.deepEqual(nextPhase({ phase: "asleep" }, { type: "disconnected", clean: true }), { phase: "asleep" });
+});
+
+test("live view: offered only when the gateway is on this computer, where the desktop's address points", () => {
+  assert.equal(gatewayIsLocal("http://127.0.0.1:53511"), true);
+  assert.equal(gatewayIsLocal("http://localhost:8787"), true);
+  assert.equal(gatewayIsLocal("http://[::1]:8787"), true);
+  assert.equal(gatewayIsLocal("https://gateway.example.com"), false);
+  assert.equal(gatewayIsLocal("not a url"), false);
 });

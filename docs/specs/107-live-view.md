@@ -91,6 +91,22 @@ It's a dialog over the whole window, in a portal:
 - **A grey background,** as in the reference, not X's black. It's set after openbox starts (openbox paints the root
   black as it starts), in the foreground, so `wait -n` isn't ended by a finished helper.
 
+## Review changes
+
+- **The card's button** is styled as the row it replaces: full width, no border, a hover fill.
+- **Stale replies.** A status read for a bot no longer shown is dropped, so the card can't show another bot's state.
+  A failed read is logged.
+- **Only a local gateway.** The live view is offered only when the gateway runs on this computer: the desktop's
+  address (`127.0.0.1`) means the machine the gateway runs on. With an attached remote gateway the card stays
+  informational.
+- **Ready means both:** x11vnc (5900) and its WebSocket (6080). websockify can listen before x11vnc does, and then
+  closes the client. The wait also stops when the request ends.
+- **The dialog keeps focus.**
+  - Tab cycles through its controls.
+  - Escape closes while watching wherever focus is, even after a click on the desktop left it on the page.
+  - Closing returns focus to the card.
+- **Reduced motion.** The pill's transition uses `--duration-fast`, which the theme sets to 0 under reduced motion.
+
 ## Manual check (2026-11-28)
 
 In the built app, isolated profile and data dir, in container mode on the owner's Podman, with a bot on the fake
@@ -111,4 +127,9 @@ provider:
 5. **Asleep.** After the app quit (the container stopped), the card read "Asleep". Opening it went from waking to
    the desktop, with the grey background (sampled `90,90,90`).
 6. **Quitting** stopped the container and left no app process.
+7. **After the review.**
+   - The card renders as a flat row, like the Model rows.
+   - Tab stays in the dialog.
+   - Escape closes it even with focus on the page.
+   - Focus returns to the card.
 
