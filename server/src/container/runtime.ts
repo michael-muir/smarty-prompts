@@ -12,8 +12,14 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Runs the CLI with `args` and collects its output; never throws for a non-zero exit. */
-export type Runner = (args: readonly string[], opts?: { timeoutMs?: number }) => Promise<RunResult>;
+/**
+ * Runs the CLI with `args` and collects its output; never throws for a non-zero exit. `env` is added to the CLI's own
+ * environment (values the command line mustn't show).
+ */
+export type Runner = (
+  args: readonly string[],
+  opts?: { timeoutMs?: number; env?: Readonly<Record<string, string>> },
+) => Promise<RunResult>;
 /** Starts the CLI with `args` as a long-lived process (for exec); `env` is added to the CLI's own environment. */
 export type Spawner = (args: readonly string[], env: Record<string, string>) => ChildProcess;
 
@@ -29,7 +35,7 @@ export class ContainerCli {
 
   constructor(opts: { command?: string; run?: Runner; spawn?: Spawner } = {}) {
     this.command = opts.command ?? pickCommand();
-    this.run = opts.run ?? ((args, o) => runCli(this.command, args, o?.timeoutMs));
+    this.run = opts.run ?? ((args, o) => runCli(this.command, args, o?.timeoutMs, o?.env));
     this.spawnFn = opts.spawn ?? ((args, env) => spawnCli(this.command, args, env));
   }
 
@@ -46,8 +52,8 @@ export class ContainerCli {
   }
 
   /** Runs a CLI command; a failure throws with the CLI's own first line of explanation. */
-  async must(args: readonly string[], timeoutMs?: number): Promise<string> {
-    const r = await this.run(args, timeoutMs === undefined ? {} : { timeoutMs });
+  async must(args: readonly string[], timeoutMs?: number, env?: Readonly<Record<string, string>>): Promise<string> {
+    const r = await this.run(args, { ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(env ? { env } : {}) });
     if (r.code !== 0) throw new Error(`${args[0]} failed: ${firstLine(r.stderr) || `exit code ${r.code}`}`);
     return r.stdout;
   }
@@ -83,12 +89,17 @@ const firstLine = (text: string) =>
 /** The longest a one-off CLI command may take by default (a first image build takes longer and passes its own). */
 const RUN_TIMEOUT_MS = 60_000;
 
-function runCli(command: string, args: readonly string[], timeoutMs = RUN_TIMEOUT_MS): Promise<RunResult> {
+function runCli(
+  command: string,
+  args: readonly string[],
+  timeoutMs = RUN_TIMEOUT_MS,
+  env: Readonly<Record<string, string>> = {},
+): Promise<RunResult> {
   return new Promise((resolve) => {
     execFile(
       command,
       [...args],
-      { env: childEnv(), windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 },
+      { env: { ...childEnv(), ...env }, windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 },
       (err, stdout, stderr) => {
         const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
         resolve({ code, stdout: String(stdout), stderr: String(stderr) || (err && !stderr ? err.message : "") });

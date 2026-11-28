@@ -49,6 +49,7 @@ const server = createHttpServer({
   credentials,
   modelLists,
   computerStatus,
+  computers,
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")

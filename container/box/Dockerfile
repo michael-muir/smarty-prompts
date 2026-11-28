@@ -1,10 +1,11 @@
 # A bot's computer (#100): a small Debian with the everyday tools its commands need. Its home, /home/box, is the
-# bot's workspace, mounted from the host. #28 adds the desktop and VNC.
+# bot's workspace, mounted from the host. It runs a desktop served over VNC (#106).
 FROM docker.io/library/debian@sha256:311f7a192fd9a92b165a86b32fa3aae9005b11849bfb1db2d4fd784559ee464f
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       bash coreutils findutils grep sed git curl ca-certificates python3 procps less nano unzip \
+      xvfb openbox tint2 xterm x11vnc websockify dbus-x11 fonts-dejavu-core x11-utils \
  && rm -rf /var/lib/apt/lists/*
 
 # Claude Code (#101): the Linux build of the version the gateway's Agent SDK runs, checked against npm's sha512. The
@@ -61,6 +62,11 @@ RUN set -eu; \
     ln -s /opt/cursor-agent/cursor-agent /usr/local/bin/cursor-agent; \
     rm -f /tmp/cursor.tgz
 
-ENV HOME=/home/box LANG=C.UTF-8
+# The desktop (#106): started as the container's command, served over VNC to the app.
+COPY desktop.sh /usr/local/bin/box-desktop
+RUN chmod 0755 /usr/local/bin/box-desktop
+
+ENV HOME=/home/box LANG=C.UTF-8 DISPLAY=:1
 WORKDIR /home/box
-CMD ["sleep", "infinity"]
+EXPOSE 6080
+CMD ["/usr/local/bin/box-desktop"]
