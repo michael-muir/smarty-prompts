@@ -1,8 +1,5 @@
-// Settings › General: appearance and typing, the one system option that needs a restart, and what bots run on.
-import { useEffect, useState } from "react";
-import type { ComputerStatus } from "../../../../../server/src/types.ts";
+// Settings › General: appearance and typing, and the one system option that needs a restart.
 import type { AppSettings, ThemeSetting } from "../../../shared/settings.ts";
-import { call } from "../gateway.ts";
 import { Row, Section, Select, Switch } from "./controls.tsx";
 
 const THEMES = [
@@ -19,17 +16,6 @@ export function GeneralPage({
   onChange(patch: Partial<AppSettings>): void;
 }) {
   const sendKey = navigator.platform.startsWith("Mac") ? "⌘+Enter" : "Ctrl+Enter";
-  const [computer, setComputer] = useState<ComputerStatus | "loading" | "unknown">("loading");
-  useEffect(() => {
-    let live = true;
-    call("computerStatus").then(
-      (status) => live && setComputer(status),
-      () => live && setComputer("unknown"),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
   return (
     <>
       <Section title="Appearance">
@@ -68,28 +54,7 @@ export function GeneralPage({
             onChange={(hardwareAcceleration) => onChange({ hardwareAcceleration })}
           />
         </Row>
-        <Row label="Bot computers" description={computerDescription(computer)}>
-          <span className="settings-value">{computerLabel(computer)}</span>
-        </Row>
       </Section>
     </>
   );
-}
-
-/** What bots run on, in a word or two. */
-export function computerLabel(status: ComputerStatus | "loading" | "unknown"): string {
-  if (status === "loading") return "Checking…";
-  if (status === "unknown") return "Unknown";
-  if (status.mode === "folder") return "Plain folders";
-  return `Containers (${status.runtime === "podman" ? "Podman" : "Docker"})`;
-}
-
-/** The line under it: what that means for the bots, and for folders, why. */
-export function computerDescription(status: ComputerStatus | "loading" | "unknown"): string | undefined {
-  if (typeof status === "string") return undefined;
-  if (status.mode === "container") {
-    return "Each bot gets its own Linux container and runs its commands there.";
-  }
-  if (status.chosen) return "Bots work in a folder on this computer.";
-  return `Bots work in a folder on this computer: ${status.reason}. Install Docker or Podman for a container per bot.`;
 }

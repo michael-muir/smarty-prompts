@@ -9,6 +9,7 @@ import type {
   BotComputerStatus,
   CardAnswerIn,
   CardKind,
+  ComputerSettings,
   ComputerStatus,
   Feedback,
   NewBot,
@@ -170,6 +171,20 @@ export class GatewayClient {
   /** A bot's computer for the panel: a folder, or a container's state and, when awake, its desktop (#106). */
   botComputer(botId: string): Promise<BotComputerStatus> {
     return this.request("GET", `/bots/${enc(botId)}/computer`);
+  }
+
+  /** The live view is open: the bot's computer isn't idle (#29). */
+  async touchBotComputer(botId: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/computer/touch`, {});
+  }
+
+  /** How long an idle computer waits before it sleeps (#29). */
+  computerSettings(): Promise<ComputerSettings> {
+    return this.request("GET", "/computer/settings");
+  }
+
+  setComputerSettings(settings: ComputerSettings): Promise<ComputerSettings> {
+    return this.request("PUT", "/computer/settings", settings);
   }
 
   /** Wakes a bot's computer (making it if need be) and returns its desktop. */

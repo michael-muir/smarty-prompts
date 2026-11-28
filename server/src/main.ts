@@ -4,6 +4,7 @@ import { BotRegistry } from "./bots.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts";
 import { ContainerCli } from "./container/runtime.ts";
+import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
 import { Gateway } from "./gateway.ts";
 import { createHttpServer } from "./http.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
@@ -24,8 +25,16 @@ const credentials = new Credentials(new KeychainKeyStore());
 // Each bot's computer: its own container when Docker or Podman is there and running, else a plain folder.
 const cli = new ContainerCli();
 const detected = process.env.BOT_COMPUTER === "folder" ? undefined : await cli.detect();
+// Idle computers sleep (#29); never one a run is using. The gateway is made below, so isBusy asks it when it checks.
+const computerSettings = new ComputerSettingsStore(dataDir);
+const sleep = detected?.ok
+  ? new SleepWatch({ cli, settings: computerSettings, isBusy: (botId) => gateway.isRunning(botId) })
+  : undefined;
 const containers = detected?.ok
-  ? new ContainerComputers(dataDir, cli, DEFAULT_IMAGE_DIR, { runtime: detected.runtime })
+  ? new ContainerComputers(dataDir, cli, DEFAULT_IMAGE_DIR, {
+      runtime: detected.runtime,
+      ...(sleep ? { onUse: (botId: string) => sleep.used(botId) } : {}),
+    })
   : undefined;
 const computers: ComputerManager = containers ?? new LocalFolderComputers(dataDir);
 const computerStatus: ComputerStatus = detected?.ok
@@ -50,6 +59,7 @@ const server = createHttpServer({
   modelLists,
   computerStatus,
   computers,
+  computerSettings,
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -68,6 +78,7 @@ server.listen(port, "127.0.0.1", () => {
   console.log(`SmartyPrompts gateway on http://127.0.0.1:${port} (data: ${dataDir})`);
   // The CLI providers take seconds to list their models; have the lists ready before the picker opens.
   modelLists.warm(["codex", "cursor"]);
+  sleep?.start();
 });
 
 // Stop cleanly: interrupted runs are recorded as interrupted, and no transcript write is cut off. The desktop app
@@ -85,6 +96,7 @@ function shutdown(reason: string) {
     endAllNow();
     process.exit(1);
   }, SHUTDOWN_GRACE_MS);
+  sleep?.stop();
   void gateway.shutdown().then(async () => {
     // Containers keep running between runs; they're stopped with the gateway (a few seconds at most), and started
     // again on the next run. The forced exit stays armed meanwhile.

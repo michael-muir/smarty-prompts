@@ -22,6 +22,7 @@ import { conversation, isConfirmed, type PendingMessage, replyCounts, waitingThr
 import { Transcript } from "./chat/Transcript.tsx";
 import { call } from "./gateway.ts";
 import { Onboarding } from "./onboarding/Onboarding.tsx";
+import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
@@ -512,6 +513,8 @@ export function App() {
           )}
           {settingsOpen.page === "general" ? (
             <GeneralPage settings={settings} onChange={(patch) => void changeSettings(patch)} />
+          ) : settingsOpen.page === "computer" ? (
+            <ComputerPage />
           ) : settingsOpen.page === "usage" ? (
             <UsagePage bots={bots} />
           ) : (

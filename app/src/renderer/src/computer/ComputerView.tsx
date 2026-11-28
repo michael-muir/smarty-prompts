@@ -9,6 +9,9 @@ import "./computer.css";
 
 const reduce = (phase: ViewPhase, event: ViewEvent): ViewPhase => nextPhase(phase, event);
 
+/** How often an open view tells the gateway its computer is in use (sleep checks every minute). */
+const TOUCH_EVERY_MS = 2 * 60_000;
+
 export function ComputerView({
   botId,
   botName,
@@ -30,6 +33,14 @@ export function ComputerView({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => closeButton.current?.focus(), []);
+
+  // While the view is open the computer isn't idle: it mustn't fall asleep under the user (issue 29).
+  useEffect(() => {
+    const touch = () =>
+      call("touchBotComputer", botId).catch((err: unknown) => console.warn("Couldn't keep the computer awake:", err));
+    const timer = setInterval(touch, TOUCH_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [botId]);
 
   useEffect(() => {
     let live = true;

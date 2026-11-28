@@ -183,6 +183,8 @@ export class ContainerComputers implements ComputerManager {
   /** One ensure at a time per bot: two runs starting together mustn't both create its container. */
   private readonly pending = new Map<string, Promise<BotComputer>>();
 
+  /** Told whenever a bot's computer is used. */
+  private readonly onUse: (botId: string) => void;
   /** Resolves once a container's desktop listens. */
   private readonly ready: (container: string, signal?: AbortSignal) => Promise<void>;
   /** The host user to run commands as ("uid:gid"), where the runtime would make root's files otherwise. */
@@ -197,8 +199,11 @@ export class ContainerComputers implements ComputerManager {
       user?: string;
       /** Waits until a container's desktop listens (tests skip it). */
       ready?: (container: string, signal?: AbortSignal) => Promise<void>;
+      /** Told whenever a bot's computer is used, for sleep (#29). */
+      onUse?: (botId: string) => void;
     } = {},
   ) {
+    this.onUse = opts.onUse ?? (() => {});
     this.ready =
       opts.ready ??
       (async (container, signal) => {
@@ -218,6 +223,7 @@ export class ContainerComputers implements ComputerManager {
     } catch (err) {
       return Promise.reject(err);
     }
+    this.onUse(botId);
     let work = this.pending.get(botId);
     if (!work) {
       work = this.ensureNow(botId).finally(() => this.pending.delete(botId));
@@ -268,6 +274,10 @@ export class ContainerComputers implements ComputerManager {
       throw err;
     });
     return this.image;
+  }
+
+  used(botId: string): void {
+    this.onUse(botId);
   }
 
   /** Whether the bot's container exists, and whether it's running. */

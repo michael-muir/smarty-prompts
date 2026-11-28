@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ProviderSummary } from "../../server/src/types.ts";
 import {
+  computerDescription,
+  computerLabel,
+  SLEEP_OPTIONS,
+  sleepMinutes,
+  sleepValue,
+} from "../src/renderer/src/settings/computer-settings.ts";
+import {
   checkServerAddress,
   isPlaceholder,
   keyStatus,
@@ -61,4 +68,17 @@ test("models page: a Codex or Cursor bot in a container is told its container ho
   assert.equal(signinNote("claude", container), undefined, "other providers hold none");
   assert.equal(signinNote("codex", { mode: "folder", reason: "x" }), undefined, "no container, no copy");
   assert.equal(signinNote("codex", undefined), undefined);
+});
+
+test("computer page: the sleep choices map to the gateway's setting and back", () => {
+  assert.deepEqual(
+    SLEEP_OPTIONS.map((o) => o.label),
+    ["15 minutes", "30 minutes", "1 hour", "4 hours", "Never"],
+  );
+  assert.equal(sleepValue(null), "never");
+  assert.equal(sleepValue(60), "60");
+  assert.equal(sleepMinutes("never"), null);
+  assert.equal(sleepMinutes("240"), 240);
+  assert.equal(computerLabel({ mode: "container", runtime: "podman" }), "Containers (Podman)");
+  assert.match(computerDescription({ mode: "folder", reason: "no Docker or Podman found" }) ?? "", /Install Docker/);
 });

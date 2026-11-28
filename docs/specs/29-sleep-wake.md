@@ -79,3 +79,18 @@ GET /computer/settings · PUT /computer/settings · POST /bots/:id/computer/touc
 | Idle computers sleep | `sleep.test.ts` (fake runtime and clock): a container idle past the setting is stopped; one used recently isn't; one mid-run never is; "never" stops none; one found from before a restart waits the full time |
 | They wake on the next message, keeping their state | `container.live.ts`: write a file, sleep it (stop), then the next ensure starts it and the file is there (#100 already checks start after stop); manual check: a bot's computer sleeps, then a message wakes it |
 | The idle timeout setting; Settings, Computer page | `computer-settings.test.ts`: saved, read back, invalid values refused; `http` test of the routes; `settings-pages.test.ts` (the labels); manual check of the page |
+
+## Manual check (2026-11-28)
+
+In the built app, isolated profile and data dir, in container mode on the owner's Podman:
+
+1. **The new page.** Settings shows a "Computer" page between General and Models & keys. Its "Bot's computer"
+   section has "Bot computers: Containers (Podman)" and "Put computers to sleep after: 30 minutes", as in the
+   reference's layout. General no longer has the computer row.
+2. **Changing it.** Choosing "1 hour" saved `{"sleepAfterMinutes":60}` to the gateway's `computer-settings.json`,
+   and the page read it back.
+3. **Sleeping and waking.** Sleep is a container stop, and waking is the start that a run or the live view already
+   does. That a stopped computer starts again with its files is checked live in `container.live.ts` (#100), and
+   from asleep through the live view (#107). The timing (idle, recent use, mid-run, never, from before a restart) is
+   in `sleep.test.ts`, on a fake clock: waiting out 15 real minutes isn't practical.
+
