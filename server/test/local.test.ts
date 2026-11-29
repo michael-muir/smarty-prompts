@@ -1,0 +1,338 @@
+// The local executor (#30): a real gateway server and helper in one process. Requests are pulled, acked and answered;
+// each kind works; nothing runs without an authorization; workspace paths stay inside it; every request is audited.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { BotRegistry } from "../src/bots.ts";
+import { LocalFolderComputers } from "../src/computer.ts";
+import { Gateway } from "../src/gateway.ts";
+import { createHttpServer } from "../src/http.ts";
+import { Credentials, MemoryKeyStore } from "../src/keys.ts";
+import { AuditLog } from "../src/local/audit.ts";
+import { LocalExecutor, NOT_CONNECTED, WENT_OFFLINE } from "../src/local/executor.ts";
+import { LocalHelper } from "../src/local/helper.ts";
+import { FakeProvider } from "../src/providers/fake.ts";
+import type { ProviderRegistry } from "../src/providers/index.ts";
+import { TranscriptStore } from "../src/transcript.ts";
+import type { LocalAuthorization, NewLocalRequest, ProviderId } from "../src/types.ts";
+
+const OK: LocalAuthorization = { approval: "card-1" };
+const TOKEN = "test-token";
+
+/** A gateway with the local routes, a helper connected to it, and folders for both sides. */
+async function setup(t: import("node:test").TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "local-test-"));
+  const folders = new LocalFolderComputers(dir);
+  const local = new LocalExecutor({
+    workspaceOf: async (botId) => (await folders.ensure(botId)).workspaceDir,
+    pollWaitMs: 300,
+  });
+  const bots = new BotRegistry(dir, [
+    { id: "nova", name: "Nova", provider: "fake", avatar: { shape: "circle", color: "amber" } },
+  ]);
+  const store = new TranscriptStore(dir);
+  const providers: ProviderRegistry = new Map<ProviderId, FakeProvider>([["fake", new FakeProvider(1)]]);
+  const server: Server = createHttpServer({
+    gateway: new Gateway(bots, store, providers, folders),
+    bots,
+    store,
+    providers,
+    credentials: new Credentials(new MemoryKeyStore(), {}),
+    token: TOKEN,
+    local,
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const opened: string[] = [];
+  const helperData = join(dir, "helper");
+  const helper = new LocalHelper({
+    gatewayUrl: url,
+    token: TOKEN,
+    dataDir: helperData,
+    home,
+    opener: async (target) => {
+      opened.push(target);
+    },
+    log: () => {},
+    retryMaxMs: 200,
+  });
+  t.after(async () => {
+    await helper.stop();
+    local.stop();
+    await new Promise<void>((r) => server.close(() => r()));
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const workspace = (await folders.ensure("nova")).workspaceDir;
+  const audit = () =>
+    existsSync(join(helperData, "local-audit.jsonl"))
+      ? readFileSync(join(helperData, "local-audit.jsonl"), "utf8")
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l) as Record<string, unknown>)
+      : [];
+  return { dir, url, local, helper, home, workspace, opened, audit };
+}
+
+const run = (local: LocalExecutor, req: NewLocalRequest, onOutput?: (t: string) => void, signal?: AbortSignal) =>
+  local.run(req, { signal: signal ?? AbortSignal.timeout(60_000), ...(onOutput ? { onOutput } : {}) });
+
+async function online(local: LocalExecutor) {
+  for (let i = 0; i < 100 && !local.status().online; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(local.status().online, true, "the helper connected");
+}
+
+/** The audit's lines once the request's end line is in (the helper writes it just after answering). */
+async function auditOf(audit: () => Record<string, unknown>[], events: number) {
+  for (let i = 0; i < 100 && audit().length < events; i++) await new Promise((r) => setTimeout(r, 20));
+  return audit();
+}
+
+test("local: with no helper connected, a request fails at once", async (t) => {
+  const { local } = await setup(t);
+  const r = await run(local, { kind: "exec", command: "echo hi", botId: "nova", authorizedBy: OK });
+  assert.deepEqual(r, { ok: false, message: NOT_CONNECTED });
+  assert.deepEqual(local.status(), { online: false });
+});
+
+test("local: exec streams its output and exit code; the audit has start and end, without the output", async (t) => {
+  const { local, helper, audit } = await setup(t);
+  helper.start();
+  await online(local);
+  assert.equal(local.status().machine?.shell !== undefined, true);
+  const streamed: string[] = [];
+  const r = await run(
+    local,
+    {
+      kind: "exec",
+      command: `node -e "console.log('hello from' + ' the host'); process.exit(3)"`,
+      botId: "nova",
+      authorizedBy: OK,
+    },
+    (text) => streamed.push(text),
+  );
+  assert.equal(r.ok, true);
+  assert.ok(r.ok && r.exitCode === 3, `exit code: ${JSON.stringify(r)}`);
+  assert.match(r.ok ? (r.output ?? "") : "", /hello from the host/);
+  assert.match(streamed.join(""), /hello from the host/);
+  const lines = await auditOf(audit, 2);
+  assert.deepEqual(
+    lines.map((l) => [l.event, l.kind, l.outcome]),
+    [
+      ["start", "exec", undefined],
+      ["end", "exec", "done"],
+    ],
+  );
+  assert.deepEqual(lines[0]?.authorizedBy, OK);
+  assert.equal(lines[1]?.exitCode, 3);
+  assert.doesNotMatch(JSON.stringify(lines), /hello from the host/, "no output in the audit");
+});
+
+test("local: a request without an approval or grant is refused, and nothing runs", async (t) => {
+  const { local, helper, home, audit } = await setup(t);
+  helper.start();
+  await online(local);
+  const marker = join(home, "ran.txt");
+  for (const authorizedBy of [undefined, {}, { approval: "" }, { approval: "a", grant: "b" }, { other: "x" }]) {
+    const r = await run(local, {
+      kind: "exec",
+      command: `node -e "require('fs').writeFileSync(${JSON.stringify(marker).replaceAll('"', "'")}, 'x')"`,
+      botId: "nova",
+      authorizedBy,
+    } as unknown as NewLocalRequest);
+    assert.equal(r.ok, false);
+    assert.ok(!r.ok && r.refused === true, JSON.stringify(r));
+  }
+  assert.equal(existsSync(marker), false, "nothing ran");
+  const lines = await auditOf(audit, 5);
+  assert.deepEqual(new Set(lines.map((l) => `${l.event}:${l.outcome}`)), new Set(["end:refused"]));
+});
+
+test("local: files move both ways, checked; workspace paths can't leave the workspace", async (t) => {
+  const { local, helper, home, workspace, dir } = await setup(t);
+  helper.start();
+  await online(local);
+  writeFileSync(join(home, "notes.txt"), "from the user's computer");
+  const up = await run(local, {
+    kind: "upload",
+    path: "notes.txt",
+    to: "in/notes.txt",
+    botId: "nova",
+    authorizedBy: OK,
+  });
+  assert.equal(up.ok, true, JSON.stringify(up));
+  assert.equal(readFileSync(join(workspace, "in", "notes.txt"), "utf8"), "from the user's computer");
+
+  writeFileSync(join(workspace, "report.md"), "# made by the bot");
+  const down = await run(local, {
+    kind: "download",
+    from: "report.md",
+    path: join(home, "Desktop", "report.md"),
+    botId: "nova",
+    authorizedBy: OK,
+  });
+  assert.deepEqual(down, { ok: true, bytes: 17 });
+  assert.equal(readFileSync(join(home, "Desktop", "report.md"), "utf8"), "# made by the bot");
+
+  // Outside the workspace: up a level, absolute, or through a link the bot made.
+  const outside = join(dir, "outside");
+  mkdirSync(outside);
+  writeFileSync(join(outside, "secret.txt"), "host only");
+  symlinkSync(outside, join(workspace, "link"), "junction");
+  for (const to of ["../escape.txt", join(outside, "x.txt"), "link/escape.txt"]) {
+    const r = await run(local, { kind: "upload", path: "notes.txt", to, botId: "nova", authorizedBy: OK });
+    assert.equal(r.ok, false, `upload to ${to}`);
+  }
+  for (const from of ["../bots.json", "link/secret.txt"]) {
+    const r = await run(local, { kind: "download", from, path: "got.txt", botId: "nova", authorizedBy: OK });
+    assert.equal(r.ok, false, `download from ${from}`);
+  }
+  assert.equal(existsSync(join(outside, "escape.txt")), false);
+  assert.equal(existsSync(join(home, "got.txt")), false);
+});
+
+test("local: list shows a folder; open hands a file or URL to the default app", async (t) => {
+  const { local, helper, home, opened } = await setup(t);
+  helper.start();
+  await online(local);
+  mkdirSync(join(home, "Projects"));
+  writeFileSync(join(home, "todo.txt"), "1234");
+  const listed = await run(local, {
+    kind: "tool",
+    name: "list",
+    input: { path: "~" },
+    botId: "nova",
+    authorizedBy: OK,
+  });
+  assert.ok(listed.ok);
+  const entries = (listed.result as { entries: { name: string; type: string; size?: number }[] }).entries;
+  assert.deepEqual(entries.map((e) => [e.name, e.type, e.size]).sort(), [
+    ["Projects", "folder", undefined],
+    ["todo.txt", "file", 4],
+  ]);
+  assert.equal(
+    (await run(local, { kind: "tool", name: "open", input: { path: "todo.txt" }, botId: "nova", authorizedBy: OK })).ok,
+    true,
+  );
+  assert.equal(
+    (
+      await run(local, {
+        kind: "tool",
+        name: "open",
+        input: { path: "https://example.com" },
+        botId: "nova",
+        authorizedBy: OK,
+      })
+    ).ok,
+    true,
+  );
+  const missing = await run(local, {
+    kind: "tool",
+    name: "open",
+    input: { path: "nope.txt" },
+    botId: "nova",
+    authorizedBy: OK,
+  });
+  assert.equal(missing.ok, false);
+  assert.deepEqual(opened, [join(home, "todo.txt"), "https://example.com"]);
+});
+
+test("local: stopping a request stops the command on the user's computer", async (t) => {
+  const { local, helper, audit } = await setup(t);
+  helper.start();
+  await online(local);
+  const stop = new AbortController();
+  let started = false;
+  const running = run(
+    local,
+    {
+      kind: "exec",
+      command: `node -e "console.log('started'); setTimeout(() => {}, 60000)"`,
+      botId: "nova",
+      authorizedBy: OK,
+    },
+    () => {
+      if (!started) {
+        started = true;
+        stop.abort();
+      }
+    },
+    stop.signal,
+  );
+  const began = Date.now();
+  assert.deepEqual(await running, { ok: false, message: "Stopped." });
+  assert.ok(Date.now() - began < 10_000);
+  const lines = await auditOf(audit, 2);
+  assert.equal(lines[1]?.outcome, "cancelled");
+});
+
+test("local: a request not acked is sent again; an old session hears 409 and the helper says hello again", async (t) => {
+  const { local, helper } = await setup(t);
+  // By hand first: the protocol without the helper.
+  const session = local.hello({
+    machineId: "m1",
+    name: "box",
+    platform: "linux",
+    shell: "sh",
+    localRoot: "/home/u",
+    capabilities: [],
+  });
+  const pending = run(local, { kind: "tool", name: "list", input: { path: "." }, botId: "nova", authorizedBy: OK });
+  const first = await local.poll(session, []);
+  assert.ok(first !== "gone" && first.length === 1);
+  const again = await local.poll(session, []);
+  assert.ok(again !== "gone" && again[0]?.id === first[0]?.id, "sent again until acked");
+  const id = first[0]?.id ?? "";
+  assert.equal(local.respond(session, [{ requestId: id, type: "done", result: { entries: [] } }]), undefined);
+  assert.deepEqual(await pending, { ok: true, result: { entries: [] } });
+
+  // The real helper replaces that session; the old one is gone.
+  helper.start();
+  for (let i = 0; i < 100 && local.status().machine?.name === "box"; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.notEqual(local.status().machine?.name, "box");
+  assert.equal(await local.poll(session, [id]), "gone");
+  assert.equal(local.respond(session, []), "gone");
+});
+
+test("local: a helper that stops polling goes offline, and its requests fail", async () => {
+  let clock = 0;
+  const local = new LocalExecutor({ workspaceOf: async () => tmpdir(), now: () => clock, offlineAfterMs: 45_000 });
+  const session = local.hello({
+    machineId: "m",
+    name: "n",
+    platform: "p",
+    shell: "s",
+    localRoot: "/",
+    capabilities: [],
+  });
+  const pending = run(local, { kind: "exec", command: "x", botId: "nova", authorizedBy: OK });
+  await local.poll(session, []);
+  clock += 46_000;
+  local.sweep();
+  assert.deepEqual(await pending, { ok: false, message: WENT_OFFLINE });
+  assert.deepEqual(local.status(), { online: false });
+  local.stop();
+});
+
+test("local: the audit log rolls at its limit, keeping one old file", () => {
+  const dir = mkdtempSync(join(tmpdir(), "audit-test-"));
+  try {
+    const log = new AuditLog(dir, { maxBytes: 300 });
+    for (let i = 0; i < 10; i++) {
+      assert.equal(
+        log.write({ event: "start", id: `r${i}`, botId: "nova", kind: "exec", detail: {}, authorizedBy: OK }),
+        true,
+      );
+    }
+    assert.ok(existsSync(join(dir, "local-audit.1.jsonl")));
+    assert.ok(readFileSync(join(dir, "local-audit.jsonl"), "utf8").length <= 300 + 200);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

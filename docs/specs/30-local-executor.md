@@ -168,3 +168,15 @@ class LocalHelper { constructor(opts: { gatewayUrl; token?; dataDir; fetch?; she
 | Supervision lease: the helper exits when the app stops supervising it | `local-helper.test.ts` (app): the helper exits when the IPC channel closes and when leases stop; the app restarts it after a crash |
 | Audit log of every request | `local.test.ts`: start and end lines for each request, a refused one too, with no output in them; rolling at the limit |
 | Manual check | The built app starts the helper, `GET /local/status` shows the machine online, and quitting the app takes it offline |
+
+## Manual check (2026-11-28)
+
+In the built app (`npx electron .`), with an isolated profile and data folder:
+
+1. **It connects.** Once the gateway was up, the app's log showed
+   `[helper] [local] connected to http://127.0.0.1:<port>`. The helper's machine id was saved in `<userData>/local`.
+2. **It stops with the app.** Closing the window logged `[helper] [local] stopping: the app asked`. Then the gateway
+   stopped too, and no helper or gateway process was left.
+3. **Requests end to end.** These run against a real gateway server and helper in `local.test.ts`: exec, both file
+   directions, list, open, cancel and refusals. Nothing in the app makes requests yet (see Out of scope), so there's
+   nothing more to click.

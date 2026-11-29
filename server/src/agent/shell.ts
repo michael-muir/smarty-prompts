@@ -20,6 +20,8 @@ export interface ShellOptions {
    * survive in halves.
    */
   redact?: (text: string) => string;
+  /** Each piece of output as it arrives, uncleaned and uncut (the local executor streams it, #30). */
+  onOutput?: (chunk: string) => void;
   /** Starts the command somewhere else than the host's shell (the bot's container); `cwd` and `env` are its job. */
   launch?: () => Launched;
 }
@@ -129,6 +131,7 @@ export function runShell(script: string, opts: ShellOptions, shell: ShellInfo = 
     // Hold at most twice the cap while running; truncateMiddle trims at the end. Cleaned first: a value still being
     // written sits at the very end, which a trim keeps, so only whole values are ever cut away.
     const collect = (chunk: string) => {
+      opts.onOutput?.(chunk);
       output += chunk;
       if (output.length > opts.maxOutput * 2) output = truncateMiddle(clean(output), opts.maxOutput * 2);
     };

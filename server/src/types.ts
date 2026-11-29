@@ -426,3 +426,59 @@ export interface SandboxRef {
 /** How long a bot's computer may sit idle before it sleeps (#29): minutes, or null for never. */
 export const SLEEP_CHOICES = [15, 30, 60, 240] as const;
 export type ComputerSettings = { sleepAfterMinutes: (typeof SLEEP_CHOICES)[number] | null };
+
+// The local executor (#30): requests the gateway sends to the helper on the user's own computer, and what comes back.
+
+/** What allowed a request to act on the user's computer: a one-time approval, or a standing grant (#31). */
+export type LocalAuthorization = { approval: string } | { grant: string };
+
+/** The local tools the helper offers. */
+export const LOCAL_TOOLS = ["list", "open"] as const;
+export type LocalToolName = (typeof LOCAL_TOOLS)[number];
+
+/** What a request does on the user's computer. Paths there are absolute, or from the helper's home folder. */
+export type LocalAction =
+  | { kind: "exec"; command: string; cwd?: string; timeoutMs?: number }
+  /** A file from the user's computer (`path`) into the bot's workspace (`to`, relative to it). */
+  | { kind: "upload"; path: string; to: string }
+  /** A file from the bot's workspace (`from`, relative to it) onto the user's computer (`path`). */
+  | { kind: "download"; from: string; path: string }
+  | { kind: "tool"; name: LocalToolName; input: { path: string } };
+
+/** A request as the gateway's modules make it. */
+export type NewLocalRequest = LocalAction & { botId: string; authorizedBy: LocalAuthorization };
+
+/** A request as the helper receives it. A download carries its file's hash and size, which the helper checks. */
+export type LocalRequest =
+  | (Exclude<NewLocalRequest, { kind: "download" }> & { id: string })
+  | (Extract<NewLocalRequest, { kind: "download" }> & { id: string; sha256: string; bytes: number })
+  | { id: string; kind: "cancel"; target: string };
+
+/** What the helper sends back about a request. */
+export type LocalFrame = { requestId: string } & (
+  | { type: "output"; text: string }
+  | { type: "done"; exitCode?: number | null; bytes?: number; result?: unknown }
+  | { type: "error"; message: string }
+  | { type: "refused"; reason: string }
+);
+
+/** How a request ended, for the module that made it. */
+export type LocalResult =
+  | { ok: true; exitCode?: number | null; output?: string; bytes?: number; result?: unknown }
+  | { ok: false; refused?: true; message: string };
+
+/** What the helper says about itself when it connects. */
+export interface LocalHello {
+  machineId: string;
+  /** The computer's host name. */
+  name: string;
+  platform: string;
+  /** The shell commands run in, so a bot writes them in its syntax. */
+  shell: string;
+  /** Where relative paths on this computer start: the user's home folder. */
+  localRoot: string;
+  capabilities: string[];
+}
+
+/** Whether the user's computer is connected, and which. */
+export type LocalStatus = { online: boolean; machine?: { name: string; platform: string; shell: string } };
