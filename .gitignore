@@ -2,6 +2,8 @@
 node_modules/
 dist/
 out/
+# the gateway staged for packaging (app/scripts/stage-server.mjs)
+app/stage/
 *.tsbuildinfo
 
 # logs and local debug output

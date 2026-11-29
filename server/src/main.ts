@@ -17,6 +17,9 @@ import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { ComputerStatus } from "./types.ts";
 
+// An installed app runs the gateway on its own Node (#46); nothing the gateway starts should inherit that switch.
+delete process.env.ELECTRON_RUN_AS_NODE;
+
 const dataDir = resolve(process.env.DATA_DIR || "../data");
 const port = Number(process.env.PORT || 8787);
 

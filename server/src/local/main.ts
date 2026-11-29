@@ -10,8 +10,10 @@ export const LEASE_TIMEOUT_MS = Number(process.env.LOCAL_LEASE_TIMEOUT_MS) || 15
 const gatewayUrl = process.env.GATEWAY_URL;
 const token = process.env.GATEWAY_TOKEN || undefined;
 const dataDir = process.env.LOCAL_DATA_DIR;
-// Commands the helper runs never see the token (childEnv strips it too).
+// Commands the helper runs never see the token (childEnv strips it too). Nor the switch an installed app runs this
+// with (#46): an Electron program the user's computer opens must start as itself, not as Node.
 delete process.env.GATEWAY_TOKEN;
+delete process.env.ELECTRON_RUN_AS_NODE;
 
 if (!gatewayUrl || !dataDir || !process.send) {
   console.error("The local helper is started by the app: it needs GATEWAY_URL, LOCAL_DATA_DIR and an IPC channel.");

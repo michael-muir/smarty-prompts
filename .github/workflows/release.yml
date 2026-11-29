@@ -1,0 +1,134 @@
+# Installers for each system, built on its own runner (#46). A v* tag publishes them to a draft GitHub release for
+# the owner to check and publish. A pull request that changes the packaging builds them without publishing (macOS
+# minutes cost 10x, so only then).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "app/electron-builder.yml"
+      - "app/scripts/**"
+      - "app/package.json"
+      - "app/package-lock.json"
+      - "app/src/main/index.ts"
+      - "app/src/main/runtime-paths.ts"
+      - "app/src/main/update-plan.ts"
+      - "app/src/main/updates.ts"
+      - "server/package.json"
+      - "server/package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # One draft for the tag, made before the builds: three jobs each making their own could race and split the
+  # installers and update files across drafts.
+  draft:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the draft unless it's there
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release for $GITHUB_REF_NAME is already there."
+          else
+            notes="Unsigned build: Windows and macOS warn about an unknown developer the first time it opens."
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "SmartyPrompts ${GITHUB_REF_NAME#v}" --notes "$notes"
+          fi
+
+  package:
+    name: ${{ matrix.name }}
+    needs: draft
+    # Without a tag there's no draft job; run anyway.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, resources: app/dist/win-unpacked/resources }
+          - { name: macOS, os: macos-latest, resources: app/dist/mac-arm64/SmartyPrompts.app/Contents/Resources }
+          - { name: Linux, os: ubuntu-latest, resources: app/dist/linux-unpacked/resources }
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
+      # Unsigned until #119: don't look for a certificate in the keychain.
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            app/package-lock.json
+
+      - name: The tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          want="${GITHUB_REF_NAME#v}"
+          have="$(node -p "require('./app/package.json').version")"
+          if [ "$want" != "$have" ]; then echo "Tag $GITHUB_REF_NAME, but app/package.json says $have"; exit 1; fi
+
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm ci --prefix app
+      - run: npm run verify
+
+      - name: Linux tools for the .rpm
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+
+      - name: Build and pack
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          publish=never
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then publish=always; fi
+          npm --prefix app run build
+          npm --prefix app run stage
+          cd app && npx electron-builder --publish "$publish"
+
+      - name: No reference app files in the package
+        shell: bash
+        env:
+          BRAND_PACKAGED: ${{ github.workspace }}/${{ matrix.resources }}
+        run: |
+          set -euo pipefail
+          test -d "$BRAND_PACKAGED"
+          cd app && node --test test/brand.test.ts
+
+      - name: Keep the installers
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.name }}
+          path: |
+            app/dist/*.exe
+            app/dist/*.dmg
+            app/dist/*.zip
+            app/dist/*.AppImage
+            app/dist/*.deb
+            app/dist/*.rpm
+            app/dist/*.yml
+          retention-days: 7
+          if-no-files-found: error

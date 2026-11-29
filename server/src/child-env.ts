@@ -4,6 +4,9 @@ import { KEY_ENV } from "./keys.ts";
 
 const SECRET_VARS = new Set([
   "GATEWAY_TOKEN",
+  // Not a secret: how an installed app runs the gateway on its own Node (#46). Passed on, it would make any Electron
+  // program a bot starts (an editor, a chat app) run as plain Node instead.
+  "ELECTRON_RUN_AS_NODE",
   // Claude Code prefers this over ANTHROPIC_API_KEY, so a host's token would replace the bot's own key.
   "ANTHROPIC_AUTH_TOKEN",
   ...Object.values(KEY_ENV).flat(),

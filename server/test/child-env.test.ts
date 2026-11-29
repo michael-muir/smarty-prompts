@@ -51,3 +51,8 @@ test("a shell command can't read the gateway token", async () => {
     else process.env.GATEWAY_TOKEN = before;
   }
 });
+
+test("child env: the switch an installed app runs the gateway with isn't passed on to what bots start", () => {
+  const env = childEnv({ ELECTRON_RUN_AS_NODE: "1", electron_run_as_node: "1", PATH: "/bin" });
+  assert.deepEqual(env, { PATH: "/bin" });
+});

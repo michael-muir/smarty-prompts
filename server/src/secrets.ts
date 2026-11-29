@@ -11,6 +11,7 @@ const MIN_REDACTED = 4;
 
 /** Names a secret can't take: it would break the bot's commands or reach into the app's own environment. */
 const RESERVED = new Set([
+  "ELECTRON_RUN_AS_NODE",
   "PATH",
   "PATHEXT",
   "HOME",

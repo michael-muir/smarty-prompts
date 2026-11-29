@@ -1,0 +1,47 @@
+# Installers for SmartyPrompts (#46): what's packed, the targets per system, and where releases are published.
+# Unsigned for now (owner's decision, 2026-11-28); signing is #119.
+appId: com.smartyprompts.app
+productName: SmartyPrompts
+copyright: Copyright © 2026 SmartyPrompts
+directories:
+  output: dist
+  buildResources: build-resources
+files:
+  - out/**
+  - package.json
+# Outside the asar: the gateway and helper run from these sources on Electron's own Node.
+extraResources:
+  - from: stage/server
+    to: server
+  - from: stage/container
+    to: container
+asar: true
+# extraResources leaves node_modules out; this copies the gateway's in.
+afterPack: scripts/after-pack.mjs
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+  artifactName: SmartyPrompts-Setup-${version}.${ext}
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  # No identity until #119: build unsigned rather than look for a certificate.
+  identity: null
+linux:
+  category: Utility
+  maintainer: SmartyPrompts
+  target: [AppImage, deb, rpm]
+  artifactName: SmartyPrompts-${version}-${arch}.${ext}
+publish:
+  provider: github
+  owner: michael-muir
+  repo: smarty-prompts
+  releaseType: draft
