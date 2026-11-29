@@ -1,7 +1,7 @@
 // Shared types for the agent gateway.
 //
-// The UI only ever sees TranscriptEntry objects, modeled on Grok Bot's
-// GrokBotTranscriptEntry (seq + updated_seq, appended or updated in place).
+// The UI only ever sees TranscriptEntry objects, modeled on the reference app's
+// transcript entries (seq + updated_seq, appended or updated in place).
 // Providers only ever emit ProviderEvent objects. The gateway translates
 // between the two, so the UI never knows which backend a bot runs on.
 

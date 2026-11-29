@@ -7,6 +7,7 @@ export type { KeySource };
 
 const SERVICE = "smarty-prompts";
 /** Earlier service names. A key found under one is moved to SERVICE the first time it's read. */
+// legacy-name: the app's working name, read only to move saved keys.
 const LEGACY_SERVICES = ["grokbot-clone"];
 
 /** The environment variables each provider's key can come from, in order. Providers not listed take no key. */

@@ -1,6 +1,6 @@
 // "Bot's computer": where a bot's agent works.
 //
-// Grok Bot gives every bot a Linux box (/home/box) with a desktop, VNC and a
+// The reference app gives every bot a Linux box (/home/box) with a desktop, VNC and a
 // shared skills folder. This first step uses a local folder per bot. A
 // container-backed implementation (Docker or WSL, with noVNC for the live view)
 // can replace it without touching the gateway or providers.
@@ -53,7 +53,7 @@ export class LocalFolderComputers implements ComputerManager {
 
   async ensure(botId: string): Promise<BotComputer> {
     const workspaceDir = this.folderOf(botId);
-    // Shared across bots, like Grok Bot's /home/box/agent-data/workflows skills library.
+    // Shared across bots, like the reference app's /home/box/agent-data/workflows skills library.
     mkdirSync(join(workspaceDir, "agent-data", "workflows"), { recursive: true });
     return { workspaceDir };
   }

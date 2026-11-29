@@ -14,6 +14,7 @@ const DEFAULT_BOTS: Bot[] = [
  * stays: transcripts use it.
  */
 function renameOldDefault(bot: Bot): Bot {
+  // legacy-name: the main bot's earlier id and name, matched only to rename it.
   const old = (bot.id === "grok-bot" && bot.name === "Grok Bot") || (bot.id === "smarty" && bot.name === "Smarty");
   return old ? { ...bot, name: "SmartyPrompt" } : bot;
 }

@@ -30,7 +30,7 @@ What ships is ours. The layout may follow the reference, but the name, mascot, a
 This runs with `npm run verify`, so it holds for every change.
 
 1. **The name.** No file in `app/src`, `server/src` or `container/` matches `grok[ _-]?bot`, whatever the case,
-   except on a line marked `legacy-name:`.
+   except on a line marked `legacy-name:` or the line just after one (the mark is a comment above the code).
 2. **The art.** No file in those folders, or in the built app (`app/out`, when it's there), is byte-for-byte a file
    from `reference/` or `design/`.
 3. **The reference stays out.** The app's build inputs (`electron.vite.config.ts`, `package.json`) don't name
