@@ -5,6 +5,7 @@ import type { BotRegistry } from "./bots.ts";
 import { checkCardAnswer } from "./cards.ts";
 import type { ComputerManager } from "./computer.ts";
 import { clearSignins } from "./container/signin.ts";
+import type { LocalGate } from "./local/gate.ts";
 import { modelLabel } from "./model-label.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { isLatestCutOff } from "./runs.ts";
@@ -22,6 +23,7 @@ import {
   type Feedback,
   freeColor,
   isReaction,
+  type LocalAccess,
   MAX_BOT_NAME,
   type NewBot,
   type ProviderEvent,
@@ -84,6 +86,7 @@ export class Gateway {
   private readonly store: TranscriptStore;
   private readonly providers: ProviderRegistry;
   private readonly computers: ComputerManager;
+  private local: LocalGate | undefined;
   private readonly approvals = new Waiters<ApprovalDecision>({ allow: false, reason: "The run was stopped." });
   /** A stopped run settles a pending choice with undefined (no answer). */
   private readonly choices = new Waiters<string | undefined>(undefined);
@@ -102,6 +105,19 @@ export class Gateway {
 
   /** The bots' secrets (#20). The OS keychain in the app; memory unless one is given (tests). */
   private readonly secrets: BotSecrets;
+
+  /** The user's own computer (#112): tools reach it through this, so its rules and the user's cards decide. */
+  useLocal(gate: LocalGate): void {
+    this.local = gate;
+  }
+
+  /** A run's access to the user's computer, when one is connected as the run starts. */
+  private localFor(botId: string): { local?: LocalAccess } {
+    const gate = this.local;
+    const machine = gate?.machine();
+    if (!gate || !machine) return {};
+    return { local: { machine, act: (action, opts) => gate.act(botId, action, opts) } };
+  }
 
   constructor(
     bots: BotRegistry,
@@ -763,6 +779,7 @@ export class Gateway {
           baseUrl: bot.baseUrl,
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
+          ...this.localFor(bot.id),
           instructions: botInstructions(bot),
           signal: controller.signal,
         },

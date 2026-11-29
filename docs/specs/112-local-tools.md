@@ -72,3 +72,19 @@ asking the computer, and the bot can then tell the user why.
 | A refused or revoked request tells the bot why, and nothing runs | `local-tools.test.ts`: a refusal reads "Not allowed: <why>". `local.test.ts` and `gate.test.ts` (#31): refused and revoked requests run nothing |
 | Offered only while the computer is connected | `local-tools.test.ts`: no tools without `local`. The gateway sets `local` only when the helper is connected |
 | Claude gets the tools without a second card | `local-tools.test.ts`: the MCP server lists them as allowed, and a call goes through the access |
+
+## Manual check (2026-11-29)
+
+In the built app, with an isolated profile and data folder, and the helper connected:
+
+1. **Claude, end to end.** A Claude bot was asked to list a scratch folder with `computer_list`.
+   - The card appeared: "Allow SmartyPrompt to do this on Workstation?", with the folder, "Allow once", "Always let
+     SmartyPrompt list …" and "Deny".
+   - "Allow once" let it run. The helper's audit log got its start and end lines (`outcome: done`).
+   - Claude answered: "That folder has two items: notes.txt, a 3-byte file; Projects/, a folder."
+   - The status row read "Using mcp__smarty__computer_list". The local tools now label themselves ("Listing … on
+     your computer"), with a test.
+2. **The built-in loop on Ollama** (`qwen3.5:4b`) couldn't be checked live. Ollama sent nothing back within the
+   gateway's limit while loading the model with its 262k context, so the request failed with "fetch failed"; that's
+   a local setup problem, not this issue. The loop's path is covered by `local-tools.test.ts` on a scripted model.
+3. **Quitting** left no app, gateway or helper process.

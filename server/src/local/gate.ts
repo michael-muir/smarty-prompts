@@ -1,6 +1,13 @@
 // The way in to the user's computer for a bot's run (#31): asks the computer's own rules first, then the user on an
 // approval card when they say "ask", and only then sends the request, naming the grant or the card that allowed it.
-import type { ApprovalRequest, LocalAction, LocalCardInput, LocalResult, RunCallbacks } from "../types.ts";
+import type {
+  ApprovalRequest,
+  LocalAction,
+  LocalCardInput,
+  LocalMachine,
+  LocalResult,
+  RunCallbacks,
+} from "../types.ts";
 import { type LocalExecutor, NOT_CONNECTED } from "./executor.ts";
 import { describeAction, LOCAL_TOOL } from "./rules.ts";
 
@@ -14,6 +21,12 @@ export class LocalGate {
 
   constructor(executor: LocalExecutor) {
     this.executor = executor;
+  }
+
+  /** The connected computer, for a run's tools to describe; undefined when none is. */
+  machine(): LocalMachine | undefined {
+    const m = this.executor.machine();
+    return m ? { name: m.name, platform: m.platform, shell: m.shell, localRoot: m.localRoot } : undefined;
   }
 
   async act(

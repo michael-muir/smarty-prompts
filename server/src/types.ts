@@ -327,6 +327,8 @@ export interface RunRequest {
   workspaceDir: string;
   /** The bot's container (#100), where its commands run; absent when the bot's computer is a plain folder. */
   sandbox?: SandboxRef;
+  /** The user's own computer, when it's connected (#112): tools for it go through the user's rules and cards. */
+  local?: LocalAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -520,4 +522,21 @@ export type LocalCheck =
 export interface LocalCardInput {
   local: LocalAction;
   machine: { name: string; platform: string; localRoot: string };
+}
+
+/** The user's computer, as a bot's tools describe it (#112). */
+export interface LocalMachine {
+  name: string;
+  platform: string;
+  shell: string;
+  localRoot: string;
+}
+
+/** A run's way to act on the user's computer (#112): already bound to its bot; the user's rules or a card decide. */
+export interface LocalAccess {
+  machine: LocalMachine;
+  act(
+    action: LocalAction,
+    opts: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
+  ): Promise<LocalResult>;
 }
