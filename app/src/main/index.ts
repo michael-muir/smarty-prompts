@@ -7,6 +7,7 @@ import type { GatewayClient } from "../../../server/src/client/gateway-client.ts
 import { CHANNELS, type ConnectionInfo } from "../shared/ipc.ts";
 import { type GatewayHandle, startGateway } from "./gateway-process.ts";
 import { registerIpc } from "./ipc-main.ts";
+import { type HelperSupervisor, superviseHelper } from "./local-helper.ts";
 import { ownPageCheck } from "./own-page.ts";
 import { platformFor } from "./platform/index.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
@@ -50,6 +51,8 @@ function applySettings(): void {
 }
 
 let handle: GatewayHandle | undefined;
+/** The local executor's helper (#30), started once the gateway is up. */
+let helper: HelperSupervisor | undefined;
 let connection: ConnectionInfo | undefined;
 let stoppingGateway = false;
 const startup = new AbortController();
@@ -60,6 +63,14 @@ const gateway: Promise<GatewayClient> = startGateway({ serverDir, signal: startu
   (h) => {
     handle = h;
     connection = { ok: true, url: h.client.baseUrl, spawned: h.spawned };
+    if (!stoppingGateway) {
+      helper = superviseHelper({
+        serverDir,
+        gatewayUrl: h.client.baseUrl,
+        ...(h.token ? { token: h.token } : {}),
+        dataDir: join(app.getPath("userData"), "local"),
+      });
+    }
     void h.exited.then(() => {
       if (stoppingGateway) return;
       connection = { ok: false, error: "The gateway stopped. Restart the app to reconnect." };
@@ -82,6 +93,8 @@ async function stopGateway(): Promise<void> {
   stoppingGateway = true;
   startup.abort();
   await gateway.catch(() => {});
+  // The helper first: it says bye to the gateway while it's still there.
+  await helper?.stop();
   if (handle?.spawned) await handle.stop();
 }
 

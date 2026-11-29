@@ -32,9 +32,19 @@
 //   POST  /bots/:id/entries/:entryId/reactions {emoji, on} -> 200 {reactions}; 400 unless a known emoji on a message
 //   POST  /bots/:id/entries/:entryId/feedback  {vote}      -> 200 {feedback}; vote "up", "down" or null; bot replies
 //   POST  /bots/:id/approvals/:entryId   {allow, reason?}
+//
+// The local executor (#30): the helper on the user's computer pulls requests and sends results.
+//   GET   /local/status                  {online, machine?: {name, platform, shell}}
+//   POST  /local/hello                   {machineId, name, platform, shell, localRoot, capabilities} -> {session}
+//   POST  /local/poll                    {session, ack}  -> {requests}, within 25 s; 409 for an old session
+//   POST  /local/respond                 {session, frames} -> 204; 409 for an old session
+//   PUT   /local/files/:requestId?session=   an upload's bytes  -> 200 {bytes}
+//   GET   /local/files/:requestId?session=   a download's bytes
+//   POST  /local/bye                     {session} -> 204
 
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import type { BotRegistry } from "./bots.ts";
 import type { ComputerManager } from "./computer.ts";
 import type { ComputerSettingsStore } from "./container/sleep.ts";
@@ -48,6 +58,7 @@ import {
   type Gateway,
 } from "./gateway.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
+import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
@@ -63,6 +74,8 @@ import {
   isAvatarShape,
   isCardKind,
   isProviderId,
+  type LocalFrame,
+  type LocalHello,
   MAX_BOT_NAME,
   type ProviderSummary,
   type PublicBot,
@@ -110,6 +123,8 @@ export interface HttpDeps {
   computers?: ComputerManager;
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
+  /** Requests for the user's own computer, and its helper's answers (#30). */
+  local?: LocalExecutor;
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -135,6 +150,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   const method = req.method ?? "GET";
 
   if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
+  if (parts[0] === "local") return handleLocal(req, res, d, url, parts, method);
   if (url.pathname === "/computer/settings" && (method === "GET" || method === "PUT")) {
     if (!d.computerSettings) return send(res, 404, { error: "There are no computer settings here." });
     if (method === "GET") return send(res, 200, d.computerSettings.get());
@@ -507,7 +523,10 @@ export function refuseForeignRequest(req: IncomingMessage, allowedOrigins: strin
   }
   const method = req.method ?? "GET";
   const hasBody = Number(req.headers["content-length"] ?? 0) > 0 || req.headers["transfer-encoding"] !== undefined;
-  if (MUTATING.has(method) && hasBody && !(req.headers["content-type"] ?? "").startsWith("application/json")) {
+  const type = req.headers["content-type"] ?? "";
+  // An upload's bytes (#30): a web page can't send this type without asking first, and the origin check holds.
+  const fileUpload = method === "PUT" && /^\/local\/files\//.test(req.url ?? "") && type === "application/octet-stream";
+  if (MUTATING.has(method) && hasBody && !type.startsWith("application/json") && !fileUpload) {
     return "Send JSON (content-type: application/json)";
   }
   return undefined;
@@ -562,12 +581,12 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<Record<string, unknown>> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new Error("Request body too large");
+    if (size > max) throw new Error("Request body too large");
     chunks.push(chunk as Buffer);
   }
   if (!chunks.length) return {};
@@ -598,4 +617,124 @@ async function botComputer(
   if (state !== "awake") return { kind: "container", state };
   const found = await computers.desktopInfo(botId).catch(() => undefined);
   return found ? { kind: "container", state, desktop: desktopOf(found) } : { kind: "container", state };
+}
+
+/** A helper's results carry a command's output: more than other bodies. */
+const MAX_LOCAL_BODY = 8_000_000;
+
+/** The local executor's routes (#30). */
+async function handleLocal(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  url: URL,
+  parts: string[],
+  method: string,
+): Promise<void> {
+  const local = d.local;
+  if (!local) return send(res, 404, { error: "This gateway doesn't take requests for your computer." });
+  const route = `${method} ${parts.slice(1, 2).join("/")}`;
+  if (route === "GET status" && parts.length === 2) return send(res, 200, local.status());
+  if (route === "POST hello" && parts.length === 2) {
+    const hello = parseHello(await readJson(req));
+    if (!hello)
+      return send(res, 400, { error: "A hello needs machineId, name, platform, shell, localRoot and capabilities." });
+    const session = local.hello(hello);
+    if (!session) return send(res, 409, { error: "Another computer is connected to this gateway." });
+    return send(res, 200, { session });
+  }
+  if (route === "POST poll" && parts.length === 2) {
+    const body = await readJson(req);
+    const ack = Array.isArray(body.ack) ? body.ack.filter((a): a is string => typeof a === "string") : [];
+    if (typeof body.session !== "string") return send(res, 400, { error: "session is required." });
+    // The helper hanging up ends the wait.
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    const got = await local.poll(body.session, ack, gone.signal);
+    if (got === "gone") return send(res, 409, { error: "Say hello again." });
+    return send(res, 200, { requests: got });
+  }
+  if (route === "POST respond" && parts.length === 2) {
+    const body = await readJson(req, MAX_LOCAL_BODY);
+    const frames = Array.isArray(body.frames) ? body.frames.filter(isFrame) : undefined;
+    if (typeof body.session !== "string" || !frames)
+      return send(res, 400, { error: "session and frames are required." });
+    if (local.respond(body.session, frames) === "gone") return send(res, 409, { error: "Say hello again." });
+    res.writeHead(204).end();
+    return;
+  }
+  if (route === "POST bye" && parts.length === 2) {
+    const body = await readJson(req);
+    if (typeof body.session === "string") local.bye(body.session);
+    res.writeHead(204).end();
+    return;
+  }
+  if (parts[1] === "files" && parts[2] && parts.length === 3 && (method === "PUT" || method === "GET")) {
+    const session = url.searchParams.get("session") ?? "";
+    let requestId: string;
+    try {
+      requestId = decodeURIComponent(parts[2]);
+    } catch {
+      return send(res, 400, { error: "No such transfer." });
+    }
+    try {
+      if (method === "PUT") return send(res, 200, { bytes: await local.receiveUpload(session, requestId, req) });
+      const file = local.sendDownload(session, requestId);
+      // Before it opens; once sending, pipeline below reports errors.
+      file.once("error", (err) => {
+        if (res.headersSent) return;
+        console.error(`Couldn't open ${requestId}'s file:`, err);
+        send(res, 500, { error: "Couldn't read the file." });
+      });
+      file.once("open", () => {
+        res.writeHead(200, { "content-type": "application/octet-stream" });
+        // pipeline closes the file when the helper hangs up early, which pipe() wouldn't (a lock, on Windows).
+        pipeline(file, res).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "ERR_STREAM_PREMATURE_CLOSE") console.error(`Couldn't send ${requestId}'s file:`, err);
+        });
+      });
+      res.once("close", () => file.destroy());
+      return;
+    } catch (err) {
+      if (err instanceof FileRefused) return send(res, 400, { error: err.message });
+      throw err;
+    }
+  }
+  return send(res, 404, { error: "Not found" });
+}
+
+function parseHello(b: Record<string, unknown>): LocalHello | undefined {
+  const { machineId, name, platform, shell, localRoot, capabilities } = b;
+  const strings = [machineId, name, platform, shell, localRoot];
+  if (!strings.every((v) => typeof v === "string" && v !== "")) return undefined;
+  if (!Array.isArray(capabilities) || !capabilities.every((c) => typeof c === "string")) return undefined;
+  return {
+    machineId: machineId as string,
+    name: name as string,
+    platform: platform as string,
+    shell: shell as string,
+    localRoot: localRoot as string,
+    capabilities: capabilities as string[],
+  };
+}
+
+function isFrame(v: unknown): v is LocalFrame {
+  if (!v || typeof v !== "object") return false;
+  const f = v as Record<string, unknown>;
+  if (typeof f.requestId !== "string") return false;
+  switch (f.type) {
+    case "output":
+      return typeof f.text === "string";
+    case "error":
+      return typeof f.message === "string";
+    case "refused":
+      return typeof f.reason === "string";
+    case "done":
+      return (
+        (f.exitCode === undefined || f.exitCode === null || typeof f.exitCode === "number") &&
+        (f.bytes === undefined || typeof f.bytes === "number")
+      );
+    default:
+      return false;
+  }
 }

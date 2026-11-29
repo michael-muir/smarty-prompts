@@ -8,6 +8,7 @@ import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
 import { Gateway } from "./gateway.ts";
 import { createHttpServer } from "./http.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
+import { LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
@@ -39,6 +40,10 @@ const containers = detected?.ok
     })
   : undefined;
 const computers: ComputerManager = containers ?? new LocalFolderComputers(dataDir);
+// Requests for the user's own computer, for its helper to pull (#30). A bot's workspace is the same folder either way;
+// looking it up mustn't wake a sleeping container.
+const workspaces = new LocalFolderComputers(dataDir);
+const local = new LocalExecutor({ workspaceOf: async (botId) => (await workspaces.ensure(botId)).workspaceDir });
 const computerStatus: ComputerStatus = detected?.ok
   ? { mode: "container", runtime: detected.runtime }
   : detected
@@ -62,6 +67,7 @@ const server = createHttpServer({
   computerStatus,
   computers,
   computerSettings,
+  local,
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -81,6 +87,7 @@ server.listen(port, "127.0.0.1", () => {
   // The CLI providers take seconds to list their models; have the lists ready before the picker opens.
   modelLists.warm(["codex", "cursor"]);
   sleep?.start();
+  local.start();
 });
 
 // Stop cleanly: interrupted runs are recorded as interrupted, and no transcript write is cut off. The desktop app
@@ -99,6 +106,7 @@ function shutdown(reason: string) {
     process.exit(1);
   }, SHUTDOWN_GRACE_MS);
   sleep?.stop();
+  local.stop();
   void gateway.shutdown().then(async () => {
     // Containers keep running between runs; they're stopped with the gateway (a few seconds at most), and started
     // again on the next run. The forced exit stays armed meanwhile.

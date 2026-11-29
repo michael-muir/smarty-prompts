@@ -23,6 +23,8 @@ export interface StartGatewayOptions {
 
 export interface GatewayHandle {
   client: GatewayClient;
+  /** Its token, for the local helper, which talks to it too (#30). */
+  token: string | undefined;
   /** True when this app started the gateway (and so stops it). */
   spawned: boolean;
   /** Settles when a gateway this app started has exited, for whatever reason. */
@@ -43,7 +45,8 @@ export async function startGateway(opts: StartGatewayOptions): Promise<GatewayHa
   if (env.GATEWAY_URL) {
     const client = new GatewayClient({ baseUrl: env.GATEWAY_URL, token: env.GATEWAY_TOKEN || undefined });
     await waitUntilHealthy(client, timeoutMs, opts.signal, () => undefined);
-    return { client, spawned: false, exited: new Promise(() => {}), stop: async () => {} };
+    const token = env.GATEWAY_TOKEN || undefined;
+    return { client, token, spawned: false, exited: new Promise(() => {}), stop: async () => {} };
   }
 
   // The port is free when picked but could be taken before the gateway binds it; a fresh port fixes that.
@@ -135,7 +138,7 @@ async function spawnGateway(
     if (recentErrors.some((line) => line.includes("EADDRINUSE"))) throw new PortTakenError(port);
     throw err;
   }
-  return { client, spawned: true, exited, stop: () => stop(true) };
+  return { client, token, spawned: true, exited, stop: () => stop(true) };
 }
 
 /**
