@@ -798,7 +798,9 @@ export class Gateway {
                   }
                 : b,
             );
-            return decision.allow ? decision : { allow: false, reason: reason || DENIED_WITHOUT_REASON };
+            return decision.allow
+              ? { allow: true, cardId: card.id }
+              : { allow: false, reason: reason || DENIED_WITHOUT_REASON };
           },
           requestChoice: async (req, signal) => {
             const cardId = randomUUID();

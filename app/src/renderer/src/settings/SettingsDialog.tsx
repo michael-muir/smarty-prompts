@@ -3,7 +3,7 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import "./settings.css";
 
-export type SettingsPage = "general" | "computer" | "models" | "usage";
+export type SettingsPage = "general" | "computer" | "permissions" | "models" | "usage";
 
 const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
   {
@@ -29,6 +29,19 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
         stroke="currentColor"
         strokeWidth="1.3"
         strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
+    id: "permissions",
+    label: "Permissions",
+    icon: (
+      <path
+        d="M8 2 3 4v4c0 3 2.2 5.2 5 6 2.8-.8 5-3 5-6V4z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
         strokeLinejoin="round"
       />
     ),

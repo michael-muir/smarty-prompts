@@ -65,6 +65,31 @@ function answer(name: string, args: readonly unknown[]): unknown {
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };
+  if (name === "localStatus")
+    return { online: true, machine: { name: "Workstation", platform: "win32", shell: "PowerShell" } };
+  if (name === "localGrants") {
+    return {
+      execution: "ask",
+      rules: [
+        {
+          id: "r1",
+          botId: "*",
+          kind: "exec",
+          match: "git *",
+          decision: "allow",
+          createdAt: "2026-11-28T10:00:00.000Z",
+        },
+        {
+          id: "r2",
+          botId: "*",
+          kind: "exec",
+          match: "rm *",
+          decision: "refused",
+          createdAt: "2026-11-27T10:00:00.000Z",
+        },
+      ],
+    };
+  }
   if (name === "usage") {
     const zero = { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 };
     return { from: "", to: "", days: [], bots: [], total: zero, costReported: false };

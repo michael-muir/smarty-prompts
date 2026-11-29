@@ -82,6 +82,21 @@ const choice: readonly TranscriptEntry[] = [
   }),
 ];
 
+/** A bot asking to act on the user's own computer (issue 31), as a card. */
+const localApproval: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "What changed in my site repo today?" }),
+  entry("e5", {
+    kind: "approval",
+    tool: "your computer",
+    summary: "Run on Workstation: git log --since=midnight --oneline",
+    input: {
+      local: { kind: "exec", command: "git log --since=midnight --oneline", cwd: "Projects\\site" },
+      machine: { name: "Workstation", platform: "win32", localRoot: "C:\\Users\\me" },
+    },
+    state: "pending",
+  }),
+];
+
 const chatStart = ".name-pill";
 
 export const SCENES: readonly ReviewScene[] = [
@@ -225,5 +240,42 @@ export const SCENES: readonly ReviewScene[] = [
     start: chatStart,
     // The dialog is already open on General. The Refresh button exists only on Models & keys.
     until: "button.secondary.small",
+  },
+  {
+    id: "settings-computer",
+    title: "Settings, Computer",
+    reference: "23-settings-Computer.png",
+    note: "Your computer (connection, execution) and the bot's computer. Routing traffic, devices, update and reset aren't in this app.",
+    onboarded: true,
+    entries: [],
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Computer" }],
+    start: chatStart,
+    until: "#setting-execution",
+  },
+  {
+    id: "settings-permissions",
+    title: "Settings, Permissions",
+    reference: "23-settings-Permissions.png",
+    note: "Standing rules for this computer, each removable. Auto-review, rules added by hand and app permissions are later work.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Permissions" },
+    ],
+    start: chatStart,
+    until: 'button[aria-label^="Remove"]',
+  },
+  {
+    id: "local-approval",
+    title: "Approval to act on your computer",
+    reference: null,
+    note: "Allow once, Always allow (the suggested rule), or Deny with a reason.",
+    onboarded: true,
+    entries: localApproval,
+    steps: [],
+    start: chatStart,
+    until: ".card",
   },
 ];

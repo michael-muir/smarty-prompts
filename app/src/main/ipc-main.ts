@@ -3,6 +3,9 @@
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
 import { type GatewayClient, GatewayError } from "../../../server/src/client/gateway-client.ts";
 import type { StreamState } from "../../../server/src/client/subscribe.ts";
+import type { GrantStore } from "../../../server/src/local/grants.ts";
+import type { ApprovalNote } from "../../../server/src/local/helper.ts";
+import { suggestRule } from "../../../server/src/local/rules.ts";
 import {
   type CallName,
   type CallResult,
@@ -15,7 +18,9 @@ import {
 } from "../shared/ipc.ts";
 import { type AppSettings, checkSettingsPatch } from "../shared/settings.ts";
 
-type Handlers = { [K in CallName]: (client: GatewayClient, args: Calls[K]["args"]) => Promise<Calls[K]["result"]> };
+type Handlers = {
+  [K in CallName]: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]>;
+};
 
 /** A call with no result sends `undefined` back over IPC. */
 const done = (p: Promise<void>): Promise<undefined> => p.then(() => undefined);
@@ -44,6 +49,26 @@ const HANDLERS: Handlers = {
   wakeBotComputer: (c, [botId]) => c.wakeBotComputer(botId),
   touchBotComputer: (c, [botId]) => done(c.touchBotComputer(botId)),
   computerSettings: (c) => c.computerSettings(),
+  localStatus: (c) => c.localStatus(),
+  localGrants: async (_c, _a, d) => d.local.grants.read(),
+  setLocalExecution: async (_c, [execution], d) => d.local.grants.setExecution(execution),
+  removeLocalRule: async (_c, [ruleId], d) => {
+    if (!d.local.grants.remove(ruleId)) throw new Error("That rule is already gone.");
+    return d.local.grants.read();
+  },
+  answerLocalApproval: async (c, [botId, entryId, decision, card, remember], d) => {
+    if (decision.allow) {
+      // The helper hears it first: the request this lets through must find the approval there.
+      if (!d.local.approve({ approval: entryId, botId, action: card.local })) {
+        throw new Error("This computer's helper isn't running, so it can't do this now. Try again in a moment.");
+      }
+    }
+    await c.answerApproval(botId, entryId, decision.allow ? { allow: true } : decision);
+    // Only once the gateway took the answer: a card that had expired mustn't leave a standing rule behind.
+    const rule = decision.allow && remember ? suggestRule(botId, card.local, card.machine) : undefined;
+    if (rule) d.local.grants.add(rule);
+    return undefined;
+  },
   setComputerSettings: (c, [settings]) => c.setComputerSettings(settings),
   search: (c, [query]) => c.search(query),
   listModels: (c, [provider]) => c.listModels(provider),
@@ -53,9 +78,10 @@ const HANDLERS: Handlers = {
 };
 
 // Generic over the name, so TypeScript ties each handler to its own argument types (checkCall paired them).
-function dispatch<K extends CallName>(client: GatewayClient, call: { name: K; args: Calls[K]["args"] }) {
-  const handler: (client: GatewayClient, args: Calls[K]["args"]) => Promise<Calls[K]["result"]> = HANDLERS[call.name];
-  return handler(client, call.args);
+function dispatch<K extends CallName>(client: GatewayClient, call: { name: K; args: Calls[K]["args"] }, deps: IpcDeps) {
+  const handler: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]> =
+    HANDLERS[call.name];
+  return handler(client, call.args, deps);
 }
 
 export interface IpcDeps {
@@ -69,6 +95,12 @@ export interface IpcDeps {
     get(): AppSettings;
     /** Saves an already-checked change, applies it, tells every window; returns the full settings. */
     set(patch: Partial<AppSettings>): AppSettings;
+  };
+  /** This computer's side of the local executor (#31): its rules, and passing approvals to its helper. */
+  local: {
+    grants: GrantStore;
+    /** False when there's no helper running to tell. */
+    approve(note: ApprovalNote): boolean;
   };
 }
 
@@ -88,7 +120,7 @@ export function registerIpc(deps: IpcDeps): void {
     const call = checkCall(name, args);
     if (typeof call === "string") return { ok: false, error: { message: call, status: 400 } };
     try {
-      return { ok: true, value: await dispatch(await deps.gateway, call) };
+      return { ok: true, value: await dispatch(await deps.gateway, call, deps) };
     } catch (err) {
       const status = err instanceof GatewayError ? err.status : 0;
       return { ok: false, error: { message: err instanceof Error ? err.message : String(err), status } };

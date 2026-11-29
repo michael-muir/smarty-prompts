@@ -1,7 +1,7 @@
 // Settings › Computer (issue 29): what bots' computers are (containers or plain folders), and how long an idle one
 // waits before it sleeps, as in the reference (reference/screens/23-settings-Computer.png).
 import { useEffect, useRef, useState } from "react";
-import type { ComputerSettings, ComputerStatus } from "../../../../../server/src/types.ts";
+import type { ComputerSettings, ComputerStatus, LocalExecution, LocalStatus } from "../../../../../server/src/types.ts";
 import { call } from "../gateway.ts";
 import {
   computerDescription,
@@ -12,8 +12,66 @@ import {
   sleepValue,
 } from "./computer-settings.ts";
 import { Row, Section, Select } from "./controls.tsx";
+import { connectionLabel, EXECUTION_DESCRIPTION, EXECUTION_OPTIONS } from "./permissions.ts";
 
 export function ComputerPage() {
+  return (
+    <>
+      <YourComputer />
+      <BotsComputer />
+    </>
+  );
+}
+
+/** This computer: whether its helper is connected, and whether bots may act on it at all (issue 31). */
+function YourComputer() {
+  const [status, setStatus] = useState<LocalStatus | "loading" | "unknown">("loading");
+  const [execution, setExecution] = useState<LocalExecution>();
+  const [problem, setProblem] = useState<string>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    call("localStatus").then(
+      (s) => mounted.current && setStatus(s),
+      () => mounted.current && setStatus("unknown"),
+    );
+    call("localGrants").then(
+      (g) => mounted.current && setExecution(g.execution),
+      (err: unknown) => mounted.current && setProblem(err instanceof Error ? err.message : String(err)),
+    );
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const change = (value: LocalExecution) => {
+    setProblem(undefined);
+    call("setLocalExecution", value).then(
+      (g) => mounted.current && setExecution(g.execution),
+      (err: unknown) => mounted.current && setProblem(err instanceof Error ? err.message : String(err)),
+    );
+  };
+
+  return (
+    <Section title="Your computer">
+      <Row label="This computer">
+        <span className="settings-value">{connectionLabel(status)}</span>
+      </Row>
+      {execution && (
+        <Row label="Execution on this computer" description={EXECUTION_DESCRIPTION} htmlFor="setting-execution">
+          <Select id="setting-execution" value={execution} options={EXECUTION_OPTIONS} onChange={change} />
+        </Row>
+      )}
+      {problem && (
+        <p className="settings-note" role="status" data-tone="error">
+          {problem}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function BotsComputer() {
   const [computer, setComputer] = useState<ComputerStatus | "loading" | "unknown">("loading");
   const [settings, setSettings] = useState<ComputerSettings>();
   const [problem, setProblem] = useState<string>();

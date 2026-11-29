@@ -1,6 +1,7 @@
 // The local executor (#30): a real gateway server and helper in one process. Requests are pulled, acked and answered;
 // each kind works; nothing runs without an authorization; workspace paths stay inside it; every request is audited.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -14,17 +15,18 @@ import { createHttpServer } from "../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
 import { AuditLog } from "../src/local/audit.ts";
 import { LocalExecutor, NOT_CONNECTED, WENT_OFFLINE } from "../src/local/executor.ts";
+import { GrantStore } from "../src/local/grants.ts";
 import { LocalHelper } from "../src/local/helper.ts";
 import { FakeProvider } from "../src/providers/fake.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
 import { TranscriptStore } from "../src/transcript.ts";
-import type { LocalAuthorization, NewLocalRequest, ProviderId } from "../src/types.ts";
+import type { LocalAction, LocalAuthorization, LocalResult, NewLocalRequest, ProviderId } from "../src/types.ts";
 
 const OK: LocalAuthorization = { approval: "card-1" };
 const TOKEN = "test-token";
 
 /** A gateway with the local routes, a helper connected to it, and folders for both sides. */
-async function setup(t: import("node:test").TestContext) {
+async function setup(t: import("node:test").TestContext, opts: { now?: () => number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "local-test-"));
   const folders = new LocalFolderComputers(dir);
   const local = new LocalExecutor({
@@ -61,8 +63,11 @@ async function setup(t: import("node:test").TestContext) {
     },
     log: () => {},
     retryMaxMs: 200,
+    ...(opts.now ? { now: opts.now } : {}),
   });
+  approver = helper;
   t.after(async () => {
+    approver = undefined;
     await helper.stop();
     local.stop();
     await new Promise<void>((r) => server.close(() => r()));
@@ -78,11 +83,22 @@ async function setup(t: import("node:test").TestContext) {
           .split("\n")
           .map((l) => JSON.parse(l) as Record<string, unknown>)
       : [];
-  return { dir, url, local, helper, home, workspace, opened, audit };
+  return { dir, url, local, helper, home, workspace, opened, audit, helperData };
 }
 
-const run = (local: LocalExecutor, req: NewLocalRequest, onOutput?: (t: string) => void, signal?: AbortSignal) =>
-  local.run(req, { signal: signal ?? AbortSignal.timeout(60_000), ...(onOutput ? { onOutput } : {}) });
+/** The helper the tests' requests are approved with, as the app would approve them on a card (#31). */
+let approver: LocalHelper | undefined;
+
+/** Runs a request. One "approved" with OK gets a real approval first, passed to the helper like the app does. */
+const run = (local: LocalExecutor, req: NewLocalRequest, onOutput?: (t: string) => void, signal?: AbortSignal) => {
+  let sent = req;
+  if (approver && req.authorizedBy === OK) {
+    const approval = randomUUID();
+    approver.approve({ approval, botId: req.botId, action: req });
+    sent = { ...req, authorizedBy: { approval } };
+  }
+  return local.run(sent, { signal: signal ?? AbortSignal.timeout(60_000), ...(onOutput ? { onOutput } : {}) });
+};
 
 async function online(local: LocalExecutor) {
   for (let i = 0; i < 100 && !local.status().online; i++) await new Promise((r) => setTimeout(r, 20));
@@ -130,7 +146,7 @@ test("local: exec streams its output and exit code; the audit has start and end,
       ["end", "exec", "done"],
     ],
   );
-  assert.deepEqual(lines[0]?.authorizedBy, OK);
+  assert.match(String((lines[0]?.authorizedBy as { approval?: string } | undefined)?.approval), /^[0-9a-f-]{36}$/);
   assert.equal(lines[1]?.exitCode, 3);
   assert.doesNotMatch(JSON.stringify(lines), /hello from the host/, "no output in the audit");
 });
@@ -408,4 +424,60 @@ test("local: a stop while a request is prepared, or before its upload lands, lea
     local.stop();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("local: only a real approval or a live grant runs a request; revoking applies to the next one", async (t) => {
+  let clock = 1_000_000;
+  const { local, helper, home, helperData } = await setup(t, { now: () => clock });
+  helper.start();
+  await online(local);
+  const marker = join(home, "ran.txt");
+  const action = {
+    kind: "exec" as const,
+    command: `node -e "require('fs').appendFileSync(${JSON.stringify(marker).replaceAll('"', "'")}, 'x')"`,
+  };
+  const ran = () => (existsSync(marker) ? readFileSync(marker, "utf8").length : 0);
+  const send = (authorizedBy: LocalAuthorization, botId = "nova", a: NewLocalRequest | LocalAction = action) =>
+    local.run({ ...(a as LocalAction), botId, authorizedBy } as NewLocalRequest, {
+      signal: AbortSignal.timeout(30_000),
+    });
+  const refused = async (r: Promise<LocalResult>, why: string) => {
+    const got = await r;
+    assert.ok(!got.ok && got.refused === true, `${why}: ${JSON.stringify(got)}`);
+  };
+
+  // Approvals: unknown, for another bot, for another action, too old, and used twice.
+  await refused(send({ approval: "never-given" }), "unknown approval");
+  helper.approve({ approval: "a1", botId: "other", action });
+  await refused(send({ approval: "a1" }), "another bot's");
+  helper.approve({ approval: "a2", botId: "nova", action: { kind: "exec", command: "echo something else" } });
+  await refused(send({ approval: "a2" }), "another action's");
+  helper.approve({ approval: "a3", botId: "nova", action });
+  clock += 11 * 60_000;
+  await refused(send({ approval: "a3" }), "too old");
+  assert.equal(ran(), 0, "nothing ran");
+  helper.approve({ approval: "a4", botId: "nova", action });
+  assert.equal((await send({ approval: "a4" })).ok, true, "a real approval runs it");
+  assert.equal(ran(), 1);
+  await refused(send({ approval: "a4" }), "used twice");
+
+  // Grants: an unknown one; a live one runs; once removed, the same grant is refused.
+  const grants = new GrantStore(helperData);
+  await refused(send({ grant: "made-up" }), "unknown grant");
+  const rule = grants.add({ botId: "nova", kind: "exec", match: "node *", decision: "allow" });
+  assert.equal((await send({ grant: rule.id })).ok, true, "a live grant runs it");
+  assert.equal(ran(), 2);
+  grants.remove(rule.id);
+  await refused(send({ grant: rule.id }), "revoked");
+
+  // "Never" and "off" beat an approval.
+  grants.add({ botId: "*", kind: "exec", match: "node *", decision: "refused" });
+  helper.approve({ approval: "a5", botId: "nova", action });
+  await refused(send({ approval: "a5" }), "a never rule");
+  const never = grants.read().rules[0]?.id ?? "";
+  grants.remove(never);
+  grants.setExecution("off");
+  helper.approve({ approval: "a6", botId: "nova", action });
+  await refused(send({ approval: "a6" }), "turned off");
+  assert.equal(ran(), 2, "nothing more ran");
 });

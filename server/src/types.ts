@@ -354,7 +354,8 @@ export interface ApprovalRequest {
   input: Record<string, unknown>;
 }
 
-export type ApprovalDecision = { allow: true } | { allow: false; reason: string };
+/** `cardId`: set by the gateway on an allow, so what was allowed can name its card (#31). */
+export type ApprovalDecision = { allow: true; cardId?: string } | { allow: false; reason: string };
 
 export interface RunCallbacks {
   emit(event: ProviderEvent): void;
@@ -452,7 +453,9 @@ export type NewLocalRequest = LocalAction & { botId: string; authorizedBy: Local
 export type LocalRequest =
   | (Exclude<NewLocalRequest, { kind: "download" }> & { id: string })
   | (Extract<NewLocalRequest, { kind: "download" }> & { id: string; sha256: string; bytes: number })
-  | { id: string; kind: "cancel"; target: string };
+  | { id: string; kind: "cancel"; target: string }
+  /** What the user's rules say about an action (#31): runs nothing, answers `LocalCheck`. */
+  | { id: string; kind: "check"; botId: string; action: LocalAction };
 
 /** What the helper sends back about a request. */
 export type LocalFrame = { requestId: string } & (
@@ -482,3 +485,39 @@ export interface LocalHello {
 
 /** Whether the user's computer is connected, and which. */
 export type LocalStatus = { online: boolean; machine?: { name: string; platform: string; shell: string } };
+
+// Approvals and standing grants for local actions (#31). Kept on the user's computer; the helper decides.
+
+/** The kinds of local action a rule can cover. */
+export const LOCAL_KINDS = ["exec", "upload", "download", "list", "open"] as const;
+export type LocalKind = (typeof LOCAL_KINDS)[number];
+
+/** A standing decision the user made. */
+export interface LocalRule {
+  id: string;
+  /** One bot, or "*" for every bot. */
+  botId: string;
+  kind: LocalKind;
+  /** exec: the command, or a prefix ending in " *". The others: a folder the path must be in. None: anything. */
+  match?: string;
+  decision: "allow" | "refused";
+  createdAt: string;
+}
+
+export type LocalExecution = "ask" | "off";
+export interface LocalGrants {
+  execution: LocalExecution;
+  rules: LocalRule[];
+}
+
+/** What the rules say about one action: `rule` is the allow rule that covers it. */
+export type LocalCheck =
+  | { decision: "allow"; rule: string }
+  | { decision: "ask" }
+  | { decision: "refused"; why: "off" | "rule" };
+
+/** What a local approval card carries (#31): the action, and the computer it's for, for the app to show and pass on. */
+export interface LocalCardInput {
+  local: LocalAction;
+  machine: { name: string; platform: string; localRoot: string };
+}

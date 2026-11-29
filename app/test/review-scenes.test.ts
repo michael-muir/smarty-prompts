@@ -18,6 +18,9 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "bot-menu": "39-sidebar-ctx.png",
   "settings-general": "23-settings-General.png",
   "settings-models": null,
+  "settings-computer": "23-settings-Computer.png",
+  "settings-permissions": "23-settings-Permissions.png",
+  "local-approval": null,
 };
 
 test("review scenes: every id is unique and every reference shot exists", () => {

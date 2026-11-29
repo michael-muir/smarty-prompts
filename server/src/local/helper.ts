@@ -9,9 +9,11 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { defaultShell, runShell, type ShellInfo } from "../agent/shell.ts";
-import type { LocalAuthorization, LocalFrame, LocalHello, LocalRequest } from "../types.ts";
+import type { LocalAction, LocalAuthorization, LocalFrame, LocalHello, LocalRequest } from "../types.ts";
 import { type AuditLine, AuditLog } from "./audit.ts";
 import { DEFAULT_EXEC_MS, MAX_EXEC_MS, MAX_FILE_BYTES, MAX_OUTPUT } from "./executor.ts";
+import { decide, GrantStore } from "./grants.ts";
+import { isLocalAction } from "./rules.ts";
 
 /** How often streamed output is sent. */
 const OUTPUT_EVERY_MS = 250;
@@ -46,6 +48,8 @@ export interface HelperOptions {
   log?: (line: string) => void;
   /** The longest wait between retries when the gateway can't be reached. */
   retryMaxMs?: number;
+  /** The clock approvals age by. */
+  now?: () => number;
 }
 
 /** An authorization in the shape #31 will check. Anything else is refused. */
@@ -58,8 +62,53 @@ export function isAuthorization(v: unknown): v is LocalAuthorization {
   );
 }
 
+/** An approval the app passed on: good once, for this bot and exactly this action, for a while. */
+export interface ApprovalNote {
+  approval: string;
+  botId: string;
+  action: LocalAction;
+}
+
+/** How long an approval stays good. */
+const APPROVAL_TTL_MS = 10 * 60_000;
+/** A request can arrive just before the app's word of its approval: wait this long for it. */
+const APPROVAL_WAIT_MS = 2_000;
+
+/** The parts of an action that say what it does, for comparing a request with what the user approved. */
+export function sameAction(a: LocalAction, b: LocalAction): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "exec":
+      return b.kind === "exec" && a.command === b.command && (a.cwd ?? "") === (b.cwd ?? "");
+    case "upload":
+      return b.kind === "upload" && a.path === b.path && a.to === b.to;
+    case "download":
+      return b.kind === "download" && a.from === b.from && a.path === b.path;
+    case "tool":
+      return b.kind === "tool" && a.name === b.name && a.input.path === b.input.path;
+  }
+}
+
+/** A request's action, without what the gateway adds. */
+function actionOf(request: Exclude<LocalRequest, { kind: "cancel" | "check" }>): LocalAction {
+  switch (request.kind) {
+    case "exec":
+      return { kind: "exec", command: request.command, ...(request.cwd !== undefined ? { cwd: request.cwd } : {}) };
+    case "upload":
+      return { kind: "upload", path: request.path, to: request.to };
+    case "download":
+      return { kind: "download", from: request.from, path: request.path };
+    case "tool":
+      return { kind: "tool", name: request.name, input: { path: request.input.path } };
+  }
+}
+
 export class LocalHelper {
   private readonly opts: HelperOptions;
+  private readonly grants: GrantStore;
+  private readonly now: () => number;
+  private readonly approvals = new Map<string, ApprovalNote & { at: number }>();
+  private readonly approvalWaiters = new Set<() => void>();
   private readonly fetchFn: typeof fetch;
   private readonly shell: ShellInfo;
   private readonly opener: Opener;
@@ -83,6 +132,8 @@ export class LocalHelper {
     this.home = opts.home ?? homedir();
     this.log = opts.log ?? ((line) => console.log(line));
     this.audit = new AuditLog(opts.dataDir);
+    this.grants = new GrantStore(opts.dataDir);
+    this.now = opts.now ?? Date.now;
     this.hello = {
       machineId: machineId(opts.dataDir),
       name: hostname(),
@@ -95,6 +146,55 @@ export class LocalHelper {
 
   start(): void {
     this.loop ??= this.pull();
+  }
+
+  /** The app's word that the user approved an action on a card. */
+  approve(note: ApprovalNote): void {
+    const now = this.now();
+    for (const [id, a] of this.approvals) if (now - a.at > APPROVAL_TTL_MS) this.approvals.delete(id);
+    this.approvals.set(note.approval, { ...note, at: now });
+    for (const wake of this.approvalWaiters) wake();
+  }
+
+  /** Why a request may not run, or undefined when its approval or grant covers it. Uses up an approval. */
+  private async refusal(request: Exclude<LocalRequest, { kind: "cancel" | "check" }>): Promise<string | undefined> {
+    const none = "No approval or standing grant allowed this.";
+    const by = request.authorizedBy;
+    if (!isAuthorization(by)) return none;
+    const action = actionOf(request);
+    const place = { home: this.home, platform: platform() };
+    const check = decide(this.grants.read(), request.botId, action, place);
+    if (check.decision === "refused") {
+      return check.why === "off"
+        ? "Running things on this computer is turned off."
+        : "You've set this not to be allowed.";
+    }
+    if ("grant" in by) return check.decision === "allow" && check.rule === by.grant ? undefined : none;
+    const note = await this.approvalFor(by.approval, this.stopping.signal);
+    if (!note) return "This computer didn't hear of that approval. Allow it in the SmartyPrompts app on this computer.";
+    if (this.now() - note.at > APPROVAL_TTL_MS) return "That approval is too old. Ask again.";
+    if (note.botId !== request.botId || !sameAction(note.action, action)) return none;
+    this.approvals.delete(by.approval); // good once
+    return undefined;
+  }
+
+  private async approvalFor(id: string, signal: AbortSignal): Promise<(ApprovalNote & { at: number }) | undefined> {
+    const found = this.approvals.get(id);
+    if (found || signal.aborted) return found;
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        this.approvalWaiters.delete(check);
+        resolve(this.approvals.get(id));
+      };
+      const check = () => {
+        if (this.approvals.has(id)) done();
+      };
+      const timer = setTimeout(done, APPROVAL_WAIT_MS);
+      signal.addEventListener("abort", done, { once: true });
+      this.approvalWaiters.add(check);
+    });
   }
 
   /** Stops pulling, stops what's running, and says bye. */
@@ -173,13 +273,18 @@ export class LocalHelper {
       return;
     }
     const out = new Frames(request.id, (frames) => this.respond(session, frames));
+    if (request.kind === "check") {
+      if (!isLocalAction(request.action)) return out.finish({ type: "error", message: "That isn't an action." });
+      const place = { home: this.home, platform: platform() };
+      return out.finish({ type: "done", result: decide(this.grants.read(), request.botId, request.action, place) });
+    }
     const base = { id: request.id, botId: request.botId, kind: request.kind };
     const began = Date.now();
     const end = (line: Omit<Extract<AuditLine, { event: "end" }>, "event" | "id" | "botId" | "kind" | "ms">) =>
       this.audit.write({ event: "end", ...base, ...line, ms: Date.now() - began });
 
-    if (!isAuthorization(request.authorizedBy)) {
-      const reason = "No approval or standing grant allowed this.";
+    const reason = await this.refusal(request);
+    if (reason) {
       end({ outcome: "refused", message: reason });
       return out.finish({ type: "refused", reason });
     }

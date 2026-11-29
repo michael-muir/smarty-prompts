@@ -26,6 +26,8 @@ export interface HelperSupervisorOptions {
 export interface HelperSupervisor {
   /** How many times the helper has been started. */
   readonly starts: number;
+  /** Passes the user's approval of an action on to the helper (#31); false when none is running to tell. */
+  approve(note: { approval: string; botId: string; action: unknown }): boolean;
   /** Stops the helper and doesn't start it again. */
   stop(): Promise<void>;
 }
@@ -101,6 +103,15 @@ export function superviseHelper(opts: HelperSupervisorOptions): HelperSupervisor
   return {
     get starts() {
       return starts;
+    },
+    approve(note) {
+      const c = child;
+      if (stopped || !c?.connected) return false;
+      c.send(
+        { type: "approved", ...note },
+        (err) => err && log(`[helper] couldn't pass on an approval: ${err.message}`),
+      );
+      return true;
     },
     async stop() {
       stopped = true;
