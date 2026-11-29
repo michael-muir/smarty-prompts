@@ -62,6 +62,10 @@ export function superviseHelper(opts: HelperSupervisorOptions): HelperSupervisor
       windowsHide: true,
     });
     child = c;
+    let spawned = false;
+    c.once("spawn", () => {
+      spawned = true;
+    });
     if (c.stdout) createInterface({ input: c.stdout }).on("line", (line) => log(`[helper] ${line}`));
     if (c.stderr) createInterface({ input: c.stderr }).on("line", (line) => log(`[helper] ${line}`));
     const lease = () => {
@@ -84,7 +88,11 @@ export function superviseHelper(opts: HelperSupervisorOptions): HelperSupervisor
         wait = Math.min(wait * 2, maxWait);
       };
       c.once("close", (code, signal) => end(`stopped (${signal ?? `code ${code}`})`));
-      c.once("error", (err) => end(`couldn't start: ${err.message}`));
+      // A running child can report errors too (a failed send or kill): only one that never started has ended.
+      c.on("error", (err) => {
+        if (spawned) log(`[helper] ${err.message}`);
+        else end(`couldn't start: ${err.message}`);
+      });
     });
   };
 
@@ -100,7 +108,8 @@ export function superviseHelper(opts: HelperSupervisorOptions): HelperSupervisor
       const c = child;
       if (!c || c.exitCode !== null || c.signalCode !== null) return;
       // Asked first, so it stops its commands and says bye; killed if it doesn't go.
-      if (c.connected) c.send({ type: "shutdown" });
+      if (c.connected)
+        c.send({ type: "shutdown" }, (err) => err && log(`[helper] couldn't ask it to stop: ${err.message}`));
       const gone = await Promise.race([exited.then(() => true), delay(STOP_WAIT_MS).then(() => false)]);
       if (!gone) {
         log("[helper] didn't stop when asked; killing it");

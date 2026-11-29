@@ -17,12 +17,15 @@ import { DEFAULT_EXEC_MS, MAX_EXEC_MS, MAX_FILE_BYTES, MAX_OUTPUT } from "./exec
 const OUTPUT_EVERY_MS = 250;
 /** Entries a list returns at most. */
 const MAX_ENTRIES = 1000;
+/** How long stopping waits for requests to finish their audit lines and results. */
+const STOP_WAIT_MS = 5_000;
 /** How many request ids are remembered, so one sent twice runs once. */
 const REMEMBERED = 1000;
 /** The gateway answers a poll within 25 s. */
 const POLL_TIMEOUT_MS = 60_000;
 /** Output streamed as it comes; past it, only the latest part is kept, for the end. */
-const HEAD = MAX_OUTPUT / 2;
+// Head, marker and tail together stay under the gateway's cap, so it never cuts them a second time.
+const HEAD = (MAX_OUTPUT - 200) / 2;
 
 /** A frame without its request id: what a request's handler reports. */
 type FrameBody = LocalFrame extends infer F ? (F extends { requestId: string } ? Omit<F, "requestId"> : never) : never;
@@ -67,6 +70,8 @@ export class LocalHelper {
   private readonly stopping = new AbortController();
   private readonly running = new Map<string, AbortController>();
   private readonly taken = new Set<string>();
+  /** Requests being handled, so stopping can let them finish their audit lines and results. */
+  private readonly handling = new Set<Promise<void>>();
   private session: string | undefined;
   private loop: Promise<void> | undefined;
 
@@ -98,6 +103,8 @@ export class LocalHelper {
     this.stopping.abort();
     for (const c of this.running.values()) c.abort();
     await this.loop;
+    // Each stopped request still writes its end line and tells the gateway, within a few seconds.
+    await Promise.race([Promise.allSettled([...this.handling]), sleep(STOP_WAIT_MS)]);
     if (this.session) {
       await this.post("/local/bye", { session: this.session }, AbortSignal.timeout(3000)).catch((err: unknown) =>
         this.log(`[local] couldn't say bye: ${message(err)}`),
@@ -123,7 +130,11 @@ export class LocalHelper {
         const signal = AbortSignal.any([this.stopping.signal, AbortSignal.timeout(POLL_TIMEOUT_MS)]);
         const got = await this.post("/local/poll", { session: this.session, ack }, signal);
         if (got === "gone") {
+          // Replaced, or another computer holds the gateway: wait before trying again, so two never take turns fast.
           this.session = undefined;
+          this.log(`[local] the gateway dropped this session; saying hello again in ${wait / 1000} s`);
+          await sleep(wait, this.stopping.signal);
+          wait = Math.min(wait * 2, this.opts.retryMaxMs ?? 30_000);
           continue;
         }
         const requests = (got as { requests?: LocalRequest[] }).requests ?? [];
@@ -132,7 +143,11 @@ export class LocalHelper {
           ack.push(request.id);
           if (this.taken.has(request.id)) continue;
           this.remember(request.id);
-          void this.handle(request, this.session);
+          const handled = this.handle(request, this.session).catch((err: unknown) =>
+            this.log(`[local] request ${request.id} failed: ${message(err)}`),
+          );
+          this.handling.add(handled);
+          void handled.finally(() => this.handling.delete(handled));
         }
         wait = 1000;
       } catch (err) {
@@ -188,11 +203,11 @@ export class LocalHelper {
         ...(frame.bytes !== undefined ? { bytes: frame.bytes } : {}),
         ...(request.kind === "exec" ? { outputChars: out.sent } : {}),
       });
-      out.finish({ type: "done", ...frame });
+      await out.finish({ type: "done", ...frame });
     } catch (err) {
       const msg = message(err);
       end({ outcome: control.signal.aborted ? "cancelled" : "error", message: msg });
-      out.finish({ type: "error", message: msg });
+      await out.finish({ type: "error", message: msg });
     } finally {
       this.running.delete(request.id);
     }
@@ -381,7 +396,8 @@ class Frames {
     this.timer ??= setTimeout(() => this.flush(), OUTPUT_EVERY_MS);
   }
 
-  finish(last: FrameBody): void {
+  /** Sends what's left and the last frame; settles once they're sent. */
+  finish(last: FrameBody): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
     const frames: LocalFrame[] = [];
@@ -393,6 +409,7 @@ class Frames {
     this.tail = "";
     frames.push({ requestId: this.requestId, ...last } as LocalFrame);
     this.queue(frames);
+    return this.chain;
   }
 
   private flush(): void {

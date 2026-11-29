@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, realpath, rename, rm, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { truncateMiddle } from "../agent/shell.ts";
@@ -38,8 +38,8 @@ interface Pending {
   output: string;
   onOutput?: (text: string) => void;
   settle(result: LocalResult): void;
-  /** For an upload, where it lands; for a download, the file served. Each is used once. */
-  file?: { kind: "upload" | "download"; path: string; used: boolean };
+  /** For an upload, where it lands; for a download, the file served. Each is used once, and stops with the request. */
+  file?: { kind: "upload" | "download"; path: string; root: string; used: boolean; stop: AbortController };
 }
 
 export class FileRefused extends Error {}
@@ -85,9 +85,14 @@ export class LocalExecutor {
     return { online: true, machine: { name, platform, shell } };
   }
 
-  /** The helper connects: a new session, replacing any other (one computer at a time). */
-  hello(hello: LocalHello): string {
-    if (this.session) this.drop(this.session, WENT_OFFLINE);
+  /**
+   * The helper connects. The same machine coming back (a restarted helper) replaces its old session; another machine
+   * is refused (undefined) while one is online: one computer at a time.
+   */
+  hello(hello: LocalHello): string | undefined {
+    const current = this.online();
+    if (current && current.hello.machineId !== hello.machineId) return undefined;
+    if (current) this.drop(current, WENT_OFFLINE);
     const id = randomUUID();
     this.session = { id, hello, lastPoll: this.now(), queue: [] };
     return id;
@@ -162,10 +167,14 @@ export class LocalExecutor {
 
   /** Writes an upload's bytes into the bot's workspace. Once per request, from its session; returns the size. */
   async receiveUpload(sessionId: string, requestId: string, body: Readable): Promise<number> {
-    const target = this.fileOf(sessionId, requestId, "upload");
+    const { path: target, root, stop } = this.fileOf(sessionId, requestId, "upload");
     const tmp = `${target}.${randomUUID()}.part`;
     let bytes = 0;
     try {
+      await mkdir(dirname(target), { recursive: true });
+      // Made just now, so checked again: a link could have appeared on the way since the request.
+      if (!within(root, await realpath(dirname(target))))
+        throw new FileRefused("That path isn't in the bot's workspace.");
       await pipeline(
         body,
         async function* (source: AsyncIterable<Buffer>) {
@@ -176,7 +185,10 @@ export class LocalExecutor {
           }
         },
         createWriteStream(tmp),
+        { signal: stop.signal },
       );
+      // Stopped or timed out meanwhile: the bot was told it didn't arrive, so it mustn't.
+      if (!this.pending.has(requestId)) throw new FileRefused("The request was stopped.");
       await rename(tmp, target);
       return bytes;
     } catch (err) {
@@ -187,7 +199,10 @@ export class LocalExecutor {
 
   /** The workspace file a download serves, once, to its session. */
   sendDownload(sessionId: string, requestId: string): Readable {
-    return createReadStream(this.fileOf(sessionId, requestId, "download"));
+    const { path, stop } = this.fileOf(sessionId, requestId, "download");
+    const file = createReadStream(path);
+    stop.signal.addEventListener("abort", () => file.destroy(), { once: true });
+    return file;
   }
 
   /** Acts on the user's computer through the helper. Aborting stops it there too. */
@@ -208,12 +223,13 @@ export class LocalExecutor {
         const info = await stat(path);
         if (!info.isFile()) return { ok: false, message: `${request.from} isn't a file in the bot's workspace.` };
         if (info.size > MAX_FILE_BYTES) return { ok: false, message: "The file is larger than 100 MB." };
-        full = { ...request, id, sha256: await sha256Of(path), bytes: info.size };
-        file = { kind: "download", path, used: false };
+        full = { ...request, id, sha256: await sha256Of(path, opts.signal), bytes: info.size };
+        file = { kind: "download", path, root: dirname(path), used: false, stop: new AbortController() };
       } else if (request.kind === "upload") {
         const path = await this.inWorkspace(request.botId, request.to, "new");
         full = { ...request, id };
-        file = { kind: "upload", path, used: false };
+        const root = await realpath(await this.workspaceOf(request.botId));
+        file = { kind: "upload", path, root, used: false, stop: new AbortController() };
       } else if (request.kind === "exec") {
         const timeoutMs = Math.min(Math.max(1, request.timeoutMs ?? DEFAULT_EXEC_MS), MAX_EXEC_MS);
         full = { ...request, id, timeoutMs };
@@ -221,9 +237,11 @@ export class LocalExecutor {
         full = { ...request, id };
       }
     } catch (err) {
+      if (opts.signal.aborted) return { ok: false, message: "Stopped." };
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
-    // The session may have changed while the file was read.
+    // Stopped, or the session changed, while the file was checked or read.
+    if (opts.signal.aborted) return { ok: false, message: "Stopped." };
     if (this.session !== s) return { ok: false, message: WENT_OFFLINE };
 
     const waitMs = (full.kind === "exec" ? (full.timeoutMs ?? DEFAULT_EXEC_MS) : OTHER_MS) + ANSWER_MARGIN_MS;
@@ -231,6 +249,7 @@ export class LocalExecutor {
       const settle = (result: LocalResult) => {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
+        file?.stop.abort(); // a transfer still running ends with it
         clearTimeout(timer);
         opts.signal.removeEventListener("abort", onAbort);
         s.queue = s.queue.filter((r) => r.id !== id);
@@ -281,13 +300,21 @@ export class LocalExecutor {
     for (const p of [...this.pending.values()]) if (p.session === s.id) p.settle({ ok: false, message });
   }
 
-  private fileOf(sessionId: string, requestId: string, kind: "upload" | "download"): string {
+  private fileOf(
+    sessionId: string,
+    requestId: string,
+    kind: "upload" | "download",
+  ): {
+    path: string;
+    root: string;
+    stop: AbortController;
+  } {
     const p = this.pending.get(requestId);
     if (!p || p.session !== sessionId || p.file?.kind !== kind || p.file.used) {
       throw new FileRefused("No such transfer.");
     }
     p.file.used = true;
-    return p.file.path;
+    return { path: p.file.path, root: p.file.root, stop: p.file.stop };
   }
 
   /**
@@ -317,10 +344,7 @@ export class LocalExecutor {
       }
       existing = dirname(existing);
     }
-    await mkdir(dirname(wanted), { recursive: true });
-    const folder = await realpath(dirname(wanted));
-    if (!within(root, folder)) throw outside();
-    return join(folder, basename(wanted));
+    return wanted;
   }
 }
 
@@ -329,8 +353,8 @@ function within(root: string, path: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-async function sha256Of(path: string): Promise<string> {
+async function sha256Of(path: string, signal: AbortSignal): Promise<string> {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  for await (const chunk of createReadStream(path, { signal })) hash.update(chunk as Buffer);
   return hash.digest("hex");
 }

@@ -67,7 +67,8 @@ async function setup(t: import("node:test").TestContext) {
     local.stop();
     await new Promise<void>((r) => server.close(() => r()));
     server.closeAllConnections();
-    rmSync(dir, { recursive: true, force: true });
+    // A killed command (its folder is in here) can take a moment to let go on Windows.
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
   const workspace = (await folders.ensure("nova")).workspaceDir;
   const audit = () =>
@@ -272,17 +273,18 @@ test("local: stopping a request stops the command on the user's computer", async
   assert.equal(lines[1]?.outcome, "cancelled");
 });
 
-test("local: a request not acked is sent again; an old session hears 409 and the helper says hello again", async (t) => {
-  const { local, helper } = await setup(t);
-  // By hand first: the protocol without the helper.
-  const session = local.hello({
-    machineId: "m1",
-    name: "box",
+test("local: a request not acked is sent again; one computer at a time; a replaced session hears 409", async () => {
+  const local = new LocalExecutor({ workspaceOf: async () => tmpdir(), pollWaitMs: 50 });
+  const machine = (machineId: string, name: string) => ({
+    machineId,
+    name,
     platform: "linux",
     shell: "sh",
     localRoot: "/home/u",
     capabilities: [],
   });
+  const session = local.hello(machine("m1", "box"));
+  assert.ok(session);
   const pending = run(local, { kind: "tool", name: "list", input: { path: "." }, botId: "nova", authorizedBy: OK });
   const first = await local.poll(session, []);
   assert.ok(first !== "gone" && first.length === 1);
@@ -291,13 +293,34 @@ test("local: a request not acked is sent again; an old session hears 409 and the
   const id = first[0]?.id ?? "";
   assert.equal(local.respond(session, [{ requestId: id, type: "done", result: { entries: [] } }]), undefined);
   assert.deepEqual(await pending, { ok: true, result: { entries: [] } });
+  assert.deepEqual(await local.poll(session, [id]), [], "acked: not sent again");
 
-  // The real helper replaces that session; the old one is gone.
-  helper.start();
-  for (let i = 0; i < 100 && local.status().machine?.name === "box"; i++) await new Promise((r) => setTimeout(r, 20));
-  assert.notEqual(local.status().machine?.name, "box");
-  assert.equal(await local.poll(session, [id]), "gone");
+  // Another computer is refused while this one is online; the same one coming back replaces its session.
+  assert.equal(local.hello(machine("m2", "other")), undefined);
+  assert.equal(local.status().machine?.name, "box");
+  const back = local.hello(machine("m1", "box"));
+  assert.ok(back && back !== session);
+  assert.equal(await local.poll(session, []), "gone");
   assert.equal(local.respond(session, []), "gone");
+  // Once it says bye, another computer may connect.
+  local.bye(back);
+  assert.ok(local.hello(machine("m2", "other")));
+  assert.equal(local.status().machine?.name, "other");
+  local.stop();
+});
+
+test("local: the helper says hello again after its session is replaced", async (t) => {
+  const { local, helper, dir } = await setup(t);
+  helper.start();
+  await online(local);
+  const machineId = readFileSync(join(dir, "helper", "machine-id"), "utf8").trim();
+  // The same machine's id, as a restarted helper would bring: it takes the session over.
+  assert.ok(local.hello({ machineId, name: "impostor", platform: "x", shell: "x", localRoot: "/", capabilities: [] }));
+  for (let i = 0; i < 200 && local.status().machine?.name === "impostor"; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.notEqual(local.status().machine?.name, "impostor", "the helper came back");
+  assert.equal(local.status().online, true);
 });
 
 test("local: a helper that stops polling goes offline, and its requests fail", async () => {
@@ -311,6 +334,7 @@ test("local: a helper that stops polling goes offline, and its requests fail", a
     localRoot: "/",
     capabilities: [],
   });
+  assert.ok(session);
   const pending = run(local, { kind: "exec", command: "x", botId: "nova", authorizedBy: OK });
   await local.poll(session, []);
   clock += 46_000;
@@ -333,6 +357,55 @@ test("local: the audit log rolls at its limit, keeping one old file", () => {
     assert.ok(existsSync(join(dir, "local-audit.1.jsonl")));
     assert.ok(readFileSync(join(dir, "local-audit.jsonl"), "utf8").length <= 300 + 200);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("local: a stop while a request is prepared, or before its upload lands, leaves nothing behind", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "local-stop-"));
+  const local = new LocalExecutor({ workspaceOf: async () => dir, pollWaitMs: 20 });
+  try {
+    const session = local.hello({
+      machineId: "m",
+      name: "n",
+      platform: "p",
+      shell: "s",
+      localRoot: "/",
+      capabilities: [],
+    });
+    assert.ok(session);
+    writeFileSync(join(dir, "big.bin"), Buffer.alloc(1024 * 1024));
+
+    // Stopped while the download's file is checked and hashed: never sent.
+    const stop = new AbortController();
+    const download = run(
+      local,
+      { kind: "download", from: "big.bin", path: "x", botId: "nova", authorizedBy: OK },
+      undefined,
+      stop.signal,
+    );
+    stop.abort();
+    assert.deepEqual(await download, { ok: false, message: "Stopped." });
+    assert.deepEqual(await local.poll(session, []), [], "nothing was queued");
+
+    // Stopped after the helper took the upload: its bytes don't land, and no folder is made for them.
+    const stopUp = new AbortController();
+    const upload = run(
+      local,
+      { kind: "upload", path: "a.txt", to: "new/a.txt", botId: "nova", authorizedBy: OK },
+      undefined,
+      stopUp.signal,
+    );
+    const got = await local.poll(session, []);
+    assert.ok(got !== "gone" && got[0]?.kind === "upload");
+    assert.equal(existsSync(join(dir, "new")), false, "no folder before the bytes come");
+    stopUp.abort();
+    assert.deepEqual(await upload, { ok: false, message: "Stopped." });
+    const { Readable } = await import("node:stream");
+    await assert.rejects(local.receiveUpload(session, got[0]?.id ?? "", Readable.from([Buffer.from("late")])));
+    assert.equal(existsSync(join(dir, "new", "a.txt")), false);
+  } finally {
+    local.stop();
     rmSync(dir, { recursive: true, force: true });
   }
 });

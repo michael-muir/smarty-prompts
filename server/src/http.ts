@@ -44,6 +44,7 @@
 
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { pipeline } from "node:stream/promises";
 import type { BotRegistry } from "./bots.ts";
 import type { ComputerManager } from "./computer.ts";
 import type { ComputerSettingsStore } from "./container/sleep.ts";
@@ -638,7 +639,9 @@ async function handleLocal(
     const hello = parseHello(await readJson(req));
     if (!hello)
       return send(res, 400, { error: "A hello needs machineId, name, platform, shell, localRoot and capabilities." });
-    return send(res, 200, { session: local.hello(hello) });
+    const session = local.hello(hello);
+    if (!session) return send(res, 409, { error: "Another computer is connected to this gateway." });
+    return send(res, 200, { session });
   }
   if (route === "POST poll" && parts.length === 2) {
     const body = await readJson(req);
@@ -668,19 +671,29 @@ async function handleLocal(
   }
   if (parts[1] === "files" && parts[2] && parts.length === 3 && (method === "PUT" || method === "GET")) {
     const session = url.searchParams.get("session") ?? "";
-    const requestId = decodeURIComponent(parts[2]);
+    let requestId: string;
+    try {
+      requestId = decodeURIComponent(parts[2]);
+    } catch {
+      return send(res, 400, { error: "No such transfer." });
+    }
     try {
       if (method === "PUT") return send(res, 200, { bytes: await local.receiveUpload(session, requestId, req) });
       const file = local.sendDownload(session, requestId);
+      // Before it opens; once sending, pipeline below reports errors.
       file.once("error", (err) => {
-        console.error(`Couldn't send ${requestId}'s file:`, err);
-        if (!res.headersSent) send(res, 500, { error: "Couldn't read the file." });
-        else res.destroy(err);
+        if (res.headersSent) return;
+        console.error(`Couldn't open ${requestId}'s file:`, err);
+        send(res, 500, { error: "Couldn't read the file." });
       });
       file.once("open", () => {
         res.writeHead(200, { "content-type": "application/octet-stream" });
-        file.pipe(res);
+        // pipeline closes the file when the helper hangs up early, which pipe() wouldn't (a lock, on Windows).
+        pipeline(file, res).catch((err: NodeJS.ErrnoException) => {
+          if (err.code !== "ERR_STREAM_PREMATURE_CLOSE") console.error(`Couldn't send ${requestId}'s file:`, err);
+        });
       });
+      res.once("close", () => file.destroy());
       return;
     } catch (err) {
       if (err instanceof FileRefused) return send(res, 400, { error: err.message });
