@@ -1,5 +1,4 @@
-// Renders build-resources/icon.svg to icon.png (1024 px) with Electron, for electron-builder to make each system's
-// icon from. Run with: npx electron scripts/render-icon.mjs
+// Renders build-resources/icon.svg to the 1024 px icon.png electron-builder uses (#46); run with Electron.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,14 +1,22 @@
-// Draws the app icon (#46) from the mascot itself: SmartyPrompt's face (the white circle) on the app's dark ground,
-// from the same face data as the app's avatars. Writes build-resources/icon.svg; render-icon.mjs makes the PNG.
-import { mkdirSync, writeFileSync } from "node:fs";
+// Draws the app icon (#46), SmartyPrompt's face on the app's ground, from the app's own face data and theme tokens.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EYE, eyeRects, FACES, STROKE, VIEW } from "../src/renderer/src/shell/avatar-faces.ts";
 
-/** The app's own colors (theme tokens): the dark ground, the white bot, and the eyes on a bot. */
-const GROUND = "#121212";
-const BOT = "#ffffff";
-const EYES = "#121212";
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** A color from the app's theme tokens (the dark theme's, the default), never a copy of one. */
+function token(name: string): string {
+  const css = readFileSync(join(here, "..", "src", "renderer", "src", "theme", "tokens.css"), "utf8");
+  const found = new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{3,8})\\s*;`).exec(css)?.[1];
+  if (!found) throw new Error(`No --${name} color in tokens.css`);
+  return found;
+}
+
+const GROUND = token("color-app");
+const BOT = token("color-bot-white");
+const EYES = token("color-on-bot");
 
 const face = FACES.circle;
 const parts = face.parts
@@ -43,7 +51,7 @@ const svg = [
   "</g></g></svg>",
 ].join("");
 
-const out = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "build-resources", "icon.svg");
+const out = join(resolve(here, ".."), "build-resources", "icon.svg");
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, `${svg}\n`);
 console.log(`Wrote ${out}`);

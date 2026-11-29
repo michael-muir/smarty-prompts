@@ -71,6 +71,8 @@ const runtime = runtimeFor({
   execPath: process.execPath,
   userData: app.getPath("userData"),
   env: process.env,
+  platform: process.platform,
+  home: app.getPath("home"),
 });
 const { serverDir } = runtime;
 const gateway: Promise<GatewayClient> = startGateway({

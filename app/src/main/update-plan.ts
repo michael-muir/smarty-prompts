@@ -1,5 +1,4 @@
-// How an installed app keeps itself up to date (#46), apart from Electron so it can be tested: which kind of update
-// each system gets, and whether a release is newer than this build.
+// Which kind of update each system gets, and whether a release is newer (#46), apart from Electron for tests.
 
 /**
  * - `auto`: download in the background and install on quit (Windows, and Linux's AppImage).
@@ -22,7 +21,10 @@ export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 /** Whether release tag `latest` (like "v1.2.0") is newer than `current` ("1.1.3"). Pre-releases sort before their release. */
 export function isNewer(latest: string, current: string): boolean {
   const parse = (v: string) => {
-    const [core = "", pre] = v.trim().replace(/^v/i, "").split("-", 2);
+    const s = v.trim().replace(/^v/i, "");
+    const dash = s.indexOf("-");
+    const core = dash < 0 ? s : s.slice(0, dash);
+    const pre = dash < 0 ? undefined : s.slice(dash + 1);
     const nums = core.split(".").map((n) => Number.parseInt(n, 10));
     return { nums: [0, 1, 2].map((i) => (Number.isFinite(nums[i]) ? (nums[i] ?? 0) : 0)), pre };
   };

@@ -1,5 +1,4 @@
-// electron-builder's afterPack hook (#46): copies the gateway's production node_modules into the packed app, which
-// extraResources leaves out whatever its filter says. Runs before the installers are made from the packed app.
+// electron-builder's afterPack hook (#46): puts the gateway's node_modules in the packed app (extraResources won't).
 import { cpSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 

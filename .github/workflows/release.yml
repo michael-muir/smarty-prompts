@@ -11,8 +11,14 @@ on:
       - ".github/workflows/release.yml"
       - "app/electron-builder.yml"
       - "app/scripts/**"
+      - "app/package.json"
+      - "app/package-lock.json"
+      - "app/src/main/index.ts"
       - "app/src/main/runtime-paths.ts"
+      - "app/src/main/update-plan.ts"
       - "app/src/main/updates.ts"
+      - "server/package.json"
+      - "server/package-lock.json"
   workflow_dispatch:
 
 permissions:
@@ -23,8 +29,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # One draft for the tag, made before the builds: three jobs each making their own could race and split the
+  # installers and update files across drafts.
+  draft:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the draft unless it's there
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "The release for $GITHUB_REF_NAME is already there."
+          else
+            notes="Unsigned build: Windows and macOS warn about an unknown developer the first time it opens."
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+              --title "SmartyPrompts ${GITHUB_REF_NAME#v}" --notes "$notes"
+          fi
+
   package:
     name: ${{ matrix.name }}
+    needs: draft
+    # Without a tag there's no draft job; run anyway.
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:

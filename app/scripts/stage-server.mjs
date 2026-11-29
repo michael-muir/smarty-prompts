@@ -1,5 +1,4 @@
-// Stages what the installed app runs beside itself (#46): the gateway's sources with its production dependencies, and
-// the bot computer's image files. electron-builder copies app/stage/* into the app's resources.
+// Stages the gateway (with production dependencies) and the bot image files in app/stage for packaging (#46).
 import { execSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

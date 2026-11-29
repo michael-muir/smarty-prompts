@@ -1,6 +1,6 @@
 // Installed builds (#46): where the gateway runs from, and how each system gets updates.
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { runtimeFor } from "../src/main/runtime-paths.ts";
 import { isNewer, updatePlan } from "../src/main/update-plan.ts";
@@ -10,6 +10,8 @@ const base = {
   resourcesPath: join("/Apps", "SmartyPrompts", "resources"),
   execPath: join("/Apps", "SmartyPrompts", "SmartyPrompts.exe"),
   userData: join("/Users", "me", "AppData", "SmartyPrompts"),
+  platform: "win32" as NodeJS.Platform,
+  home: join("/Users", "me"),
 };
 
 test("runtime: development uses the repo and node on the PATH, with the environment as it is", () => {
@@ -31,6 +33,24 @@ test("runtime: an installed app runs the gateway from its resources on its own N
   assert.equal(runtimeFor({ ...base, packaged: true, env: { DATA_DIR: "/mine" } }).env.DATA_DIR, "/mine");
 });
 
+test("runtime: an installed app on macOS or Linux also finds tools where they're usually installed", () => {
+  const mac = runtimeFor({
+    ...base,
+    packaged: true,
+    platform: "darwin",
+    env: { PATH: ["/usr/bin", "/usr/local/bin"].join(delimiter) },
+  });
+  const path = (mac.env.PATH ?? "").split(delimiter);
+  assert.deepEqual(path.slice(0, 2), ["/usr/bin", "/usr/local/bin"], "the PATH it had comes first, kept as it was");
+  assert.ok(path.includes("/opt/homebrew/bin"));
+  assert.equal(path.filter((d) => d === "/usr/local/bin").length, 1, "nothing twice");
+  assert.equal(
+    runtimeFor({ ...base, packaged: true, env: { PATH: "C:\\Windows" } }).env.PATH,
+    "C:\\Windows",
+    "as it is",
+  );
+});
+
 test("updates: auto on Windows and AppImage, a notice on macOS until signing, none for deb, rpm or development", () => {
   assert.equal(updatePlan(true, "win32", {}), "auto");
   assert.equal(updatePlan(true, "darwin", {}), "notify");
@@ -48,4 +68,5 @@ test("updates: a release is newer by version, and a release beats its own pre-re
   assert.equal(isNewer("v1.0.0", "1.0.0-rc.2"), true);
   assert.equal(isNewer("v1.0.0-rc.2", "1.0.0"), false);
   assert.equal(isNewer("v0.1.0-rc.10", "0.1.0-rc.9"), true);
+  assert.equal(isNewer("v1.0.0-rc-2", "1.0.0-rc-1"), true, "hyphens inside the pre-release count");
 });

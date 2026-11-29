@@ -64,7 +64,8 @@ An installed app's own folder may not be writable, and it's replaced on update, 
 
 ### The release workflow (`.github/workflows/release.yml`)
 
-A pull request that changes the packaging builds all three without publishing, and keeps the installers for seven
+A first job makes the tag's draft release, so the three builds add to one draft instead of racing to make their own. A
+pull request that changes the packaging builds all three without publishing, and keeps the installers for seven
 days: that's how the workflow is tested before any tag. On a `v*` tag, one job per system runs on its own runner (`windows-latest`, `macos-latest`, `ubuntu-latest`):
 
 1. install;
@@ -84,7 +85,7 @@ the unpacked app's resources, and also checks that no packaged file is a copy of
 | --- | --- |
 | A tagged release produces installers for Windows and macOS and packages for Linux | The release workflow, run on a test tag (`v0.1.0-rc.1`) to a draft release; locally, `npm --prefix app run dist` builds the Windows installer and the unpacked app |
 | The installed app runs with nothing else installed | Manual check: the unpacked Windows app passes `--smoke` on Electron's Node, with its data under `<userData>/gateway-data`; `packaging.test.ts`: the runtime paths for packaged and development |
-| An installed build updates itself to the next release | `updates.test.ts`: when it checks, and what it does on each system. Manual check after the first two releases (`v0.1.0-rc.1`, then `rc.2`): an installed rc.1 offers rc.2 and installs it on quit (Windows) |
+| An installed build updates itself to the next release | `packaging.test.ts`: the update plan for each system, and which release is newer. Manual check after the first two releases (`v0.1.0-rc.1`, then `rc.2`): an installed rc.1 offers rc.2 and installs it on quit (Windows) |
 | No reference app assets ship | `brand.test.ts` with `BRAND_PACKAGED`, in the release workflow |
 
 ## Manual check (2026-11-28)
@@ -102,6 +103,7 @@ On Windows:
 3. **No reference files.** The brand check passed with `BRAND_PACKAGED` set to the packed app's resources.
 4. **macOS and Linux** are built by the release workflow on their own runners, first in this pull request (without
    publishing).
-5. **Updating itself** can only be checked against real releases. After merging, tag `v0.1.0-rc.1`, publish its
+5. **Updating itself** can only be checked against real releases. Quit the app during a bot's run as part of that
+   check: the installer replaces `resources/server` on quit, and the gateway's own processes must be gone by then. After merging, tag `v0.1.0-rc.1`, publish its
    draft, install it, then tag `rc.2`. The installed rc.1 should download rc.2 and install it on quit (Windows,
    AppImage); on macOS it should show the notice.

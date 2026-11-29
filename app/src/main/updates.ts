@@ -1,5 +1,4 @@
-// Keeps an installed app up to date (#46) from GitHub Releases: electron-updater where it works unsigned, a notice
-// with a link on macOS until signing (#119). Failures are logged and retried at the next check, never shown as errors.
+// Keeps an installed app up to date (#46) from GitHub Releases, or says a new one is out where it can't (macOS).
 import { app, Notification, shell } from "electron";
 import electronUpdater from "electron-updater";
 import { CHECK_EVERY_MS, isNewer, updatePlan } from "./update-plan.ts";
@@ -27,6 +26,7 @@ async function autoUpdate(): Promise<void> {
 }
 
 let notified: string | undefined;
+let shown: Notification | undefined;
 
 async function notifyIfNewer(): Promise<void> {
   try {
@@ -39,14 +39,22 @@ async function notifyIfNewer(): Promise<void> {
     const tag = typeof release.tag_name === "string" ? release.tag_name : "";
     const url = typeof release.html_url === "string" ? release.html_url : "";
     if (!tag || !url.startsWith("https://github.com/") || !isNewer(tag, app.getVersion()) || notified === tag) return;
-    notified = tag;
-    if (!Notification.isSupported()) return;
+    if (!Notification.isSupported()) {
+      console.warn(`SmartyPrompts ${tag} is out (${url}), but this system can't show a notification.`);
+      return;
+    }
     const note = new Notification({
       title: "A new SmartyPrompts is out",
       body: `Version ${tag.replace(/^v/, "")} is ready to download.`,
     });
     note.on("click", () => void shell.openExternal(url));
+    note.on("close", () => {
+      if (shown === note) shown = undefined;
+    });
+    // Held here, or it could be collected before the user clicks it, and the click would do nothing.
+    shown = note;
     note.show();
+    notified = tag;
   } catch (err) {
     console.warn("Couldn't check for a new release; trying again later.", err);
   }
