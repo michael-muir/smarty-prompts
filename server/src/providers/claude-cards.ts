@@ -15,8 +15,9 @@ import {
   showCardDescription,
   showCardKinds,
 } from "../cards.ts";
+import { describeResult, LOCAL_TOOLS, type LocalToolDef } from "../local/tools.ts";
 import { redact } from "../secrets.ts";
-import type { CardKind, RunCallbacks, SandboxRef } from "../types.ts";
+import type { CardKind, LocalAccess, RunCallbacks, SandboxRef } from "../types.ts";
 
 export const CARD_SERVER = "smarty";
 /** The names Claude Code gives the tools. Showing a card changes nothing, so these two are allowed without asking. */
@@ -144,6 +145,9 @@ export interface AppToolsOptions {
   /** The bot's container: run_command runs there (#101). */
   sandbox?: SandboxRef;
   secrets: () => Readonly<Record<string, string>>;
+  /** The user's computer (#112), with the run's approval cards: its tools go through the user's rules. */
+  local?: LocalAccess;
+  requestApproval?: RunCallbacks["requestApproval"];
 }
 
 /**
@@ -151,7 +155,16 @@ export interface AppToolsOptions {
  * the app shows widgets or forms, request_secret when it shows secret cards, run_command when the bot has secrets
  * or may get one this run.
  */
-export function appTools({ kinds, ask, signal, workspaceDir, sandbox, secrets }: AppToolsOptions) {
+export function appTools({
+  kinds,
+  ask,
+  signal,
+  workspaceDir,
+  sandbox,
+  secrets,
+  local,
+  requestApproval,
+}: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
   const askSecrets = ask !== undefined && kinds.includes("secret");
   const runs = askSecrets || Object.keys(secrets()).length > 0;
@@ -198,9 +211,67 @@ export function appTools({ kinds, ask, signal, workspaceDir, sandbox, secrets }:
       ),
     );
   }
+  // The user's computer (#112): allowed here without Claude Code's own card, as LocalGate asks (or a rule allows).
+  const localNames: string[] = [];
+  if (local && requestApproval) {
+    for (const def of LOCAL_TOOLS) {
+      tools.push(
+        tool(
+          def.name,
+          def.description(local.machine),
+          zodShape(def.params),
+          localTool(def, local, requestApproval, signal),
+        ),
+      );
+      localNames.push(`mcp__${CARD_SERVER}__${def.name}`);
+    }
+  }
   if (tools.length === 0) return undefined;
   return {
     server: createSdkMcpServer({ name: CARD_SERVER, version: "1.0.0", timeout: CARD_WAIT_MS, alwaysLoad: true, tools }),
-    allowed: [...(cardKinds.length ? [SHOW_CARD_TOOL] : []), ...(askSecrets ? [REQUEST_SECRET_TOOL] : [])],
+    allowed: [
+      ...(cardKinds.length ? [SHOW_CARD_TOOL] : []),
+      ...(askSecrets ? [REQUEST_SECRET_TOOL] : []),
+      ...localNames,
+    ],
+  };
+}
+
+/** A local tool's inputs as zod, for the SDK. */
+function zodShape(params: LocalToolDef["params"]) {
+  return Object.fromEntries(
+    Object.entries(params).map(([name, p]) => {
+      let t: z.ZodTypeAny =
+        p.type === "integer"
+          ? z
+              .number()
+              .int()
+              .min(p.minimum ?? Number.MIN_SAFE_INTEGER)
+              .max(p.maximum ?? Number.MAX_SAFE_INTEGER)
+          : z.string();
+      t = t.describe(p.description);
+      return [name, p.required ? t : t.optional()];
+    }),
+  );
+}
+
+/** A local tool's work: the action, through the gate, and what came of it. */
+export function localTool(
+  def: LocalToolDef,
+  local: LocalAccess,
+  requestApproval: RunCallbacks["requestApproval"],
+  signal: AbortSignal,
+) {
+  return async (args: Record<string, unknown>): Promise<ToolText> => {
+    const action = def.action(args);
+    if (typeof action === "string") return reply(`Invalid input: ${action}`, true);
+    try {
+      const r = describeResult(action, await local.act(action, { signal, requestApproval }));
+      return reply(r.text, !r.ok);
+    } catch (err) {
+      // As the loop does: Claude reads the failure as the tool's result, and can tell the user.
+      console.error(`${def.name} failed`, err);
+      return reply(`Error: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
   };
 }

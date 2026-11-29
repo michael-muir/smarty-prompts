@@ -1,6 +1,13 @@
 // The way in to the user's computer for a bot's run (#31): asks the computer's own rules first, then the user on an
 // approval card when they say "ask", and only then sends the request, naming the grant or the card that allowed it.
-import type { ApprovalRequest, LocalAction, LocalCardInput, LocalResult, RunCallbacks } from "../types.ts";
+import type {
+  ApprovalRequest,
+  LocalAction,
+  LocalCardInput,
+  LocalMachine,
+  LocalResult,
+  RunCallbacks,
+} from "../types.ts";
 import { type LocalExecutor, NOT_CONNECTED } from "./executor.ts";
 import { describeAction, LOCAL_TOOL } from "./rules.ts";
 
@@ -14,6 +21,17 @@ export class LocalGate {
 
   constructor(executor: LocalExecutor) {
     this.executor = executor;
+  }
+
+  /** Which computer is connected, so a run can tell if it changed under it. */
+  machineId(): string | undefined {
+    return this.executor.machine()?.machineId;
+  }
+
+  /** The connected computer, for a run's tools to describe; undefined when none is. */
+  machine(): LocalMachine | undefined {
+    const m = this.executor.machine();
+    return m ? { name: m.name, platform: m.platform, shell: m.shell, localRoot: m.localRoot } : undefined;
   }
 
   async act(
@@ -48,6 +66,8 @@ export class LocalGate {
       input: input as unknown as Record<string, unknown>,
     };
     const decision = await run.requestApproval(card, run.signal);
+    // Stopped while the card waited: that's not the user saying no.
+    if (run.signal.aborted) return { ok: false, message: "Stopped." };
     if (!decision.allow) return { ok: false, refused: true, message: decision.reason };
     if (!decision.cardId) return { ok: false, message: "The approval didn't say which card it was for." };
     return this.executor.run({ ...action, botId, authorizedBy: { approval: decision.cardId } }, opts);

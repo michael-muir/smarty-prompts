@@ -9,6 +9,7 @@ import { Gateway } from "./gateway.ts";
 import { createHttpServer } from "./http.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
 import { LocalExecutor } from "./local/executor.ts";
+import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
@@ -57,6 +58,8 @@ console.log(
 const providers = defaultProviders(dataDir, credentials);
 const modelLists = new ModelLists(providers);
 const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(new KeychainSecretStore()));
+// Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
+gateway.useLocal(new LocalGate(local));
 const server = createHttpServer({
   gateway,
   bots,

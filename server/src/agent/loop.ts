@@ -8,6 +8,8 @@ import type {
   AgentProvider,
   CardRequest,
   ChoiceRequest,
+  LocalAccess,
+  LocalAction,
   ProviderId,
   ProviderInfo,
   RunCallbacks,
@@ -178,7 +180,7 @@ export class LoopProvider implements AgentProvider {
 
   private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {
     const found = this.tools.get(call.name);
-    const tool = found && (found.available?.({ cardKinds: req.cardKinds }) ?? true) ? found : undefined;
+    const tool = found && (found.available?.(runShape(req)) ?? true) ? found : undefined;
     // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20).
     const result = (output: string, isError: boolean): ChatMessage => ({
       role: "tool",
@@ -229,6 +231,7 @@ export class LoopProvider implements AgentProvider {
         cardKinds: req.cardKinds ?? [],
         ...(card ? { card: (c: CardRequest) => card(c, req.signal) } : {}),
         ...(req.secrets ? { secrets: req.secrets } : {}),
+        ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
       });
       cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
       return result(r.output, !r.ok);
@@ -240,10 +243,17 @@ export class LoopProvider implements AgentProvider {
   }
 }
 
+/** The run's access to the user's computer, bound to its stop signal and its approval cards. */
+const bindLocal =
+  (local: LocalAccess, signal: AbortSignal, requestApproval: RunCallbacks["requestApproval"]) =>
+  (action: LocalAction) =>
+    local.act(action, { signal, requestApproval });
+
 /** What tools may depend on in this run. */
 const runShape = (req: RunRequest): RunShape => ({
   ...(req.cardKinds ? { cardKinds: req.cardKinds } : {}),
   inContainer: req.sandbox !== undefined,
+  ...(req.local ? { local: req.local.machine } : {}),
 });
 
 function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {

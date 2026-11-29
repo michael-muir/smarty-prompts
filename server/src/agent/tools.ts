@@ -13,7 +13,9 @@ import {
   showCardSchema,
 } from "../cards.ts";
 import { labelPath } from "../display-path.ts";
+import { describeResult, inputSchema, LOCAL_TOOLS } from "../local/tools.ts";
 import { redact } from "../secrets.ts";
+import type { LocalAction, LocalMachine, LocalResult } from "../types.ts";
 import {
   CARD_KINDS,
   type CardAnswer,
@@ -38,12 +40,16 @@ export interface ToolContext {
   card?(card: CardRequest): Promise<CardAnswer | undefined>;
   /** The bot's secrets, for the environment of its commands (#20). Never put into output: the loop redacts it. */
   secrets?(): Readonly<Record<string, string>>;
+  /** Acts on the user's own computer (#112), already bound to this run; the user's rules or a card decide. */
+  local?(action: LocalAction): Promise<LocalResult>;
 }
 
 /** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
 export interface RunShape {
   cardKinds?: readonly CardKind[];
   inContainer?: boolean;
+  /** The user's computer, when it's connected (#112). */
+  local?: LocalMachine;
 }
 
 export interface ToolResult {
@@ -496,8 +502,32 @@ export const requestSecretTool: Tool = {
   },
 };
 
+/**
+ * The tools for the user's own computer (#112). "Read-only" to the loop: LocalGate asks (or a rule allows) for each
+ * action, so the loop's own card would ask twice.
+ */
+export const localTools: Tool[] = LOCAL_TOOLS.map((def) => ({
+  spec: { name: def.name, description: "", inputSchema: inputSchema(def) },
+  readOnly: true,
+  available: (run) => run.local !== undefined,
+  specFor: (run) => ({
+    name: def.name,
+    description: run.local ? def.description(run.local) : "",
+    inputSchema: inputSchema(def),
+  }),
+  summarize: (input) => def.summary(input),
+  async run(input, ctx) {
+    if (!ctx.local) return { ok: false, output: "The user's computer isn't connected." };
+    const action = def.action(input);
+    if (typeof action === "string") throw new ToolInputError(action);
+    const r = describeResult(action, await ctx.local(action));
+    return { ok: r.ok, output: r.text };
+  },
+}));
+
 export function defaultTools(): Tool[] {
   return [
+    ...localTools,
     readFileTool,
     listFilesTool,
     searchFilesTool,
