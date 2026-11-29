@@ -116,7 +116,13 @@ export class Gateway {
     const gate = this.local;
     const machine = gate?.machine();
     if (!gate || !machine) return {};
-    return { local: { machine, act: (action, opts) => gate.act(botId, action, opts) } };
+    const id = gate.machineId();
+    // The tools describe the computer the run began with; a different one connecting mid-run mustn't get its actions.
+    const act: LocalAccess["act"] = async (action, opts) =>
+      gate.machineId() === id
+        ? gate.act(botId, action, opts)
+        : { ok: false, message: "A different computer is connected now. Send a new message to use it." };
+    return { local: { machine, act } };
   }
 
   constructor(

@@ -127,3 +127,16 @@ test("gate: a check the computer can't answer says why, not that it isn't connec
   });
   assert.deepEqual(r, { ok: false, message: "That isn't an action." });
 });
+
+test("gate: a run stopped while its card waits reads as stopped, not as the user refusing", async (t) => {
+  const { gate } = await connected(t);
+  const stop = new AbortController();
+  const r = await gate.act("nova", ACTION, {
+    signal: stop.signal,
+    requestApproval: async () => {
+      stop.abort();
+      return { allow: false, reason: "The run was stopped." };
+    },
+  });
+  assert.deepEqual(r, { ok: false, message: "Stopped." });
+});

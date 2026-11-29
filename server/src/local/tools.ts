@@ -23,7 +23,14 @@ export interface LocalToolDef {
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : undefined);
 const where = (m: LocalMachine) =>
-  `the user's computer "${m.name}" (${osName(m.platform)}; home folder ${m.localRoot})`;
+  `the user's computer "${m.name}" (${osName(m.platform)}, ${m.shell}; home folder ${m.localRoot})`;
+/** A status row stays one short line, whatever the bot sends. */
+const clip = (v: unknown, max = 80) => {
+  const s = String(v ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
 const ASKS = "The user's rules decide, or the user is asked; if they refuse, don't try again another way.";
 
 function osName(platform: string): string {
@@ -62,7 +69,7 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
         ...(typeof t === "number" ? { timeoutMs: t * 1000 } : {}),
       };
     },
-    summary: (i) => `Running on your computer: ${String(i.command ?? "")}`,
+    summary: (i) => `Running on your computer: ${clip(i.command)}`,
   },
   {
     name: "computer_copy_to_workspace",
@@ -77,7 +84,7 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
       const to = str(i.to);
       return path && to ? { kind: "upload", path, to } : "path and to are required.";
     },
-    summary: (i) => `Copying ${String(i.path ?? "")} from your computer`,
+    summary: (i) => `Copying ${clip(i.path)} from your computer`,
   },
   {
     name: "computer_save_from_workspace",
@@ -92,14 +99,14 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
       const path = str(i.path);
       return from && path ? { kind: "download", from, path } : "from and path are required.";
     },
-    summary: (i) => `Saving ${String(i.from ?? "")} to your computer`,
+    summary: (i) => `Saving ${clip(i.from)} to your computer`,
   },
   {
     name: "computer_list",
     description: (m) => `List a folder on ${where(m)}: names, types, sizes. ${ASKS}`,
     params: { path: { type: "string", description: "The folder (default: the home folder).", required: false } },
     action: (i) => ({ kind: "tool", name: "list", input: { path: str(i.path) ?? "~" } }),
-    summary: (i) => `Listing ${String(i.path ?? "your home folder")} on your computer`,
+    summary: (i) => `Listing ${i.path === undefined ? "your home folder" : clip(i.path)} on your computer`,
   },
   {
     name: "computer_open",
@@ -110,7 +117,7 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
       const path = str(i.path);
       return path ? { kind: "tool", name: "open", input: { path } } : "path is required.";
     },
-    summary: (i) => `Opening ${String(i.path ?? "")} on your computer`,
+    summary: (i) => `Opening ${clip(i.path)} on your computer`,
   },
 ];
 
@@ -147,12 +154,28 @@ export function describeResult(action: LocalAction, r: LocalResult): { ok: boole
   }
 }
 
+type Entry = { name: string; type: string; size?: number };
+
+function isEntry(e: unknown): e is Entry {
+  const x = e as Partial<Entry> | null;
+  return (
+    !!x &&
+    typeof x.name === "string" &&
+    typeof x.type === "string" &&
+    (x.size === undefined || typeof x.size === "number")
+  );
+}
+
 function listing(result: unknown): string {
-  const r = result as { path?: string; entries?: { name: string; type: string; size?: number }[]; truncated?: boolean };
-  const entries = r?.entries ?? [];
-  if (!entries.length) return `${r?.path ?? "The folder"} is empty.`;
+  const r = (result ?? {}) as { path?: unknown; entries?: unknown; truncated?: unknown };
+  if (!Array.isArray(r.entries) || !r.entries.every(isEntry)) {
+    return "The user's computer sent a listing this app can't read.";
+  }
+  const entries: Entry[] = r.entries;
+  const path = typeof r.path === "string" ? r.path : undefined;
+  if (!entries.length) return `${path ?? "The folder"} is empty.`;
   const lines = entries.map(
     (e) => `${e.type === "folder" ? `${e.name}/` : e.name}${e.size !== undefined ? `  ${e.size} B` : ""}`,
   );
-  return [`${r.path ?? ""}:`, ...lines, ...(r.truncated ? ["(more not shown)"] : [])].join("\n");
+  return [`${path ?? ""}:`, ...lines, ...(r.truncated === true ? ["(more not shown)"] : [])].join("\n");
 }

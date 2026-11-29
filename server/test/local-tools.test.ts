@@ -159,3 +159,18 @@ test("local tools for Claude: the status row says what's happening on the user's
   );
   assert.equal(summarizeTool("mcp__other__computer_run", {}, "."), "Using mcp__other__computer_run");
 });
+
+test("local tools: a listing in a shape the app can't read says so, instead of failing or looking empty", () => {
+  const list: LocalAction = { kind: "tool", name: "list", input: { path: "~" } };
+  for (const result of [{ entries: "oops" }, { entries: {} }, { entries: [{ name: 1 }] }, undefined]) {
+    assert.equal(
+      describeResult(list, { ok: true, result }).text,
+      "The user's computer sent a listing this app can't read.",
+    );
+  }
+  assert.equal(
+    def("computer_run").summary({ command: `echo ${"x".repeat(200)}\nmore` }).length <=
+      "Running on your computer: ".length + 80,
+    true,
+  );
+});

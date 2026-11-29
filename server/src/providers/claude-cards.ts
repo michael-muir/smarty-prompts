@@ -265,7 +265,13 @@ export function localTool(
   return async (args: Record<string, unknown>): Promise<ToolText> => {
     const action = def.action(args);
     if (typeof action === "string") return reply(`Invalid input: ${action}`, true);
-    const r = describeResult(action, await local.act(action, { signal, requestApproval }));
-    return reply(r.text, !r.ok);
+    try {
+      const r = describeResult(action, await local.act(action, { signal, requestApproval }));
+      return reply(r.text, !r.ok);
+    } catch (err) {
+      // As the loop does: Claude reads the failure as the tool's result, and can tell the user.
+      console.error(`${def.name} failed`, err);
+      return reply(`Error: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
   };
 }

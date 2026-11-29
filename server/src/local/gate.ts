@@ -23,6 +23,11 @@ export class LocalGate {
     this.executor = executor;
   }
 
+  /** Which computer is connected, so a run can tell if it changed under it. */
+  machineId(): string | undefined {
+    return this.executor.machine()?.machineId;
+  }
+
   /** The connected computer, for a run's tools to describe; undefined when none is. */
   machine(): LocalMachine | undefined {
     const m = this.executor.machine();
@@ -61,6 +66,8 @@ export class LocalGate {
       input: input as unknown as Record<string, unknown>,
     };
     const decision = await run.requestApproval(card, run.signal);
+    // Stopped while the card waited: that's not the user saying no.
+    if (run.signal.aborted) return { ok: false, message: "Stopped." };
     if (!decision.allow) return { ok: false, refused: true, message: decision.reason };
     if (!decision.cardId) return { ok: false, message: "The approval didn't say which card it was for." };
     return this.executor.run({ ...action, botId, authorizedBy: { approval: decision.cardId } }, opts);
