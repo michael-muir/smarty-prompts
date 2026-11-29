@@ -62,10 +62,11 @@ const HANDLERS: Handlers = {
       if (!d.local.approve({ approval: entryId, botId, action: card.local })) {
         throw new Error("This computer's helper isn't running, so it can't do this now. Try again in a moment.");
       }
-      const rule = remember ? suggestRule(botId, card.local, card.machine) : undefined;
-      if (rule) d.local.grants.add(rule);
     }
     await c.answerApproval(botId, entryId, decision.allow ? { allow: true } : decision);
+    // Only once the gateway took the answer: a card that had expired mustn't leave a standing rule behind.
+    const rule = decision.allow && remember ? suggestRule(botId, card.local, card.machine) : undefined;
+    if (rule) d.local.grants.add(rule);
     return undefined;
   },
   setComputerSettings: (c, [settings]) => c.setComputerSettings(settings),

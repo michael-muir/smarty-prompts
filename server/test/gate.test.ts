@@ -115,3 +115,15 @@ test("gate: with no computer connected, it says so and shows no card", async () 
   });
   assert.deepEqual(r, { ok: false, message: NOT_CONNECTED });
 });
+
+test("gate: a check the computer can't answer says why, not that it isn't connected", async (t) => {
+  const { gate } = await connected(t);
+  const broken = { kind: "tool", name: "open" } as unknown as LocalAction;
+  const r = await gate.act("nova", broken, {
+    signal: AbortSignal.timeout(30_000),
+    requestApproval: async () => {
+      throw new Error("no card");
+    },
+  });
+  assert.deepEqual(r, { ok: false, message: "That isn't an action." });
+});

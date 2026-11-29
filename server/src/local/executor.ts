@@ -267,12 +267,20 @@ export class LocalExecutor {
     return this.dispatch(s, full, waitMs, opts, file);
   }
 
-  /** Asks the user's computer what its rules say about an action (#31); undefined when it can't be asked. */
-  async check(botId: string, action: LocalAction, signal: AbortSignal): Promise<LocalCheck | undefined> {
+  /**
+   * Asks the user's computer what its rules say about an action (#31). Undefined when no computer is connected;
+   * `failed` when it was asked and couldn't answer.
+   */
+  async check(
+    botId: string,
+    action: LocalAction,
+    signal: AbortSignal,
+  ): Promise<LocalCheck | { failed: string } | undefined> {
     const s = this.online();
-    if (!s || signal.aborted) return undefined;
+    if (!s) return undefined;
     const r = await this.dispatch(s, { id: randomUUID(), kind: "check", botId, action }, CHECK_MS, { signal });
-    return r.ok && isCheck(r.result) ? r.result : undefined;
+    if (!r.ok) return { failed: r.message };
+    return isCheck(r.result) ? r.result : { failed: "Your computer gave an answer this app doesn't understand." };
   }
 
   /** The helper this executor talks to, if one is connected: what a card names. */

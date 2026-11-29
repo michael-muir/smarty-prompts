@@ -124,6 +124,7 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
           <ApprovalCard
             body={b}
             prompt={local.prompt}
+            detail={local.detail}
             {...(local.always ? { always: local.always } : {})}
             answer={(allow, reason, remember) =>
               context.answerLocalApproval(entry, local.card, allow, reason, remember)

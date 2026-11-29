@@ -12,7 +12,7 @@ import {
   type LocalKind,
   type LocalRule,
 } from "../types.ts";
-import { commandFits, kindOf, pathOf } from "./rules.ts";
+import { commandAllowed, commandCaught, kindOf, pathOf } from "./rules.ts";
 
 export const GRANTS_FILE = "local-grants.json";
 export const NO_GRANTS: LocalGrants = { execution: "ask", rules: [] };
@@ -40,7 +40,11 @@ export function decide(grants: LocalGrants, botId: string, action: LocalAction, 
 
 function ruleFits(rule: LocalRule, action: LocalAction, place: Place): boolean {
   if (rule.match === undefined) return true;
-  if (action.kind === "exec") return commandFits(rule.match, action.command);
+  if (action.kind === "exec") {
+    return rule.decision === "refused"
+      ? commandCaught(rule.match, action.command)
+      : commandAllowed(rule.match, action.command);
+  }
   const path = pathOf(action);
   if (path === undefined || /^https?:\/\//i.test(path)) return false;
   return inside(resolveOn(place, rule.match), resolveOn(place, path), place.platform);

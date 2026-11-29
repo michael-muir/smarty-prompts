@@ -1,6 +1,6 @@
 // What an approval card about the user's own computer (issue 31) says: its question, and the "Always allow" choice
 // with the rule it would make. Apart from React so it can be tested.
-import { LOCAL_TOOL, suggestRule } from "../../../../../server/src/local/rules.ts";
+import { describeAction, LOCAL_TOOL, suggestRule } from "../../../../../server/src/local/rules.ts";
 import type { EntryBody, LocalCardInput } from "../../../../../server/src/types.ts";
 import { isLocalCard } from "../../../shared/ipc.ts";
 
@@ -9,6 +9,8 @@ type Approval = Extract<EntryBody, { kind: "approval" }>;
 export interface LocalCardView {
   card: LocalCardInput;
   prompt: string;
+  /** What Allow will do, written here from the action (not the gateway's summary, which could say otherwise). */
+  detail: string;
   /** The "Always allow" choice's label; none when nothing sensible can be remembered (a link to open). */
   always?: string;
 }
@@ -19,7 +21,8 @@ export function localCardView(body: Approval, botName: string): LocalCardView | 
   const card = body.input;
   const rule = suggestRule("", card.local, card.machine);
   const prompt = `Allow ${botName} to do this on ${card.machine.name}?`;
-  if (!rule?.match) return { card, prompt };
+  const detail = describeAction(card.local, card.machine.name);
+  if (!rule?.match) return { card, prompt, detail };
   const where = rule.match;
   const always = {
     exec: `Always allow ${where} for ${botName}`,
@@ -28,5 +31,5 @@ export function localCardView(body: Approval, botName: string): LocalCardView | 
     list: `Always let ${botName} list ${where}`,
     open: `Always let ${botName} open files in ${where}`,
   }[rule.kind];
-  return { card, prompt, always };
+  return { card, prompt, detail, always };
 }

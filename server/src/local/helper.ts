@@ -13,6 +13,7 @@ import type { LocalAction, LocalAuthorization, LocalFrame, LocalHello, LocalRequ
 import { type AuditLine, AuditLog } from "./audit.ts";
 import { DEFAULT_EXEC_MS, MAX_EXEC_MS, MAX_FILE_BYTES, MAX_OUTPUT } from "./executor.ts";
 import { decide, GrantStore } from "./grants.ts";
+import { isLocalAction } from "./rules.ts";
 
 /** How often streamed output is sent. */
 const OUTPUT_EVERY_MS = 250;
@@ -169,19 +170,21 @@ export class LocalHelper {
         : "You've set this not to be allowed.";
     }
     if ("grant" in by) return check.decision === "allow" && check.rule === by.grant ? undefined : none;
-    const note = await this.approvalFor(by.approval);
-    if (!note || this.now() - note.at > APPROVAL_TTL_MS) return none;
+    const note = await this.approvalFor(by.approval, this.stopping.signal);
+    if (!note) return "This computer didn't hear of that approval. Allow it in the SmartyPrompts app on this computer.";
+    if (this.now() - note.at > APPROVAL_TTL_MS) return "That approval is too old. Ask again.";
     if (note.botId !== request.botId || !sameAction(note.action, action)) return none;
     this.approvals.delete(by.approval); // good once
     return undefined;
   }
 
-  private async approvalFor(id: string): Promise<(ApprovalNote & { at: number }) | undefined> {
+  private async approvalFor(id: string, signal: AbortSignal): Promise<(ApprovalNote & { at: number }) | undefined> {
     const found = this.approvals.get(id);
-    if (found) return found;
+    if (found || signal.aborted) return found;
     return new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);
+        signal.removeEventListener("abort", done);
         this.approvalWaiters.delete(check);
         resolve(this.approvals.get(id));
       };
@@ -189,6 +192,7 @@ export class LocalHelper {
         if (this.approvals.has(id)) done();
       };
       const timer = setTimeout(done, APPROVAL_WAIT_MS);
+      signal.addEventListener("abort", done, { once: true });
       this.approvalWaiters.add(check);
     });
   }
@@ -270,6 +274,7 @@ export class LocalHelper {
     }
     const out = new Frames(request.id, (frames) => this.respond(session, frames));
     if (request.kind === "check") {
+      if (!isLocalAction(request.action)) return out.finish({ type: "error", message: "That isn't an action." });
       const place = { home: this.home, platform: platform() };
       return out.finish({ type: "done", result: decide(this.grants.read(), request.botId, request.action, place) });
     }

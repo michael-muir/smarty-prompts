@@ -10,6 +10,7 @@ export function ApprovalCard({
   answer,
   prompt,
   always,
+  detail,
 }: {
   body: Approval;
   /** Sends the decision; rejects when the gateway refuses it. `remember`: the "Always allow" choice. */
@@ -18,6 +19,8 @@ export function ApprovalCard({
   prompt?: string;
   /** Offers "Always allow" with this label, between Allow and Deny. */
   always?: string;
+  /** What's shown under the question, in place of the summary. */
+  detail?: string;
 }) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
@@ -59,9 +62,9 @@ export function ApprovalCard({
   return (
     <section className="card" aria-label={`Permission request: ${body.tool}`}>
       <p className="card-prompt">{prompt ?? `Allow ${body.tool}?`}</p>
-      {body.summary && (
+      {(detail ?? body.summary) && (
         <p className="card-detail">
-          <code className="card-code">{body.summary}</code>
+          <code className="card-code">{detail ?? body.summary}</code>
         </p>
       )}
       {body.state !== "pending" ? (

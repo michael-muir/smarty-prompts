@@ -33,20 +33,49 @@ export function commandFits(match: string, command: string): boolean {
   return c === m;
 }
 
+/**
+ * Shell syntax that chains, nests or redirects commands. A prefix rule ("git *") would let anything after it run too,
+ * so a command with any of these is never allowed by a prefix: the user is asked.
+ */
+const CHAINING = /[;&|`\n\r<>]|\$\(/;
+
+export function chains(command: string): boolean {
+  return CHAINING.test(command);
+}
+
+/** Whether an allow rule covers a command: exactly, or by prefix when the command doesn't chain others. */
+export function commandAllowed(match: string, command: string): boolean {
+  if (match.trim().endsWith(" *") && chains(command)) return false;
+  return commandFits(match, command);
+}
+
+/** Whether a never rule catches a command: the whole of it, or any part a chain would run. */
+export function commandCaught(match: string, command: string): boolean {
+  if (commandFits(match, command)) return true;
+  return command.split(/[;&|\n\r]+|\$\(|`/).some((part) => commandFits(match, part.replace(/^[\s(]+/, "")));
+}
+
 const isUrl = (path: string) => /^https?:\/\//i.test(path);
 
 /** An absolute path on the user's computer, from one the bot gave (relative ones start at `root`). */
 export function absoluteOn(platform: string, root: string, path: string): string {
   const sep = platform === "win32" ? "\\" : "/";
   const p = path === "~" ? root : /^~[\\/]/.test(path) ? `${root}${sep}${path.slice(2)}` : path;
-  const absolute = platform === "win32" ? /^([a-z]:[\\/]|\\\\)/i.test(p) : p.startsWith("/");
-  return absolute ? p : `${root.replace(/[\\/]+$/, "")}${sep}${p}`;
+  if (platform === "win32") {
+    if (/^([a-z]:[\\/]|\\\\)/i.test(p)) return p;
+    // "\\folder" is on the home folder's drive, as the helper resolves it.
+    if (/^[\\/]/.test(p)) return `${root.slice(0, 2)}${p}`;
+  } else if (p.startsWith("/")) return p;
+  return `${root.replace(/[\\/]+$/, "")}${sep}${p}`;
 }
 
 /** The folder a path is in. */
 export function folderOf(path: string): string {
   const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return cut > 0 ? path.slice(0, cut) : path;
+  if (cut < 0) return path;
+  // A file at a drive's or the disk's root is in that root: "C:\\", "/".
+  if (cut === 0 || (cut === 2 && path[1] === ":")) return path.slice(0, cut + 1);
+  return path.slice(0, cut);
 }
 
 /**
@@ -61,7 +90,8 @@ export function suggestRule(
   const kind = kindOf(action);
   if (action.kind === "exec") {
     const first = action.command.trim().split(/\s+/)[0] ?? "";
-    if (!first) return undefined;
+    // A chained command can't be remembered by its first word: that would allow whatever is chained after it.
+    if (!first || chains(action.command)) return undefined;
     const match = action.command.trim() === first ? first : `${first} *`;
     return { botId, kind, match, decision: "allow" };
   }
@@ -90,7 +120,9 @@ export function describeRule(rule: Pick<LocalRule, "kind" | "match">): string {
 export function describeAction(action: LocalAction, machineName: string): string {
   switch (action.kind) {
     case "exec":
-      return `Run on ${machineName}: ${action.command}`;
+      return action.cwd
+        ? `Run on ${machineName} in ${action.cwd}: ${action.command}`
+        : `Run on ${machineName}: ${action.command}`;
     case "upload":
       return `Copy ${action.path} from ${machineName} to the bot's ${action.to}`;
     case "download":

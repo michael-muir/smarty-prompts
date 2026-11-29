@@ -29,6 +29,7 @@ export class LocalGate {
     const check = machine ? await this.executor.check(botId, action, run.signal) : undefined;
     if (run.signal.aborted) return { ok: false, message: "Stopped." };
     if (!machine || !check) return { ok: false, message: NOT_CONNECTED };
+    if ("failed" in check) return { ok: false, message: check.failed };
     const opts = { signal: run.signal, ...(run.onOutput ? { onOutput: run.onOutput } : {}) };
 
     if (check.decision === "refused") {
