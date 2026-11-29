@@ -6,7 +6,7 @@ Issue: #32 · Milestone: Phase 5 · Local executor · Gate E
 
 What ships is ours. The layout may follow the reference, but the name, mascot, art and copy may not be Grok Bot's.
 
-## Decisions (owner, 2026-11-29)
+## Decisions (owner, 2026-11-28)
 
 - **The name:** SmartyPrompts. The main bot is SmartyPrompt.
 - **The mascot:** our own bot faces and their animation (Phase 3). No Grok Bot art.
@@ -27,15 +27,20 @@ What ships is ours. The layout may follow the reference, but the name, mascot, a
 
 ## The check (`app/test/brand.test.ts`)
 
-This runs with `npm run verify`, so it holds for every change.
+This runs with `npm run verify`, so it holds for every change. It finds the repo from its own file, so it checks the
+same files wherever it's run from.
 
-1. **The name.** No file in `app/src`, `server/src` or `container/` matches `grok[ _-]?bot`, whatever the case,
-   except on a line marked `legacy-name:` or the line just after one (the mark is a comment above the code).
-2. **The art.** No file in those folders, or in the built app (`app/out`, when it's there), is byte-for-byte a file
-   from `reference/` or `design/`.
-3. **The reference stays out.** The app's build inputs (`electron.vite.config.ts`, `package.json`) don't name
-   `reference/` or `design/`, so packaging (#46) can't pick them up by accident. #46 adds the same check on the
-   packaged app.
+1. **The folders.** `app/src`, `server/src` and `container/` exist. A check of nothing can't pass.
+2. **The name.** No line in those folders matches `grok[ _-]?bot` or a bare `grok`, whatever the case, apart from
+   "xAI Grok". The exception is a line just under a comment, alone on its own line, of the form
+   `// legacy-name: <why>`.
+3. **The art.** No file in those folders, or in the built app (`app/out`, when it's there), is byte-for-byte a
+   tracked file from `reference/` or `design/`. Untracked local output there, such as browser profiles, is skipped.
+   The built-app part only covers a build that's present and current, and Vite may inline or transform assets; rule
+   4 is what reliably keeps reference files out.
+4. **No path in.** No shipped source, and neither of the app's build inputs (`electron.vite.config.ts`,
+   `package.json`), contains a path into `reference/` or `design/`. Without one, the bundler can't pull a reference
+   file in. #46 repeats checks 2 and 3 on the packaged app.
 
 ## Test plan
 

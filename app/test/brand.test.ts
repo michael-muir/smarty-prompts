@@ -1,17 +1,22 @@
-// What ships is ours (issue 32): the reference app's name appears in shipped code only in marked migration lines,
-// no shipped file is a copy of a reference or design file, and the build doesn't reach into those folders.
+// Checks that what ships is ours (issue 32): no reference app name, art, or reach into the reference folders.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
-const ROOT = join(process.cwd(), "..");
+/** The repo, from this file's own place: the check must not depend on where it's run from. */
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SHIPPED = ["app/src", "server/src", "container"].map((d) => join(ROOT, d));
 const BUILT = join(ROOT, "app", "out");
-const REFERENCE = ["reference", "design"].map((d) => join(ROOT, d));
-const NAME = /grok[ _-]?bot/i;
-const MARK = "legacy-name:";
+/** The reference app's names: its product name, and "Grok" on its own (as in its copy). */
+const NAMES = /grok[ _-]?bot|\bgrok\b/i;
+/** "xAI Grok" is xAI's public API, named as the ground rules allow; it's no part of the reference app. */
+const ALLOWED = /xAI Grok/g;
+/** A comment, alone on its line, saying why the next line keeps an old name. */
+const MARK = /^\s*\/\/\s*legacy-name:\s*\S/;
 
 function files(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -24,21 +29,30 @@ function files(dir: string): string[] {
 
 const hash = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
 
-test("brand: the reference app's name is in shipped code only on marked migration lines", () => {
+test("brand: the shipped folders are there to check", () => {
+  for (const dir of SHIPPED) assert.ok(existsSync(dir), `${relative(ROOT, dir)} is missing`);
+});
+
+test("brand: the reference app's name is in shipped code only on a marked migration line", () => {
   const found: string[] = [];
   for (const file of SHIPPED.flatMap(files)) {
     const lines = readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
-      if (NAME.test(line) && !line.includes(MARK) && !(lines[i - 1] ?? "").includes(MARK)) {
+      if (NAMES.test(line.replace(ALLOWED, "")) && !MARK.test(lines[i - 1] ?? "")) {
         found.push(`${relative(ROOT, file)}:${i + 1}: ${line.trim()}`);
       }
     });
   }
-  assert.deepEqual(found, [], "mark a line that must keep the old name with a `legacy-name:` comment saying why");
+  assert.deepEqual(found, [], "a line that must keep an old name needs a `// legacy-name: why` comment just above it");
 });
 
 test("brand: no shipped or built file is a copy of a reference or design file", () => {
-  const reference = new Map(REFERENCE.flatMap(files).map((p) => [hash(p), relative(ROOT, p)]));
+  // The tracked files only: local tool output under design/ (browser profiles, captures) isn't reference material.
+  const tracked = execFileSync("git", ["ls-files", "-z", "reference", "design"], { cwd: ROOT, encoding: "utf8" })
+    .split("\0")
+    .filter(Boolean)
+    .map((p) => join(ROOT, p));
+  const reference = new Map(tracked.map((p) => [hash(p), relative(ROOT, p)]));
   assert.ok(reference.size > 0, "the reference files are there to compare with");
   const copies = [...SHIPPED, BUILT]
     .flatMap(files)
@@ -50,9 +64,18 @@ test("brand: no shipped or built file is a copy of a reference or design file", 
   assert.deepEqual(copies, []);
 });
 
-test("brand: the app's build doesn't take files from the reference or design folders", () => {
-  for (const name of ["electron.vite.config.ts", "package.json"]) {
-    const text = readFileSync(join(ROOT, "app", name), "utf8");
-    assert.doesNotMatch(text, /["'/\\](reference|design)[/\\"']/, `${name} names reference/ or design/`);
-  }
+test("brand: no shipped code or build config points into the reference or design folders", () => {
+  // A path into them, in an import or anywhere else: Vite would bundle (or inline) what it names, so a byte check
+  // of the build can't be relied on to catch it.
+  const into = /["'`]\.{0,2}\/(?:[^"'`]*\/)?(reference|design)\//;
+  const sources = [
+    ...SHIPPED.flatMap(files),
+    ...["electron.vite.config.ts", "package.json"].map((n) => join(ROOT, "app", n)),
+  ];
+  const found = sources.flatMap((file) =>
+    readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((line, i) => (into.test(line) ? [`${relative(ROOT, file)}:${i + 1}: ${line.trim()}`] : [])),
+  );
+  assert.deepEqual(found, []);
 });
