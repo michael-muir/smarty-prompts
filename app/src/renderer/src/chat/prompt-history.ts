@@ -12,6 +12,16 @@ export interface Browsing {
 
 const MAX_HISTORY = 100;
 const lists = new Map<string, string[]>();
+// Outside the composer, which remounts on every bot or thread switch: leaving a chat mid-browse and coming back
+// must still let Down bring the draft back.
+const positions = new Map<string, Browsing>();
+
+export const browsingFor = (key: string): Browsing | undefined => positions.get(key);
+
+export function setBrowsing(key: string, state: Browsing | undefined): void {
+  if (state) positions.set(key, state);
+  else positions.delete(key);
+}
 
 export const historyFor = (key: string): readonly string[] => lists.get(key) ?? [];
 
@@ -25,10 +35,15 @@ export function remember(key: string, text: string): void {
   lists.set(key, list);
 }
 
-/** Up acts on the first line and Down on the last, with no selection, so arrows still move within a long prompt. */
-export function onEdge(text: string, start: number, end: number, direction: Direction): boolean {
+/**
+ * Whether an arrow key steps through the history, with no selection. Down acts on the last line. Up acts on the first
+ * line, but only on an empty field, a recalled prompt, or with the caret at the very start: a long prompt that wraps
+ * has no line break, and Up there moves up a row as usual (it reaches the start, and the next Up recalls).
+ */
+export function onEdge(text: string, start: number, end: number, direction: Direction, browsing: boolean): boolean {
   if (start !== end) return false;
-  return direction === "up" ? !text.slice(0, start).includes("\n") : !text.slice(end).includes("\n");
+  if (direction === "down") return !text.slice(end).includes("\n");
+  return !text.slice(0, start).includes("\n") && (browsing || text === "" || start === 0);
 }
 
 /**

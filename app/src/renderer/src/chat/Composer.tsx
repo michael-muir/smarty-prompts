@@ -1,7 +1,7 @@
 // The message composer: a growing text field and one round button that sends, or stops the running reply.
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { draftFor, primaryButton, saveDraft, shouldSend } from "./composer-state.ts";
-import { type Browsing, browse, historyFor, onEdge, remember } from "./prompt-history.ts";
+import { browse, browsingFor, historyFor, onEdge, remember, setBrowsing } from "./prompt-history.ts";
 
 export function Composer({
   draftKey,
@@ -39,9 +39,7 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  // Prompt history (issue 121): where Up and Down have got to, and a recalled prompt waiting for its caret.
-  // Kept with its chat, so another chat's composer starts from its own newest prompt.
-  const browsing = useRef<{ key: string; state: Browsing } | undefined>(undefined);
+  // Prompt history (issue 121): a recalled prompt waiting for its caret.
   const caretToEnd = useRef(false);
 
   // A recalled prompt is edited from its end, as in a terminal.
@@ -85,7 +83,6 @@ export function Composer({
     try {
       await onSend(text);
       remember(draftKey, text);
-      browsing.current = undefined;
       // Clear only what was sent: anything typed while the send was in flight stays.
       setDraft((current) => {
         const next = current.trim() === text ? "" : current;
@@ -144,14 +141,19 @@ export function Composer({
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return false;
     const direction = e.key === "ArrowUp" ? "up" : "down";
     const el = e.currentTarget;
-    if (!onEdge(draft, el.selectionStart, el.selectionEnd, direction)) return false;
-    const state = browsing.current?.key === draftKey ? browsing.current.state : undefined;
+    const state = browsingFor(draftKey);
+    if (!onEdge(draft, el.selectionStart, el.selectionEnd, direction, state?.shown === draft)) return false;
     const step = browse(historyFor(draftKey), state, draft, direction);
     if (!step) return false;
     e.preventDefault();
-    browsing.current = step.state && { key: draftKey, state: step.state };
-    caretToEnd.current = true;
-    update(step.text);
+    setBrowsing(draftKey, step.state);
+    if (step.text === draft) {
+      // No re-render to wait for, so no effect would place the caret (and a flag left set would move it later).
+      el.setSelectionRange(draft.length, draft.length);
+    } else {
+      caretToEnd.current = true;
+      update(step.text);
+    }
     return true;
   };
 

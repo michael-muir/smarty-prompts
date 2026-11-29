@@ -27,14 +27,18 @@ New pure module `app/src/renderer/src/chat/prompt-history.ts`:
   `shown` is the entry in the field. If the field no longer holds `shown` (the user edited it), browsing has
   ended and the edited text is the draft. Up past the oldest does nothing. Down past the newest puts `saved`
   back and ends browsing. Down while not browsing does nothing.
-- `onEdge(text, start, end, direction)`: Up acts only with no selection and no line break before the caret (the
-  first line), Down only with no selection and no line break after it (the last line), so moving within a
-  multi-line prompt still works.
+- `onEdge(text, start, end, direction, browsing)`: no selection, and Down only on the last line (no line break
+  after the caret). Up only on the first line, and then only on an empty field, a recalled prompt, or with the
+  caret at the very start: a long prompt that wraps has no line break, so Up there moves up a row as usual and
+  the next Up, from the start, recalls.
+- Where browsing got to is kept per chat in the module (`browsingFor` / `setBrowsing`), not in the composer,
+  which remounts on every bot or thread switch: leaving mid-browse and coming back, Down still brings the draft
+  back.
 
 `Composer.tsx` calls these on ArrowUp/ArrowDown with no modifier and no IME composition. When a step returns
 text, the key's default is prevented, the text becomes the draft (so it's kept as other drafts are), and the
-caret goes to the end. A successful send calls `remember`. Browsing state is a ref, reset when `draftKey`
-changes.
+caret goes to the end. A successful send calls `remember`; browsing ends by itself once the field no longer
+holds the entry shown.
 
 ## Interfaces
 
@@ -42,7 +46,9 @@ changes.
 export interface Browsing { index: number; saved: string; shown: string }
 export function historyFor(key: string): readonly string[];
 export function remember(key: string, text: string): void;
-export function onEdge(text: string, start: number, end: number, direction: "up" | "down"): boolean;
+export function onEdge(text: string, start: number, end: number, direction: "up" | "down", browsing: boolean): boolean;
+export function browsingFor(key: string): Browsing | undefined;
+export function setBrowsing(key: string, state: Browsing | undefined): void;
 export function browse(
   history: readonly string[],
   state: Browsing | undefined,
@@ -77,9 +83,13 @@ Done 2026-11-29 in the built app (isolated profile, `fake` bot), driven over CDP
 - A two-line draft with the caret on line two: Up moved the caret to line one (no recall); the next Up recalled
   "gamma"; Down brought the two-line draft back unchanged.
 - Alt+Up left the field alone.
+- After the review fixes (fresh profile): with the caret at the end of "my draft", the first Up only moved the
+  caret to the start; then Up ×3 gave gamma, beta, alpha, and Up past the oldest just moved the caret. Down ×3:
+  beta, gamma, "my draft". Mid-browse ("gamma" shown), opening the shortcuts sheet and closing it, then Down,
+  brought "my draft" back.
 - The shortcuts sheet (Ctrl+/) shows "Previous / next prompt · In the message box · ↑ / ↓" under Chat.
 
 ## Risks and open questions
 
-- A long first line that wraps: Up on its second visual row recalls instead of moving up a row. Accepted; the
-  caret is normally at the end after a recall and Down brings the draft back.
+- A recalled prompt that wraps: Up steps to an older prompt rather than up a row, as a terminal does; Down
+  brings the draft back.

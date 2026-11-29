@@ -1,7 +1,14 @@
 // Prompt history (#121): Up and Down step through sent prompts, the draft comes back, and edits are kept.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browse, historyFor, onEdge, remember } from "../src/renderer/src/chat/prompt-history.ts";
+import {
+  browse,
+  browsingFor,
+  historyFor,
+  onEdge,
+  remember,
+  setBrowsing,
+} from "../src/renderer/src/chat/prompt-history.ts";
 
 const sent = ["first", "second", "third"];
 
@@ -36,12 +43,28 @@ test("prompt history: an edited entry ends browsing and is kept", () => {
 
 test("prompt history: Up on the first line, Down on the last, never over a selection", () => {
   const text = "line one\nline two";
-  assert.equal(onEdge(text, 3, 3, "up"), true);
-  assert.equal(onEdge(text, 12, 12, "up"), false, "Up on line two moves the caret up");
-  assert.equal(onEdge(text, 12, 12, "down"), true);
-  assert.equal(onEdge(text, 3, 3, "down"), false);
-  assert.equal(onEdge(text, 0, 4, "up"), false, "a selection is left to the arrows");
-  assert.equal(onEdge("", 0, 0, "up"), true);
+  assert.equal(onEdge(text, 3, 3, "up", true), true);
+  assert.equal(onEdge(text, 12, 12, "up", true), false, "Up on line two moves the caret up");
+  assert.equal(onEdge(text, 12, 12, "down", false), true);
+  assert.equal(onEdge(text, 3, 3, "down", true), false);
+  assert.equal(onEdge(text, 0, 4, "up", true), false, "a selection is left to the arrows");
+  assert.equal(onEdge("", 0, 0, "up", false), true);
+});
+
+test("prompt history: in a draft of its own, Up recalls only from the very start", () => {
+  const wrapped = "a long prompt with no line breaks that wraps over several rows in the box";
+  assert.equal(onEdge(wrapped, 60, 60, "up", false), false, "Up moves up a wrapped row");
+  assert.equal(onEdge(wrapped, 0, 0, "up", false), true, "and at the start, the next Up recalls");
+  assert.equal(onEdge(wrapped, 60, 60, "up", true), true, "a recalled prompt steps on, as in a terminal");
+});
+
+test("prompt history: where browsing got to outlives the composer", () => {
+  const up = browse(sent, undefined, "draft", "up");
+  setBrowsing("nova-thread", up?.state);
+  const back = browse(sent, browsingFor("nova-thread"), "third", "down");
+  assert.deepEqual(back, { text: "draft", state: undefined });
+  setBrowsing("nova-thread", undefined);
+  assert.equal(browsingFor("nova-thread"), undefined);
 });
 
 test("prompt history: repeats in a row are kept once, and the list is capped", () => {
