@@ -37,7 +37,8 @@ nativeTheme.on("updated", () => {
 
 // Read before the app is ready: hardware acceleration can only be turned off this early.
 const settingsFile = join(app.getPath("userData"), "settings.json");
-// The app was called "grokbot-clone-app" before; bring its settings along once.
+// The app had a working name before; bring its settings along once.
+// legacy-name: the old app folder's name, read only to move its settings.
 adoptOldSettings(join(app.getPath("appData"), "grokbot-clone-app", "settings.json"), settingsFile);
 const settings = new SettingsStore(settingsFile);
 if (!settings.get().hardwareAcceleration) app.disableHardwareAcceleration();
