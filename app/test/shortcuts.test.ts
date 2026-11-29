@@ -50,6 +50,7 @@ test("shortcuts: every shortcut on the sheet is bound here or handled elsewhere"
     Send: composer.includes("shouldSend"),
     Settings: menu.includes('accelerator: "CmdOrCtrl+,"'),
     "Stop the reply": composer.includes('e.key === "Escape" && busy'),
+    "Previous / next prompt": composer.includes("recall(e)"),
     Zoom: menu.includes('role: "viewMenu"'),
     "Full screen": menu.includes('role: "viewMenu"'),
   };

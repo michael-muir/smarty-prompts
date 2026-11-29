@@ -38,6 +38,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { action: "shortcuts", label: "Keyboard shortcuts", section: "Essentials", keys: [["Mod", "/"]] },
   { action: "focus-chat", label: "Focus the message box", section: "Chat", keys: [["Mod", "I"]] },
   { label: "Stop the reply", hint: "In the message box", section: "Chat", keys: [["Esc"]] },
+  { label: "Previous / next prompt", hint: "In the message box", section: "Chat", keys: [["↑"], ["↓"]] },
   { action: "previous-bot", label: "Previous bot", section: "Navigation", keys: [["Alt", "↑"]] },
   { action: "next-bot", label: "Next bot", section: "Navigation", keys: [["Alt", "↓"]] },
   { action: "details", label: "Bot details", section: "Panels", keys: [["Mod", "Alt", "B"]] },
