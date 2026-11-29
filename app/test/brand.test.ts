@@ -54,7 +54,9 @@ test("brand: no shipped or built file is a copy of a reference or design file", 
     .map((p) => join(ROOT, p));
   const reference = new Map(tracked.map((p) => [hash(p), relative(ROOT, p)]));
   assert.ok(reference.size > 0, "the reference files are there to compare with");
-  const copies = [...SHIPPED, BUILT]
+  // In the release workflow, also the packaged app's own files (#46).
+  const packaged = process.env.BRAND_PACKAGED ? [process.env.BRAND_PACKAGED] : [];
+  const copies = [...SHIPPED, BUILT, ...packaged]
     .flatMap(files)
     .filter((p) => statSync(p).size > 0)
     .flatMap((p) => {

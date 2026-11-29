@@ -31,16 +31,22 @@ An installed app's own folder may not be writable, and it's replaced on update, 
 
 - **New development dependency: `electron-builder` 26.18.0.** It's the standard tool for Electron installers on all
   three systems, and electron-updater is built to read what it publishes.
-- **Staging.** `stage-server.mjs` copies `server/src`, `server/package.json` and its lock into `app/build/server`,
-  runs `npm ci --omit=dev` there, and copies `container/box` to `app/build/container/box`. Each runner installs its
+- **Staging.** `stage-server.mjs` copies `server/src`, `server/package.json` and its lock into `app/stage/server`,
+  runs `npm ci --omit=dev` there, and copies `container/box` to `app/stage/container/box`. Each runner installs its
   own platform's native packages (the keychain module, Claude Code's binary).
+- **`node_modules`.** electron-builder leaves `node_modules` out of extra resources whatever the filter says, so an
+  `afterPack` hook (`scripts/after-pack.mjs`) copies the staged ones into the packed app before the installers are
+  made.
+- **The icon** is the mascot: SmartyPrompt's face on the app's dark ground. `scripts/make-icon.ts` draws it from the
+  same face data as the app's avatars, `scripts/render-icon.mjs` renders it to `build-resources/icon.png` (1024 px),
+  and electron-builder makes each system's icon from that. `npm run icon` redoes both.
 - **Targets:**
   - Windows: NSIS, a per-user install that needs no administrator;
   - macOS: `.dmg` and `.zip`, arm64 (Intel Macs are #117);
   - Linux: AppImage, `.deb` and `.rpm`.
 - **What's packed:**
   - `files` is `out/**` and `package.json`, in the asar.
-  - `extraResources` is `build/server` → `server` and `build/container` → `container`, outside the asar, so Node can
+  - `extraResources` is `stage/server` → `server` and `stage/container` → `container`, outside the asar, so Node can
     read the sources.
 - **Publish:** GitHub Releases on this repo, as a draft the owner reviews and publishes.
 - **Signing slots** exist but are empty. `CSC_LINK` and the Apple settings come with #119.
@@ -58,7 +64,8 @@ An installed app's own folder may not be writable, and it's replaced on update, 
 
 ### The release workflow (`.github/workflows/release.yml`)
 
-On a `v*` tag, one job per system runs on its own runner (`windows-latest`, `macos-latest`, `ubuntu-latest`):
+A pull request that changes the packaging builds all three without publishing, and keeps the installers for seven
+days: that's how the workflow is tested before any tag. On a `v*` tag, one job per system runs on its own runner (`windows-latest`, `macos-latest`, `ubuntu-latest`):
 
 1. install;
 2. `npm run verify`;
@@ -79,3 +86,22 @@ the unpacked app's resources, and also checks that no packaged file is a copy of
 | The installed app runs with nothing else installed | Manual check: the unpacked Windows app passes `--smoke` on Electron's Node, with its data under `<userData>/gateway-data`; `packaging.test.ts`: the runtime paths for packaged and development |
 | An installed build updates itself to the next release | `updates.test.ts`: when it checks, and what it does on each system. Manual check after the first two releases (`v0.1.0-rc.1`, then `rc.2`): an installed rc.1 offers rc.2 and installs it on quit (Windows) |
 | No reference app assets ship | `brand.test.ts` with `BRAND_PACKAGED`, in the release workflow |
+
+## Manual check (2026-11-28)
+
+On Windows:
+
+1. **The installer builds.** `npm --prefix app run dist` made `SmartyPrompts-Setup-0.1.0.exe`, its block map and
+   `latest.yml` (what the updater reads), with the mascot icon. It's unsigned, as decided.
+2. **It runs with nothing else installed.** The packed app (`dist/win-unpacked/SmartyPrompts.exe --smoke`), run with
+   no Node on the PATH and no `DATA_DIR`, passed: `smoke: ok 1 bots`.
+   - The gateway ran on Electron's Node from `resources/server`, with its data in `<userData>/gateway-data`.
+   - The helper started and stopped with the app.
+   - The first try failed, because `node_modules` was missing from the packed app. That's why the `afterPack` hook
+     exists.
+3. **No reference files.** The brand check passed with `BRAND_PACKAGED` set to the packed app's resources.
+4. **macOS and Linux** are built by the release workflow on their own runners, first in this pull request (without
+   publishing).
+5. **Updating itself** can only be checked against real releases. After merging, tag `v0.1.0-rc.1`, publish its
+   draft, install it, then tag `rc.2`. The installed rc.1 should download rc.2 and install it on quit (Windows,
+   AppImage); on macOS it should show the notice.

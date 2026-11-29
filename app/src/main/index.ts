@@ -11,8 +11,10 @@ import { registerIpc } from "./ipc-main.ts";
 import { type HelperSupervisor, superviseHelper } from "./local-helper.ts";
 import { ownPageCheck } from "./own-page.ts";
 import { platformFor } from "./platform/index.ts";
+import { runtimeFor } from "./runtime-paths.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
+import { startUpdates } from "./updates.ts";
 import { windowBackground } from "./window-theme.ts";
 
 // One app at a time: a second launch hands over to the running one and exits before it reads settings or starts
@@ -61,15 +63,30 @@ let connection: ConnectionInfo | undefined;
 let stoppingGateway = false;
 const startup = new AbortController();
 
-// The repo layout in development: app/ next to server/.
-const serverDir = join(app.getAppPath(), "..", "server");
-const gateway: Promise<GatewayClient> = startGateway({ serverDir, signal: startup.signal }).then(
+// The repo in development; the app's resources and its own Node when installed (#46).
+const runtime = runtimeFor({
+  packaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+  execPath: process.execPath,
+  userData: app.getPath("userData"),
+  env: process.env,
+});
+const { serverDir } = runtime;
+const gateway: Promise<GatewayClient> = startGateway({
+  serverDir,
+  node: runtime.node,
+  env: runtime.env,
+  signal: startup.signal,
+}).then(
   (h) => {
     handle = h;
     connection = { ok: true, url: h.client.baseUrl, spawned: h.spawned };
     if (!stoppingGateway) {
       helper = superviseHelper({
         serverDir,
+        node: runtime.node,
+        env: runtime.env,
         gatewayUrl: h.client.baseUrl,
         ...(h.token ? { token: h.token } : {}),
         dataDir: localDataDir,
@@ -228,7 +245,7 @@ app.whenReady().then(
         void exitSmoke(1, `smoke: failed: ${connection?.ok === false ? connection.error : fallback}`);
       smokeTimer = setTimeout(() => failed("no ready signal in 30 s"), SMOKE_TIMEOUT_MS);
       gateway.catch(() => failed("the gateway didn't start"));
-    }
+    } else startUpdates();
     app.on("activate", () => {
       if (platform.reopenOnActivate && BrowserWindow.getAllWindows().length === 0) createWindow();
     });
