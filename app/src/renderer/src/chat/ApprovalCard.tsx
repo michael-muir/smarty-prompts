@@ -8,21 +8,27 @@ type Approval = Extract<EntryBody, { kind: "approval" }>;
 export function ApprovalCard({
   body,
   answer,
+  prompt,
+  always,
 }: {
   body: Approval;
-  /** Sends the decision; rejects when the gateway refuses it. */
-  answer(allow: boolean, reason?: string): Promise<unknown>;
+  /** Sends the decision; rejects when the gateway refuses it. `remember`: the "Always allow" choice. */
+  answer(allow: boolean, reason?: string, remember?: boolean): Promise<unknown>;
+  /** The question, when it isn't "Allow <tool>?" (cards about the user's computer, issue 31). */
+  prompt?: string;
+  /** Offers "Always allow" with this label, between Allow and Deny. */
+  always?: string;
 }) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
   const [sending, setSending] = useState(false);
   const denyButton = useRef<HTMLButtonElement>(null);
 
-  const send = async (allow: boolean, why?: string) => {
+  const send = async (allow: boolean, why?: string, remember?: boolean) => {
     if (sending) return;
     setSending(true);
     try {
-      await answer(allow, why);
+      await answer(allow, why, remember);
     } catch {
       // The caller shows the error. The card stays as it was, so the user can try again.
     } finally {
@@ -52,7 +58,7 @@ export function ApprovalCard({
 
   return (
     <section className="card" aria-label={`Permission request: ${body.tool}`}>
-      <p className="card-prompt">Allow {body.tool}?</p>
+      <p className="card-prompt">{prompt ?? `Allow ${body.tool}?`}</p>
       {body.summary && (
         <p className="card-detail">
           <code className="card-code">{body.summary}</code>
@@ -88,11 +94,24 @@ export function ApprovalCard({
             <span className="key-cap" aria-hidden="true">
               A
             </span>
-            Allow
+            {always ? "Allow once" : "Allow"}
           </button>
+          {always && (
+            <button
+              type="button"
+              className="choice"
+              disabled={sending}
+              onClick={() => void send(true, undefined, true)}
+            >
+              <span className="key-cap" aria-hidden="true">
+                B
+              </span>
+              {always}
+            </button>
+          )}
           <button type="button" className="choice" ref={denyButton} disabled={sending} onClick={() => setDenying(true)}>
             <span className="key-cap" aria-hidden="true">
-              B
+              {always ? "C" : "B"}
             </span>
             Deny
           </button>

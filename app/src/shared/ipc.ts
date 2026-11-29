@@ -2,6 +2,7 @@
 // stream events, and the checks main runs on everything the renderer sends.
 import type { BotPatch, ProviderTest, UsageReport } from "../../../server/src/client/gateway-client.ts";
 import type { StreamState } from "../../../server/src/client/subscribe.ts";
+import { isLocalAction } from "../../../server/src/local/rules.ts";
 import type { SearchResult } from "../../../server/src/search.ts";
 import {
   type ApprovalDecision,
@@ -16,6 +17,10 @@ import {
   isAvatarShape,
   isCardKind,
   isProviderId,
+  type LocalCardInput,
+  type LocalExecution,
+  type LocalGrants,
+  type LocalStatus,
   type NewBot,
   type ProviderId,
   type ProviderSummary,
@@ -85,6 +90,20 @@ export interface Calls {
   /** How long an idle computer waits before it sleeps. */
   computerSettings: { args: []; result: ComputerSettings };
   setComputerSettings: { args: [settings: ComputerSettings]; result: ComputerSettings };
+  /** Whether this computer's helper is connected to the gateway (#31). */
+  localStatus: { args: []; result: LocalStatus };
+  /** The standing rules for this computer, kept on it. */
+  localGrants: { args: []; result: LocalGrants };
+  setLocalExecution: { args: [execution: LocalExecution]; result: LocalGrants };
+  removeLocalRule: { args: [ruleId: string]; result: LocalGrants };
+  /**
+   * Answers a card asking to act on this computer. An allow is passed to the helper first (and, with `remember`, kept
+   * as a rule), so the request it lets through finds it there.
+   */
+  answerLocalApproval: {
+    args: [botId: string, entryId: string, decision: ApprovalDecision, card: LocalCardInput, remember: boolean];
+    result: undefined;
+  };
   /** Wakes a bot's computer for the live view; its result carries the desktop's address and password. */
   wakeBotComputer: { args: [botId: string]; result: BotComputerStatus };
   listModels: { args: [provider: ProviderId]; result: string[] };
@@ -199,6 +218,22 @@ function isCardAnswer(v: unknown): v is CardAnswerIn {
   );
 }
 
+/** A local approval card's input: the action and the computer it's for. */
+export function isLocalCard(v: unknown): v is LocalCardInput {
+  if (!v || typeof v !== "object") return false;
+  const c = v as { local?: unknown; machine?: unknown };
+  const m = c.machine as Record<string, unknown> | null | undefined;
+  return (
+    isLocalAction(c.local) &&
+    !!m &&
+    typeof m === "object" &&
+    isString(m.name) &&
+    isString(m.platform) &&
+    isString(m.localRoot) &&
+    m.localRoot !== ""
+  );
+}
+
 function isDecision(v: unknown): v is ApprovalDecision {
   if (!isRecord(v)) return false;
   return v.allow === true || (v.allow === false && isString(v.reason));
@@ -244,6 +279,12 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
+  localStatus: (a): a is [] => a.length === 0,
+  localGrants: (a): a is [] => a.length === 0,
+  setLocalExecution: (a): a is [LocalExecution] => a.length === 1 && (a[0] === "ask" || a[0] === "off"),
+  removeLocalRule: (a): a is [string] => a.length === 1 && isId(a[0]),
+  answerLocalApproval: (a): a is [string, string, ApprovalDecision, LocalCardInput, boolean] =>
+    a.length === 5 && isId(a[0]) && isId(a[1]) && isDecision(a[2]) && isLocalCard(a[3]) && isBoolean(a[4]),
   setComputerSettings: (a): a is [ComputerSettings] => {
     const s = a[0] as { sleepAfterMinutes?: unknown } | undefined;
     return (

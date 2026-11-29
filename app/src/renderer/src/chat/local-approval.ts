@@ -1,0 +1,32 @@
+// What an approval card about the user's own computer (issue 31) says: its question, and the "Always allow" choice
+// with the rule it would make. Apart from React so it can be tested.
+import { LOCAL_TOOL, suggestRule } from "../../../../../server/src/local/rules.ts";
+import type { EntryBody, LocalCardInput } from "../../../../../server/src/types.ts";
+import { isLocalCard } from "../../../shared/ipc.ts";
+
+type Approval = Extract<EntryBody, { kind: "approval" }>;
+
+export interface LocalCardView {
+  card: LocalCardInput;
+  prompt: string;
+  /** The "Always allow" choice's label; none when nothing sensible can be remembered (a link to open). */
+  always?: string;
+}
+
+/** The local card's view, or undefined for any other approval. */
+export function localCardView(body: Approval, botName: string): LocalCardView | undefined {
+  if (body.tool !== LOCAL_TOOL || !isLocalCard(body.input)) return undefined;
+  const card = body.input;
+  const rule = suggestRule("", card.local, card.machine);
+  const prompt = `Allow ${botName} to do this on ${card.machine.name}?`;
+  if (!rule?.match) return { card, prompt };
+  const where = rule.match;
+  const always = {
+    exec: `Always allow ${where} for ${botName}`,
+    upload: `Always let ${botName} copy files from ${where}`,
+    download: `Always let ${botName} save files to ${where}`,
+    list: `Always let ${botName} list ${where}`,
+    open: `Always let ${botName} open files in ${where}`,
+  }[rule.kind];
+  return { card, prompt, always };
+}

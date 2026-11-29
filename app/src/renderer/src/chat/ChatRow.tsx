@@ -3,12 +3,19 @@
 // Memoized: rows are rebuilt on every change, but an unchanged entry keeps its reference, so sameRow() lets
 // only the rows that changed re-render.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { type CardAnswerIn, type Feedback, REACTIONS, type TranscriptEntry } from "../../../../../server/src/types.ts";
+import {
+  type CardAnswerIn,
+  type Feedback,
+  type LocalCardInput,
+  REACTIONS,
+  type TranscriptEntry,
+} from "../../../../../server/src/types.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { type MenuItem, PopupMenu, ReactionPicker } from "../shell/PopupMenu.tsx";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Card } from "./Card.tsx";
 import { ChoiceCard } from "./ChoiceCard.tsx";
+import { localCardView } from "./local-approval.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { Row, RowActions } from "./rows.ts";
 
@@ -17,6 +24,14 @@ export interface RowContext {
   botName: string;
   botAvatar: { shape: string; color: string };
   answerApproval(entry: TranscriptEntry, allow: boolean, reason?: string): Promise<unknown>;
+  /** Answers a card about the user's own computer (issue 31); `remember` keeps an "Always allow" rule. */
+  answerLocalApproval(
+    entry: TranscriptEntry,
+    card: LocalCardInput,
+    allow: boolean,
+    reason?: string,
+    remember?: boolean,
+  ): Promise<unknown>;
   answerChoice(entry: TranscriptEntry, answer: string): Promise<unknown>;
   /** Answers a widget or form card; rejects with the gateway's reason when it doesn't fit. */
   answerCard(entry: TranscriptEntry, answer: CardAnswerIn): Promise<unknown>;
@@ -102,8 +117,22 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
       );
     case "status":
       return <StatusLine context={context} label={b.label} state={b.state} />;
-    case "approval":
+    case "approval": {
+      const local = localCardView(b, context.botName);
+      if (local) {
+        return (
+          <ApprovalCard
+            body={b}
+            prompt={local.prompt}
+            {...(local.always ? { always: local.always } : {})}
+            answer={(allow, reason, remember) =>
+              context.answerLocalApproval(entry, local.card, allow, reason, remember)
+            }
+          />
+        );
+      }
       return <ApprovalCard body={b} answer={(allow, reason) => context.answerApproval(entry, allow, reason)} />;
+    }
     case "choice":
       return <ChoiceCard body={b} answer={(value) => context.answerChoice(entry, value)} />;
     case "card":

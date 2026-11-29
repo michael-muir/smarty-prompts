@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell } from "electron";
 import type { GatewayClient } from "../../../server/src/client/gateway-client.ts";
+import { GrantStore } from "../../../server/src/local/grants.ts";
 import { CHANNELS, type ConnectionInfo } from "../shared/ipc.ts";
 import { type GatewayHandle, startGateway } from "./gateway-process.ts";
 import { registerIpc } from "./ipc-main.ts";
@@ -51,6 +52,8 @@ function applySettings(): void {
 }
 
 let handle: GatewayHandle | undefined;
+/** This computer's side of the local executor: the helper's audit log and the user's rules (#30, #31). */
+const localDataDir = join(app.getPath("userData"), "local");
 /** The local executor's helper (#30), started once the gateway is up. */
 let helper: HelperSupervisor | undefined;
 let connection: ConnectionInfo | undefined;
@@ -68,7 +71,7 @@ const gateway: Promise<GatewayClient> = startGateway({ serverDir, signal: startu
         serverDir,
         gatewayUrl: h.client.baseUrl,
         ...(h.token ? { token: h.token } : {}),
-        dataDir: join(app.getPath("userData"), "local"),
+        dataDir: localDataDir,
       });
     }
     void h.exited.then(() => {
@@ -191,6 +194,10 @@ async function exitSmoke(code: number, line: string) {
 
 registerIpc({
   gateway,
+  local: {
+    grants: new GrantStore(localDataDir),
+    approve: (note) => helper?.approve(note) ?? false,
+  },
   connection: async () => {
     await gateway.catch(() => {});
     return connection ?? { ok: false, error: "Still starting" };

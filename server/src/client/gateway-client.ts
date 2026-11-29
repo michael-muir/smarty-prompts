@@ -12,6 +12,7 @@ import type {
   ComputerSettings,
   ComputerStatus,
   Feedback,
+  LocalStatus,
   NewBot,
   ProviderId,
   ProviderSummary,
@@ -176,6 +177,11 @@ export class GatewayClient {
   /** The live view is open: the bot's computer isn't idle (#29). */
   async touchBotComputer(botId: string): Promise<void> {
     await this.request("POST", `/bots/${enc(botId)}/computer/touch`, {});
+  }
+
+  /** Whether the user's own computer is connected to this gateway, and which (#30). */
+  localStatus(): Promise<LocalStatus> {
+    return this.request("GET", "/local/status");
   }
 
   /** How long an idle computer waits before it sleeps (#29). */

@@ -7,7 +7,16 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { truncateMiddle } from "../agent/shell.ts";
-import type { LocalFrame, LocalHello, LocalRequest, LocalResult, LocalStatus, NewLocalRequest } from "../types.ts";
+import type {
+  LocalAction,
+  LocalCheck,
+  LocalFrame,
+  LocalHello,
+  LocalRequest,
+  LocalResult,
+  LocalStatus,
+  NewLocalRequest,
+} from "../types.ts";
 
 export const NOT_CONNECTED = "Your computer isn't connected. Open SmartyPrompts on it to let bots use it.";
 export const WENT_OFFLINE = "Your computer went offline.";
@@ -21,6 +30,16 @@ export const MAX_EXEC_MS = 30 * 60_000;
 const ANSWER_MARGIN_MS = 30_000;
 /** Moving a file or running a tool has no time of its own. */
 const OTHER_MS = 10 * 60_000;
+/** A check reads a small file: it answers fast or not at all. */
+const CHECK_MS = 10_000;
+
+function isCheck(v: unknown): v is LocalCheck {
+  const c = v as { decision?: unknown; rule?: unknown; why?: unknown } | null;
+  if (!c || typeof c !== "object") return false;
+  if (c.decision === "allow") return typeof c.rule === "string";
+  if (c.decision === "refused") return c.why === "off" || c.why === "rule";
+  return c.decision === "ask";
+}
 
 interface Session {
   id: string;
@@ -245,6 +264,30 @@ export class LocalExecutor {
     if (this.session !== s) return { ok: false, message: WENT_OFFLINE };
 
     const waitMs = (full.kind === "exec" ? (full.timeoutMs ?? DEFAULT_EXEC_MS) : OTHER_MS) + ANSWER_MARGIN_MS;
+    return this.dispatch(s, full, waitMs, opts, file);
+  }
+
+  /** Asks the user's computer what its rules say about an action (#31); undefined when it can't be asked. */
+  async check(botId: string, action: LocalAction, signal: AbortSignal): Promise<LocalCheck | undefined> {
+    const s = this.online();
+    if (!s || signal.aborted) return undefined;
+    const r = await this.dispatch(s, { id: randomUUID(), kind: "check", botId, action }, CHECK_MS, { signal });
+    return r.ok && isCheck(r.result) ? r.result : undefined;
+  }
+
+  /** The helper this executor talks to, if one is connected: what a card names. */
+  machine(): LocalHello | undefined {
+    return this.online()?.hello;
+  }
+
+  private dispatch(
+    s: Session,
+    full: LocalRequest,
+    waitMs: number,
+    opts: { signal: AbortSignal; onOutput?: (text: string) => void },
+    file?: Pending["file"],
+  ): Promise<LocalResult> {
+    const id = full.id;
     return new Promise<LocalResult>((resolve) => {
       const settle = (result: LocalResult) => {
         if (!this.pending.has(id)) return;

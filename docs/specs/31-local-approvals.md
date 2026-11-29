@@ -139,3 +139,19 @@ Main checks every argument's shape.
 | Settings, Permissions page to list and revoke grants | Permissions page in the review capture; manual check: a rule made from a card is listed, then removed |
 | Revoking a grant applies to the next request | `local.test.ts`: a request with a grant runs; after the rule is removed, the next one with the same grant is refused |
 | No request runs without an approval or a grant | `local.test.ts`: an unknown approval, a used one, one for another action or bot, an old one, one under "off" or a "never" rule, and an unknown grant are all refused, and nothing runs |
+
+## Manual check (2026-11-29)
+
+In the built app (`npx electron .`), with an isolated profile and data folder, and a rule seeded in
+`<userData>/local/local-grants.json`:
+
+1. **Settings › Computer.** "Your computer" shows "This computer: Workstation · Online now", which is the real
+   helper's connection. "Execution on this computer" reads "Ask every time".
+2. **Execution.** Switching it to Off, then back, wrote `"execution": "off"` and then `"ask"` to the rules file.
+3. **Settings › Permissions.** The seeded rule is listed as "Every bot: Commands: git * · Added Nov 28, 2026".
+   Remove took it off the page and out of the file (`"rules": []`). The empty lists read as planned. "Never allow"
+   got its own empty text after this check.
+4. **The card.** It's in the review capture (`local-approval`): "Allow SmartyPrompt to do this on Workstation?",
+   with "Allow once", "Always allow git * for SmartyPrompt" and "Deny". Its path to the helper is covered by
+   `gate.test.ts` and `local.test.ts`. Nothing in the app makes requests until #112.
+5. **Quitting** left no app, gateway or helper process.

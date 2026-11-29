@@ -2,6 +2,7 @@
 // data folder come in the environment, and leases come over the IPC channel. No lease for a while, or no channel at
 // all, and the helper stops: it never runs on the user's computer unsupervised.
 import { LocalHelper } from "./helper.ts";
+import { isLocalAction } from "./rules.ts";
 
 /** The app sends a lease every 5 s; three missed and the helper stops. */
 export const LEASE_TIMEOUT_MS = Number(process.env.LOCAL_LEASE_TIMEOUT_MS) || 15_000;
@@ -39,6 +40,13 @@ process.on("message", (msg: unknown) => {
   const type = (msg as { type?: unknown } | null)?.type;
   if (type === "lease") renew();
   else if (type === "shutdown") void end("the app asked");
+  else if (type === "approved") {
+    // The user allowed an action on a card (#31): good once, for that bot and action.
+    const m = msg as { approval?: unknown; botId?: unknown; action?: unknown };
+    if (typeof m.approval === "string" && m.approval && typeof m.botId === "string" && isLocalAction(m.action)) {
+      helper.approve({ approval: m.approval, botId: m.botId, action: m.action });
+    } else console.error("[local] ignored an approval in the wrong shape");
+  }
 });
 process.on("disconnect", () => void end("the app went away"));
 process.on("SIGTERM", () => void end("SIGTERM"));

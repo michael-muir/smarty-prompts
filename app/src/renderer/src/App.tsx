@@ -8,6 +8,7 @@ import type {
   AvatarShape,
   BotActivity,
   CardAnswerIn,
+  LocalCardInput,
   ProviderSummary,
   PublicBot,
   TranscriptEntry,
@@ -25,6 +26,7 @@ import { Onboarding } from "./onboarding/Onboarding.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
+import { PermissionsPage } from "./settings/PermissionsPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
 import { Avatar } from "./shell/Avatar.tsx";
@@ -515,6 +517,8 @@ export function App() {
             <GeneralPage settings={settings} onChange={(patch) => void changeSettings(patch)} />
           ) : settingsOpen.page === "computer" ? (
             <ComputerPage />
+          ) : settingsOpen.page === "permissions" ? (
+            <PermissionsPage />
           ) : settingsOpen.page === "usage" ? (
             <UsagePage bots={bots} />
           ) : (
@@ -627,6 +631,24 @@ function Chat({
             throw err;
           },
         ),
+      answerLocalApproval: (
+        entry: TranscriptEntry,
+        card: LocalCardInput,
+        allow: boolean,
+        reason?: string,
+        remember?: boolean,
+      ) =>
+        call(
+          "answerLocalApproval",
+          bot.id,
+          entry.id,
+          allow ? { allow } : { allow, reason: reason ?? "" },
+          card,
+          remember === true,
+        ).catch((err: unknown) => {
+          setProblem(message(err));
+          throw err;
+        }),
       answerChoice: (entry: TranscriptEntry, answer: string) =>
         call("answerChoice", bot.id, entry.id, answer).catch((err: unknown) => {
           setProblem(message(err));
