@@ -1,0 +1,57 @@
+// Prompt history in the message box (issue 121): Up and Down bring back prompts sent in this chat, as a terminal does.
+// Pure steps plus a per-chat list kept while the app is open; the transcript already keeps every prompt for good.
+
+export type Direction = "up" | "down";
+
+/** While browsing: how far back from the newest (0), the text being written before, and the entry shown. */
+export interface Browsing {
+  index: number;
+  saved: string;
+  shown: string;
+}
+
+const MAX_HISTORY = 100;
+const lists = new Map<string, string[]>();
+
+export const historyFor = (key: string): readonly string[] => lists.get(key) ?? [];
+
+/** A sent prompt. A repeat of the newest is kept once, so Up doesn't show the same prompt twice in a row. */
+export function remember(key: string, text: string): void {
+  if (text === "") return;
+  const list = lists.get(key) ?? [];
+  if (list[list.length - 1] === text) return;
+  list.push(text);
+  if (list.length > MAX_HISTORY) list.splice(0, list.length - MAX_HISTORY);
+  lists.set(key, list);
+}
+
+/** Up acts on the first line and Down on the last, with no selection, so arrows still move within a long prompt. */
+export function onEdge(text: string, start: number, end: number, direction: Direction): boolean {
+  if (start !== end) return false;
+  return direction === "up" ? !text.slice(0, start).includes("\n") : !text.slice(end).includes("\n");
+}
+
+/**
+ * One step through the history, or undefined when the key should do what it normally does. A field that no longer
+ * holds the entry shown has been edited: browsing is over and that text is the draft, kept like any other.
+ */
+export function browse(
+  history: readonly string[],
+  state: Browsing | undefined,
+  current: string,
+  direction: Direction,
+): { text: string; state: Browsing | undefined } | undefined {
+  const browsing = state && state.shown === current ? state : undefined;
+  if (direction === "up") {
+    const index = browsing ? browsing.index + 1 : 0;
+    const text = history[history.length - 1 - index];
+    if (text === undefined) return undefined;
+    return { text, state: { index, saved: browsing ? browsing.saved : current, shown: text } };
+  }
+  if (!browsing) return undefined;
+  if (browsing.index === 0) return { text: browsing.saved, state: undefined };
+  const index = browsing.index - 1;
+  const text = history[history.length - 1 - index];
+  if (text === undefined) return { text: browsing.saved, state: undefined };
+  return { text, state: { ...browsing, index, shown: text } };
+}

@@ -69,7 +69,15 @@ multi-line draft and check Up moves within it until the first line; Alt+Up still
 
 ## Manual check
 
-(filled in after the build)
+Done 2026-11-29 in the built app (isolated profile, `fake` bot), driven over CDP:
+
+- Sent "alpha", "beta", "gamma", then typed "my draft". Up ×4: gamma, beta, alpha, alpha (stops at the
+  oldest). Down ×4: beta, gamma, "my draft", "my draft" (the draft came back; Down then does nothing).
+- After a recall the caret is at the end (gamma, caret 5).
+- A two-line draft with the caret on line two: Up moved the caret to line one (no recall); the next Up recalled
+  "gamma"; Down brought the two-line draft back unchanged.
+- Alt+Up left the field alone.
+- The shortcuts sheet (Ctrl+/) shows "Previous / next prompt · In the message box · ↑ / ↓" under Chat.
 
 ## Risks and open questions
 
