@@ -10,8 +10,10 @@ import {
   emptyCustom,
   menuFor,
   needsAttention,
+  signInOutcome,
   splitCommand,
   statusText,
+  wantsSignIn,
 } from "../src/renderer/src/connectors/connector-view.ts";
 import { checkCall, isSignInUrl } from "../src/shared/ipc.ts";
 
@@ -49,6 +51,17 @@ test("connected apps: status lines and what needs attention", () => {
 test("connected apps: the menu, bots and catalog", () => {
   assert.deepEqual(menuFor(app()), ["refresh", "sign-out", "off", "remove"]);
   assert.deepEqual(menuFor(app({ signedIn: false })), ["refresh", "sign-in", "off", "remove"]);
+  assert.deepEqual(menuFor(app({ signedIn: false, enabled: false })), ["on", "remove"], "no sign-in while off");
+  assert.deepEqual(menuFor(app({ enabled: false })), ["sign-out", "on", "remove"], "signing out works while off");
+  // A sign-in under way.
+  assert.equal(signInOutcome(app()), "ready");
+  assert.equal(signInOutcome(app({ status: "needs-sign-in" })), "waiting");
+  assert.equal(signInOutcome(app({ status: "needs-sign-in", error: "the last sign-in didn't finish" })), "over");
+  assert.equal(signInOutcome(app({ status: "error" })), "over");
+  assert.equal(signInOutcome(undefined), "over");
+  assert.equal(wantsSignIn(app({ status: "off", signedIn: false })), true, "a catalog app never signed in to");
+  assert.equal(needsAttention(app({ status: "off", signedIn: false })), true);
+  assert.equal(wantsSignIn(app({ status: "off", signedIn: false, enabled: false })), false);
   const cmd = app({ transport: { kind: "command", command: "x", args: [], envNames: [] }, enabled: false });
   assert.deepEqual(menuFor(cmd), ["on", "remove"]);
   const names = new Map([["nova", "Nova"]]);
@@ -74,11 +87,21 @@ test("connected apps: the menu, bots and catalog", () => {
 
 test("connected apps: a command line splits as a shell would", () => {
   assert.deepEqual(splitCommand("npx -y @acme/mcp-server"), { command: "npx", args: ["-y", "@acme/mcp-server"] });
-  assert.deepEqual(splitCommand("node \"C:\\\\My Tools\\\\server.js\" --name 'two words'"), {
+  assert.deepEqual(splitCommand("node \"C:\\My Tools\\server.js\" --name 'two words'"), {
     command: "node",
     args: ["C:\\My Tools\\server.js", "--name", "two words"],
   });
   assert.deepEqual(splitCommand('echo ""'), { command: "echo", args: [""] }, "an empty quoted argument is kept");
+  assert.deepEqual(
+    splitCommand('node server.js --dir "C:\\My Notes\\"'),
+    { command: "node", args: ["server.js", "--dir", "C:\\My Notes\\"] },
+    "a Windows path's last backslash",
+  );
+  assert.deepEqual(splitCommand('node "\\\\server\\share\\x.js"'), {
+    command: "node",
+    args: ["\\\\server\\share\\x.js"],
+  });
+  assert.deepEqual(splitCommand('echo "a \\"b c"'), { command: "echo", args: ['a "b c'] }, "a quote inside a word");
   assert.equal(splitCommand('node "unclosed'), undefined);
   assert.equal(splitCommand("   "), undefined);
 });

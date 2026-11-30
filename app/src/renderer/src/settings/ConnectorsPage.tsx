@@ -10,7 +10,9 @@ import {
   PERMISSION_CHOICES,
   SIGN_IN_POLL_MS,
   SIGN_IN_WAIT_MS,
+  signInOutcome,
   statusText,
+  wantsSignIn,
 } from "../connectors/connector-view.ts";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
@@ -70,10 +72,13 @@ export function ConnectorsPage({ bots }: { bots: readonly PublicBot[] }) {
     call("connectorCatalog").then(setCatalog, (err: unknown) => setError(`Couldn't read the catalog: ${message(err)}`));
   }, [reload]);
 
-  // While a sign-in is open in the browser, check every 2 s until the app is ready, fails, or 5 minutes pass.
+  // While a sign-in is open in the browser, check every 2 s (one check at a time) until the app is ready, the
+  // sign-in fails or is turned down, or 5 minutes pass.
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(async () => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
       if (Date.now() > waiting.until) {
         setWaiting(undefined);
         setNote("The sign-in didn't finish. Try Sign in again.");
@@ -81,17 +86,25 @@ export function ConnectorsPage({ bots }: { bots: readonly PublicBot[] }) {
       }
       try {
         const list = await call("listConnectors");
+        if (!live) return;
         setConnectors(list);
         const c = list.find((x) => x.id === waiting.id);
-        if (!c || c.status === "ready" || c.status === "error") {
+        const outcome = signInOutcome(c);
+        if (outcome !== "waiting") {
           setWaiting(undefined);
-          setNote(c?.status === "ready" ? `${c.name} is connected.` : undefined);
+          setNote(outcome === "ready" && c ? `${c.name} is connected.` : undefined);
+          return;
         }
       } catch (err) {
         console.warn("Couldn't check on the sign-in:", err);
       }
-    }, SIGN_IN_POLL_MS);
-    return () => clearInterval(timer);
+      if (live) timer = setTimeout(() => void check(), SIGN_IN_POLL_MS);
+    };
+    timer = setTimeout(() => void check(), SIGN_IN_POLL_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [waiting]);
 
   /** Runs a change, says what went wrong, and reads the list again. */
@@ -109,20 +122,21 @@ export function ConnectorsPage({ bots }: { bots: readonly PublicBot[] }) {
     }
   };
 
-  const signIn = (c: PublicConnector) =>
-    act(c.id, async () => {
-      const r = await call("signInConnector", c.id);
-      if ("opened" in r) {
-        setWaiting({ id: c.id, until: Date.now() + SIGN_IN_WAIT_MS });
-        setNote(`Finish signing in to ${c.name} in your browser.`);
-      } else setNote(`${c.name} is connected.`);
-    });
+  /** Starts a sign-in (inside an `act`): the browser opens and the page waits for it. */
+  const startSignIn = async (c: PublicConnector) => {
+    const r = await call("signInConnector", c.id);
+    if ("opened" in r) {
+      setWaiting({ id: c.id, until: Date.now() + SIGN_IN_WAIT_MS });
+      setNote(`Finish signing in to ${c.name} in your browser.`);
+    } else setNote(`${c.name} is connected.`);
+  };
 
-  /** After adding: connect, and sign in when the app asks for it. */
+  const signIn = (c: PublicConnector) => act(c.id, () => startSignIn(c));
+
+  /** After adding (inside an `act`): connect, and sign in when the app asks for it. */
   const connectNew = async (c: PublicConnector) => {
     const fresh = await call("refreshConnector", c.id);
-    if (fresh.status === "needs-sign-in") await signIn(fresh);
-    else await reload();
+    if (fresh.status === "needs-sign-in") await startSignIn(fresh);
   };
 
   const addFromCatalog = (e: CatalogEntry) =>
@@ -198,15 +212,23 @@ export function ConnectorsPage({ bots }: { bots: readonly PublicBot[] }) {
                     onClick={() => setOpen(open === c.id ? undefined : c.id)}
                   >
                     <span className="settings-label">{c.name}</span>
-                    <span className="settings-description" data-tone={needsAttention(c) ? "attention" : undefined}>
-                      {busy === c.id ? "Working…" : statusText(c)} · {botsText(c.bots, names)}
+                    <span
+                      className="settings-description"
+                      data-tone={needsAttention(c) && waiting?.id !== c.id ? "attention" : undefined}
+                    >
+                      {busy === c.id
+                        ? "Working…"
+                        : waiting?.id === c.id
+                          ? "Waiting for you to sign in…"
+                          : statusText(c)}{" "}
+                      · {botsText(c.bots, names)}
                     </span>
                   </button>
-                  {needsAttention(c) && c.status === "needs-sign-in" && (
+                  {wantsSignIn(c) && (
                     <button
                       type="button"
                       className="button secondary small"
-                      disabled={busy === c.id}
+                      disabled={busy === c.id || waiting?.id === c.id}
                       onClick={() => void signIn(c)}
                     >
                       Sign in
@@ -345,6 +367,7 @@ function ConnectorDetail({
         </span>
         <Select<"all" | "some">
           id={`${c.id}-bots-mode`}
+          label="Bots that can use it"
           value={c.bots === "all" ? "all" : "some"}
           disabled={busy}
           options={[
@@ -389,6 +412,7 @@ function ConnectorDetail({
               </span>
               <Select<ToolPermission>
                 id={`${c.id}-tool-${t.name}`}
+                label={`${t.name}: permission`}
                 value={t.permission}
                 disabled={busy}
                 options={PERMISSION_CHOICES}

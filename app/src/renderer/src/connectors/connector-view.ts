@@ -10,7 +10,7 @@ export function statusText(c: PublicConnector): string {
     case "connecting":
       return "Connecting…";
     case "needs-sign-in":
-      return "Sign in needed";
+      return c.error ? `Sign in needed: ${c.error}` : "Sign in needed";
     case "error":
       return `Couldn't connect: ${c.error ?? "unknown error"}`;
     case "off":
@@ -20,15 +20,32 @@ export function statusText(c: PublicConnector): string {
   }
 }
 
-/** Whether the status is a problem the user should see first. */
-export const needsAttention = (c: PublicConnector): boolean =>
-  c.enabled && (c.status === "error" || c.status === "needs-sign-in");
+/** Whether the app is waiting for the user to sign in: told so, or a catalog app never signed in to. */
+export const wantsSignIn = (c: PublicConnector): boolean =>
+  c.enabled &&
+  c.transport.kind === "url" &&
+  (c.status === "needs-sign-in" || (c.status === "off" && c.catalogId !== undefined && !c.signedIn));
 
-/** The ⋯ menu's items for a connector, in order. */
+/** Whether the status is a problem the user should see first. */
+export const needsAttention = (c: PublicConnector): boolean => c.enabled && (c.status === "error" || wantsSignIn(c));
+
+/**
+ * How a sign-in under way stands, from the app's latest state: still waiting, ready, or over without it (an error,
+ * the user said no in the browser, or the app is gone).
+ */
+export function signInOutcome(c: PublicConnector | undefined): "waiting" | "ready" | "over" {
+  if (!c) return "over";
+  if (c.status === "ready") return "ready";
+  if (c.status === "error" || (c.status === "needs-sign-in" && c.error !== undefined)) return "over";
+  return "waiting";
+}
+
+/** The ⋯ menu's items for a connector, in order. Signing in needs the app on; signing out doesn't. */
 export function menuFor(c: PublicConnector): ("refresh" | "sign-in" | "sign-out" | "off" | "on" | "remove")[] {
   const items: ("refresh" | "sign-in" | "sign-out" | "off" | "on" | "remove")[] = [];
   if (c.enabled) items.push("refresh");
-  if (c.transport.kind === "url") items.push(c.signedIn ? "sign-out" : "sign-in");
+  if (c.transport.kind === "url" && c.signedIn) items.push("sign-out");
+  else if (c.transport.kind === "url" && c.enabled) items.push("sign-in");
   items.push(c.enabled ? "off" : "on", "remove");
   return items;
 }
@@ -57,7 +74,7 @@ export function botsText(bots: "all" | string[], names: ReadonlyMap<string, stri
 
 /**
  * A command line split into the command and its arguments, as a shell would: spaces separate, quotes ("…" or '…')
- * keep spaces, and a backslash inside double quotes keeps a quote. Undefined when a quote isn't closed.
+ * keep spaces, and \" inside a quoted word is a quote. Undefined when a quote isn't closed.
  */
 export function splitCommand(line: string): { command: string; args: string[] } | undefined {
   const words: string[] = [];
@@ -68,7 +85,10 @@ export function splitCommand(line: string): { command: string; args: string[] } 
     const ch = line[i] ?? "";
     if (quote) {
       if (ch === quote) quote = undefined;
-      else if (ch === "\\" && quote === '"' && (line[i + 1] === '"' || line[i + 1] === "\\")) word += line[++i] ?? "";
+      // Backslashes are kept (Windows paths, \\server\share). Only \" inside a word is a quote: a \" that ends the
+      // word is a path's last backslash ("C:\Notes\").
+      else if (ch === "\\" && quote === '"' && line[i + 1] === '"' && !/^\s|^$/.test(line.slice(i + 2, i + 3)))
+        word += line[++i] ?? "";
       else word += ch;
     } else if (ch === '"' || ch === "'") {
       quote = ch;
