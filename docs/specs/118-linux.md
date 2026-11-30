@@ -33,9 +33,13 @@ New `server/src/secret-file.ts`:
   who can read the user's files can read both files. That's the same as an unlocked keyring to that user's own
   programs, and the support page says so.
 - `FileKeyStore` (a `KeyStore`, namespace `keys`) and `FileSecretStore` (a `SecretStore`, namespace `bot-secrets`).
-- `chooseSecretBackend(env, platform, probe)`: `SECRET_STORE=keychain` or `file` decides. Otherwise the keychain,
-  except on Linux when the probe (a read of an entry that doesn't exist) throws: then the file, with one log line
-  saying why.
+- `chooseSecretBackend(env, platform, probe, remembered)`: `SECRET_STORE=keychain` or `file` decides (any other
+  value is ignored, and the log says so). Otherwise the keychain, except on Linux: there the first start probes (a
+  read of an entry that doesn't exist) and picks the keychain, or the file if the probe throws, and remembers the
+  choice in `<dataDir>/secret-store.txt`. Later starts use what was chosen, so a start without the keyring to hand
+  (over SSH, as a service, a D-Bus hiccup) can't quietly switch stores and make every saved key seem to vanish.
+- A change is made on a copy and kept only once it's on disk; two processes making the store's key at once share
+  the first one's; a damaged file is logged once, not on every request.
 
 `main.ts` builds both stores from the choice. Nothing moves between backends: a key saved in one isn't read from the
 other (the env var fallback for keys still works either way).
@@ -84,7 +88,11 @@ No new dependency (`node:crypto`).
 | Works on X11 and Wayland | Linux smoke launch (Xvfb, every PR); CI Wayland job |
 | Limits documented | `docs/platforms/linux.md` |
 
-Unit tests: values round-trip and survive a new instance; the file holds no value in plain text; permissions are
+The app's text no longer says keys are "in your computer's keychain": "Keys stay on this computer, in its keychain
+(or an encrypted file where there's none)".
+
+Unit tests: the first choice is remembered; a failed save changes nothing; two first saves share one key; values
+round-trip and survive a new instance; the file holds no value in plain text; permissions are
 0600/0700 (not on Windows); a damaged or wrongly keyed file is an error that says so, never silently emptied; the
 backend choice for each env, platform and probe outcome.
 

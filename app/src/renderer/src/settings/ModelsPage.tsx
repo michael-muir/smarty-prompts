@@ -275,7 +275,10 @@ export function ModelsPage({
 
       {provider?.needsKey && (
         <Section title={`${provider.label} API key`}>
-          <Row label="Status" description="Keys are stored in your computer's keychain and never shown again.">
+          <Row
+            label="Status"
+            description="Keys stay on this computer, in its keychain (or an encrypted file where there's none), and are never shown again."
+          >
             <span className="settings-value">{keyStatus(provider)}</span>
           </Row>
           <Row label={provider.keySource ? "Replace key" : "Add key"} htmlFor={ids.key}>

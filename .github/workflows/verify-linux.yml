@@ -81,12 +81,16 @@ jobs:
           chmod 700 "$XDG_RUNTIME_DIR"
           weston --backend=headless --socket=wayland-ci --idle-time=0 &
           weston_pid=$!
+          trap 'kill "$weston_pid" 2>/dev/null || true' EXIT
           for _ in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/wayland-ci" ] && break; sleep 0.2; done
+          if [ ! -S "$XDG_RUNTIME_DIR/wayland-ci" ]; then
+            echo "Weston didn't start: no Wayland socket" >&2
+            exit 1
+          fi
           cd app
           # No DISPLAY: X11 can't be used, so a pass means the app ran on Wayland.
           env -u DISPLAY WAYLAND_DISPLAY=wayland-ci node ./node_modules/electron/cli.js . --smoke \
             --ozone-platform=wayland --no-sandbox --disable-gpu --disable-dev-shm-usage
-          kill "$weston_pid"
 
       - name: Visual review
         shell: bash

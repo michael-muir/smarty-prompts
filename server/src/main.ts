@@ -13,7 +13,14 @@ import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
-import { chooseSecretBackend, FileKeyStore, FileSecretStore, probeKeychain, SecretFile } from "./secret-file.ts";
+import {
+  chooseSecretBackend,
+  FileKeyStore,
+  FileSecretStore,
+  probeKeychain,
+  rememberedIn,
+  SecretFile,
+} from "./secret-file.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { ComputerStatus } from "./types.ts";
@@ -27,7 +34,12 @@ const port = Number(process.env.PORT || 8787);
 const bots = new BotRegistry(dataDir);
 const store = new TranscriptStore(dataDir);
 // Keys and bot secrets: the OS keychain, or an encrypted file on a Linux machine without one (#118).
-const secretBackend = chooseSecretBackend(process.env, process.platform, probeKeychain);
+const secretBackend = chooseSecretBackend(
+  process.env,
+  process.platform,
+  probeKeychain,
+  rememberedIn(join(dataDir, "secret-store.txt")),
+);
 const secretFile = secretBackend.backend === "file" ? new SecretFile(join(dataDir, "secrets")) : undefined;
 if (secretFile) console.log(`Keys and bot secrets: an encrypted file in the data folder (${secretBackend.why})`);
 const credentials = new Credentials(secretFile ? new FileKeyStore(secretFile) : new KeychainKeyStore());

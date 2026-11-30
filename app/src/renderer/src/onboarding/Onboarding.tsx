@@ -278,7 +278,7 @@ function ModelStep({
         : test.state === "ok"
           ? `Connected. ${test.models.length} models available.`
           : keyMissing
-            ? "Paste your key, then connect. It's stored in your computer's keychain."
+            ? "Paste your key, then connect. It stays on this computer, in its keychain."
             : "Connect to check it works.");
   const tone = providerError || test.state === "error" ? "error" : test.state === "ok" ? "ok" : undefined;
 

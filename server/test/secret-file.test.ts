@@ -1,7 +1,7 @@
 // Keys and secrets without a keychain (#118): the encrypted file keeps values across restarts, never in plain text,
 // readable only by the user, and a damaged file is an error rather than an empty store; and which backend is chosen.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -64,6 +64,11 @@ test("secret file: a damaged file or a lost key is an error, and saving doesn't 
     assert.throws(() => new FileSecretStore(new SecretFile(dir)).set("a/B", "v-123456"), SecretStoreUnavailableError);
     assert.equal(readFileSync(join(dir, "store.json"), "utf8"), store, "the saved keys are left as they were");
 
+    rmSync(join(dir, "store.key"));
+    assert.throws(() => new SecretFile(dir).get("keys", "openai"), /key file is missing/);
+    assert.throws(() => new FileKeyStore(new SecretFile(dir)).set("xai", "x-123456"), KeyStoreUnavailableError);
+    assert.equal(readFileSync(join(dir, "store.json"), "utf8"), store, "a lost key never means a new, empty store");
+
     writeFileSync(join(dir, "store.json"), "{not json");
     assert.throws(() => new SecretFile(dir).get("keys", "openai"), /can't be read/);
   } finally {
@@ -83,4 +88,48 @@ test("secret store choice: SECRET_STORE decides; otherwise the keychain, or the 
   assert.deepEqual(fallback, { backend: "file", why: "no Secret Service (no D-Bus session)" });
   assert.equal(chooseSecretBackend({}, "darwin", none).backend, "keychain", "only Linux falls back");
   assert.equal(chooseSecretBackend({}, "win32", none).backend, "keychain");
+  assert.match(chooseSecretBackend({ SECRET_STORE: "files" }, "linux", ok).why, /isn't keychain or file/);
+});
+
+test("secret store choice: Linux remembers the first choice, so a later start without the keyring doesn't switch", () => {
+  let kept: string | undefined;
+  const memory = { get: () => kept, set: (b: string) => (kept = b) };
+  const ok = () => {};
+  const none = () => {
+    throw new Error("no D-Bus session");
+  };
+  assert.equal(chooseSecretBackend({}, "linux", ok, memory).backend, "keychain");
+  assert.equal(kept, "keychain");
+  const later = chooseSecretBackend({}, "linux", none, memory);
+  assert.equal(later.backend, "keychain", "over SSH the keys are still looked for where they were saved");
+  assert.match(later.why, /first start/);
+  assert.equal(chooseSecretBackend({ SECRET_STORE: "file" }, "linux", ok, memory).backend, "file");
+
+  kept = undefined;
+  assert.equal(chooseSecretBackend({}, "linux", none, memory).backend, "file");
+  assert.equal(chooseSecretBackend({}, "linux", ok, memory).backend, "file", "a keyring that turns up later too");
+});
+
+test("secret file: two processes saving their first key share one key file", () => {
+  const dir = fresh();
+  const a = new SecretFile(dir);
+  const b = new SecretFile(dir);
+  a.set("keys", "openai", "k-aaaaaa");
+  b.set("keys", "xai", "x-bbbbbb"); // b hasn't read the key yet: it must use a's, not fail or replace it
+  assert.equal(new SecretFile(dir).get("keys", "xai"), "x-bbbbbb");
+});
+
+test("secret file: a failed save changes nothing, in memory or on disk", { skip: process.platform === "win32" }, () => {
+  const dir = fresh();
+  const file = new SecretFile(dir);
+  file.set("keys", "openai", "k-123456");
+  chmodSync(dir, 0o500); // the folder can't be written
+  try {
+    if (process.getuid?.() === 0) return; // root writes anyway
+    assert.throws(() => file.set("keys", "openai", "k-changed"));
+    assert.throws(() => file.delete("keys", "openai"));
+    assert.equal(file.get("keys", "openai"), "k-123456");
+  } finally {
+    chmodSync(dir, 0o700);
+  }
 });

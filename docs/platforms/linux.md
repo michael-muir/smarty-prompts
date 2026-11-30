@@ -23,7 +23,9 @@ says so in its log when it starts. This keeps them out of plain text on disk and
 that leave the key file behind. It doesn't keep them from someone, or a program, that can read your files: on such
 a machine, that's as far as any app can go without a keyring.
 
-To choose for yourself, set `SECRET_STORE=keychain` or `SECRET_STORE=file` before starting the app. A key saved in
+Which one is used is decided the first time the app starts, and kept (in `secret-store.txt` in the data folder),
+so starting it once without the keyring at hand (over SSH, say) doesn't switch places. To choose for yourself, set
+`SECRET_STORE=keychain` or `SECRET_STORE=file` before starting the app. A key saved in
 one place isn't read from the other; the provider's environment variable (`OPENAI_API_KEY` and so on) works either
 way.
 

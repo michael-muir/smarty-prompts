@@ -3,7 +3,7 @@
 // them, both readable only by the user. That keeps values out of plain text on disk and out of copies that leave the
 // key file behind; it doesn't keep them from someone who can read the user's files (docs/platforms/linux.md).
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Entry } from "@napi-rs/keyring";
 import { type KeyStore, KeyStoreUnavailableError } from "./keys.ts";
@@ -29,18 +29,17 @@ export class SecretFile {
     return this.load()[ns]?.[account];
   }
 
+  // A change is made on a copy and kept only once it's on disk: a failed save changes nothing.
   set(ns: string, account: string, value: string): void {
     const values = this.load();
-    values[ns] = { ...values[ns], [account]: value };
-    this.save(values);
+    this.save({ ...values, [ns]: { ...values[ns], [account]: value } });
   }
 
   delete(ns: string, account: string): void {
     const values = this.load();
     if (values[ns]?.[account] === undefined) return;
     const { [account]: _gone, ...rest } = values[ns];
-    values[ns] = rest;
-    this.save(values);
+    this.save({ ...values, [ns]: rest });
   }
 
   /** Read once; a file that can't be read is an error, never an empty store that the next save would overwrite. */
@@ -90,8 +89,13 @@ export class SecretFile {
     };
     const file = join(this.dir, STORE);
     const temp = `${file}.${process.pid}.tmp`;
-    writeFileSync(temp, JSON.stringify(box), { mode: 0o600 });
-    renameSync(temp, file);
+    try {
+      writeFileSync(temp, JSON.stringify(box), { mode: 0o600 });
+      renameSync(temp, file);
+    } catch (err) {
+      rmSync(temp, { force: true });
+      throw err;
+    }
     this.values = values;
   }
 
@@ -108,16 +112,29 @@ export class SecretFile {
     if (!create) throw new Error("its key file is missing");
     const key = randomBytes(32);
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    // wx: never replace a key that another process wrote in the meantime.
-    writeFileSync(file, key.toString("base64"), { mode: 0o600, flag: "wx" });
+    try {
+      // wx: never replace a key that another process wrote in the meantime; use that one instead.
+      writeFileSync(file, key.toString("base64"), { mode: 0o600, flag: "wx" });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") return this.keyFor(false);
+      throw err;
+    }
     this.key = key;
     return key;
   }
 }
 
+/** Logs a reason once: reads happen on every request, and a damaged file mustn't flood the log. */
+function warnOnce(logged: Set<string>, text: string): void {
+  if (logged.has(text)) return;
+  logged.add(text);
+  console.warn(text);
+}
+
 /** Provider keys in the file. Errors become the store's own "unavailable" error, which the API reports. */
 export class FileKeyStore implements KeyStore {
   private readonly file: SecretFile;
+  private readonly logged = new Set<string>();
 
   constructor(file: SecretFile) {
     this.file = file;
@@ -127,7 +144,7 @@ export class FileKeyStore implements KeyStore {
     try {
       return this.file.get("keys", provider);
     } catch (err) {
-      console.warn(`Couldn't read the ${provider} key; using the environment instead. (${message(err)})`);
+      warnOnce(this.logged, `Couldn't read the ${provider} key; using the environment instead. (${message(err)})`);
       return undefined;
     }
   }
@@ -152,6 +169,7 @@ export class FileKeyStore implements KeyStore {
 /** Bot secrets in the file. */
 export class FileSecretStore implements SecretStore {
   private readonly file: SecretFile;
+  private readonly logged = new Set<string>();
 
   constructor(file: SecretFile) {
     this.file = file;
@@ -161,7 +179,7 @@ export class FileSecretStore implements SecretStore {
     try {
       return this.file.get("bot-secrets", account);
     } catch (err) {
-      console.warn(`Couldn't read a bot secret (${account}). (${message(err)})`);
+      warnOnce(this.logged, `Couldn't read a bot secret (${account}). (${message(err)})`);
       return undefined;
     }
   }
@@ -186,23 +204,46 @@ export class FileSecretStore implements SecretStore {
 export type SecretBackend = "keychain" | "file";
 
 /**
- * Where keys and secrets go: SECRET_STORE decides when it's set; otherwise the OS keychain, except on Linux when
- * there isn't one (the probe throws), where it's the file.
+ * Where keys and secrets go: SECRET_STORE decides when it's set. Otherwise the OS keychain, except on Linux, where
+ * it's the keychain if there is one (the probe doesn't throw) and the file if not, decided on the first start and
+ * remembered (`remembered`): a later start without the keychain to hand (over SSH, as a service, a D-Bus hiccup)
+ * mustn't quietly switch stores, which would make every saved key seem to vanish.
  */
 export function chooseSecretBackend(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
   probe: () => void,
+  remembered?: { get(): string | undefined; set(backend: SecretBackend): void },
 ): { backend: SecretBackend; why: string } {
   const asked = env.SECRET_STORE?.trim().toLowerCase();
   if (asked === "keychain" || asked === "file") return { backend: asked, why: "SECRET_STORE says so" };
-  if (platform !== "linux") return { backend: "keychain", why: "the OS keychain" };
+  const ignored = asked ? `SECRET_STORE="${asked.slice(0, 20)}" isn't keychain or file, so it's ignored; ` : "";
+  if (platform !== "linux") return { backend: "keychain", why: `${ignored}the OS keychain` };
+  const before = remembered?.get();
+  if (before === "keychain" || before === "file") {
+    return { backend: before, why: `${ignored}chosen on the first start (SECRET_STORE changes it)` };
+  }
+  let choice: { backend: SecretBackend; why: string };
   try {
     probe();
-    return { backend: "keychain", why: "the Secret Service" };
+    choice = { backend: "keychain", why: `${ignored}the Secret Service` };
   } catch (err) {
-    return { backend: "file", why: `no Secret Service (${message(err)})` };
+    choice = { backend: "file", why: `${ignored}no Secret Service (${message(err)})` };
   }
+  try {
+    remembered?.set(choice.backend);
+  } catch (err) {
+    console.warn(`Couldn't note where keys are kept; the next start chooses again. (${message(err)})`);
+  }
+  return choice;
+}
+
+/** The choice, kept in a file in the data folder. */
+export function rememberedIn(file: string): { get(): string | undefined; set(backend: SecretBackend): void } {
+  return {
+    get: () => (existsSync(file) ? readFileSync(file, "utf8").trim() : undefined),
+    set: (backend) => writeFileSync(file, `${backend}\n`),
+  };
 }
 
 /** Reads an entry that doesn't exist: fine with a keychain, an error without one. */
