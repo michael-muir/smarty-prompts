@@ -58,12 +58,19 @@ holds a ✕ to hide it.
 | Acceptance criterion | Shown by |
 | --- | --- |
 | Progress in the pill and the sidebar ring while downloading | `updates.test.ts` (`updatePill`, `sidebarUpdate`); review scene "update-downloading" |
-| Ready: Restart installs, asking first if a bot is working | `updates.test.ts` (`restartWarning`); review scene "update-ready"; manual check |
+| Ready: Restart installs, asking first if a bot is working | `updates.test.ts` (`restartWarning`); review scene "update-restart"; manual check |
 | Hiding the pill keeps that step hidden for that version | `updates.test.ts` |
 
-## Manual check
+## Manual check (2026-11-30, Windows)
 
-(To be filled in.)
+- **Review scene "update-downloading":** the pill "Updating · 42%" sits just above the composer at the left, with a
+  thin blue bar and a ✕. The sidebar's cloud icon has a ring about 42% round. Nothing else on screen moves.
+- **Review scene "update-restart":** with Nova working, the pill reads "Update ready" with **Restart**. Clicking it
+  opens "Restart to update?", which says "Nova is still working. Restarting stops it; it can resume afterwards.",
+  with Cancel and **Restart anyway**.
+- **Smoke launch:** `smoke: ok 2 bots`.
+- **Still to check with real releases:** the pill moving through a real download, and Restart installing. This is the
+  same check as #134's.
 
 ## Risks and open questions
 

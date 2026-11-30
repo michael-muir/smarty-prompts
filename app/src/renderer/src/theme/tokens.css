@@ -190,6 +190,7 @@
   --size-settings-input: 220px;
   --size-control-md: 32px; /* the Settings close button */
   --size-icon-xs: 12px;
+  --size-update-bar: 64px; /* the update pill's progress bar (issue 136) */
   --size-switch-w: 32px;
   --size-switch-h: 20px;
   --size-switch-knob: 16px;

@@ -1,6 +1,15 @@
 // The app's main screen: the bot sidebar, the open bot's chat, and the bot panel. App owns what's shared between
 // them (the bots, the selection, every bot's activity, new replies, the panel); Chat owns one conversation.
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { StreamState } from "../../../../server/src/client/subscribe.ts";
 import { TranscriptView } from "../../../../server/src/client/transcript-view.ts";
 import type {
@@ -15,7 +24,7 @@ import type {
 } from "../../../../server/src/types.ts";
 import type { ConnectionInfo } from "../../shared/ipc.ts";
 import { type AppSettings, DEFAULT_SETTINGS } from "../../shared/settings.ts";
-import { sidebarUpdate, type UpdateStatus } from "../../shared/updates.ts";
+import { restartWarning, sidebarUpdate, type UpdateStatus, updatePill } from "../../shared/updates.ts";
 import { botColor } from "./bot-colors.ts";
 import { RENDERED_CARD_KINDS } from "./chat/Card.tsx";
 import type { RowContext } from "./chat/ChatRow.tsx";
@@ -41,6 +50,7 @@ import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { Sidebar } from "./shell/Sidebar.tsx";
 import { matchShortcut } from "./shell/shortcuts.ts";
 import { afterDelete, freeColor, type MenuAction, nextUnread, sidebarLayout } from "./shell/sidebar-state.ts";
+import { UpdatePill } from "./shell/UpdatePill.tsx";
 import "./shell/shell.css";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -50,6 +60,10 @@ export function App() {
   const [connection, setConnection] = useState<ConnectionInfo>();
   const [version, setVersion] = useState<string | null>();
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: "idle" });
+  /** The update pills the user hid this session (issue 136), by step and version. */
+  const [hiddenPills, setHiddenPills] = useState<ReadonlySet<string>>(() => new Set());
+  /** Restart's confirmation while bots are working: its text, and a failure to start the install. */
+  const [restarting, setRestarting] = useState<{ text: string; busy: boolean; error?: string }>();
   const [bots, setBots] = useState<PublicBot[]>([]);
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -134,6 +148,29 @@ export function App() {
       stop();
     };
   }, []);
+
+  const shownPill = updatePill(updateStatus, hiddenPills);
+
+  /** Installs a downloaded update, or (macOS) opens its download. */
+  const installUpdate = useCallback(async () => {
+    try {
+      await window.desktop.updates.install();
+    } catch (err) {
+      console.warn("Couldn't start the update:", err);
+      throw new Error("Couldn't start the update. Try again in a moment.");
+    }
+  }, []);
+
+  /** Restart to Update, from the pill or Settings: asks first while bots are working, since a restart stops them. */
+  const restartToUpdate = useCallback(() => {
+    const working = bots.filter((b) => activityNow.current.some((a) => a.botId === b.id && a.running));
+    const text = restartWarning(working.map((b) => b.name));
+    if (!text) {
+      installUpdate().catch((err: unknown) => setError(message(err)));
+      return;
+    }
+    setRestarting({ text, busy: false });
+  }, [bots, installUpdate]);
 
   useEffect(() => {
     window.desktop.settings.get().then(
@@ -466,6 +503,18 @@ export function App() {
             settings={settings}
             jump={jump?.botId === bot.id ? jump : undefined}
             onJumped={jumped}
+            update={
+              shownPill && (
+                <UpdatePill
+                  pill={shownPill}
+                  onAction={() => {
+                    if (shownPill.action?.kind === "restart") restartToUpdate();
+                    else installUpdate().catch((err: unknown) => setError(message(err)));
+                  }}
+                  onHide={() => setHiddenPills((keys) => new Set([...keys, shownPill.key]))}
+                />
+              )
+            }
           />
         ) : (
           connected && <p className="muted">No bot selected.</p>
@@ -557,6 +606,7 @@ export function App() {
               version={version}
               status={updateStatus}
               onChange={(patch) => void changeSettings(patch)}
+              onRestart={restartToUpdate}
             />
           ) : (
             <ModelsPage
@@ -567,6 +617,25 @@ export function App() {
             />
           )}
         </SettingsDialog>
+      )}
+      {/* After Settings: Restart to Update can open it from there, and it must be on top. */}
+      {restarting && (
+        <ConfirmDialog
+          title="Restart to update?"
+          text={restarting.text}
+          confirmLabel="Restart anyway"
+          busyLabel="Restarting…"
+          busy={restarting.busy}
+          error={restarting.error}
+          onConfirm={() => {
+            setRestarting((r) => r && { ...r, busy: true, error: undefined });
+            // On success the app quits; the dialog only needs to handle a failure to start.
+            installUpdate().catch((err: unknown) =>
+              setRestarting((r) => r && { ...r, busy: false, error: message(err) }),
+            );
+          }}
+          onCancel={() => setRestarting(undefined)}
+        />
       )}
     </div>
   );
@@ -580,6 +649,7 @@ function Chat({
   settings,
   jump,
   onJumped,
+  update,
 }: {
   bot: PublicBot;
   pill: RefObject<HTMLButtonElement | null>;
@@ -590,6 +660,8 @@ function Chat({
   jump?: { entryId: string; threadId?: string; n: number };
   /** The jump was shown, and is done with. */
   onJumped(): void;
+  /** The update pill (issue 136), just above the composer. */
+  update?: ReactNode;
 }) {
   const [view] = useState(() => new TranscriptView());
   const entries = useSyncExternalStore(
@@ -814,6 +886,7 @@ function Chat({
           </p>
         )
       )}
+      {update}
       <Composer
         key={`composer:${thread ?? "main"}`}
         draftKey={thread === undefined ? bot.id : `${bot.id}#${thread}`}

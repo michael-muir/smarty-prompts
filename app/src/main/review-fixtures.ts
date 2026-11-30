@@ -29,6 +29,8 @@ export interface ReviewScene {
   until: string;
   /** The update status the app is told; "not checked yet" when left out. */
   update?: UpdateStatus;
+  /** Which bots are working; none when left out. */
+  activity?: readonly BotActivity[];
 }
 
 const at = 1_700_000_000_000;
@@ -270,6 +272,31 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Updates" }],
     start: chatStart,
     until: "button.primary.small",
+  },
+  {
+    id: "update-downloading",
+    title: "Update downloading",
+    reference: null,
+    note: "The small update pill above the composer (issue 136), and the progress ring on the sidebar's update icon.",
+    onboarded: true,
+    entries: thread,
+    update: { state: "downloading", version: "0.2.0", percent: 42 },
+    steps: [],
+    start: chatStart,
+    until: ".update-pill",
+  },
+  {
+    id: "update-restart",
+    title: "Update ready, a bot working",
+    reference: null,
+    note: "The pill's Restart while Nova is working: the app asks first, since a restart stops it.",
+    onboarded: true,
+    entries: thread,
+    update: { state: "ready", version: "0.2.0" },
+    activity: [{ botId: "nova", running: true }],
+    steps: [{ kind: "click", text: "Restart" }],
+    start: ".update-pill",
+    until: ".confirm-dialog",
   },
   {
     id: "settings-models",

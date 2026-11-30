@@ -69,11 +69,64 @@ export const UPDATE_BUTTON_LABEL: Record<UpdateButton, string> = {
   download: "Download",
 };
 
-/** The sidebar button's label when there's an update to act on; undefined otherwise. */
-export function sidebarUpdate(status: UpdateStatus): string | undefined {
-  if (status.state === "ready") return `Update ready: version ${status.version}`;
-  if (status.state === "available") return `New version out: ${status.version}`;
+/** The sidebar button while an update downloads (with its progress ring) or waits; undefined otherwise. */
+export function sidebarUpdate(status: UpdateStatus): { label: string; percent?: number } | undefined {
+  if (status.state === "downloading") {
+    const percent = Math.floor(clampPercent(status.percent));
+    return { label: `Downloading update ${status.version}: ${percent}%`, percent };
+  }
+  if (status.state === "ready") return { label: `Update ready: version ${status.version}` };
+  if (status.state === "available") return { label: `New version out: ${status.version}` };
   return undefined;
+}
+
+/** The small pill above the composer (#136): what it says, its progress, and its button. */
+export interface UpdatePill {
+  /**
+   * What hiding it hides: this step of this version. Hiding the download still shows "Update ready" once, the moment
+   * there's something to do; a new version shows again.
+   */
+  key: string;
+  text: string;
+  percent?: number;
+  action?: { kind: "restart" | "download"; label: string };
+}
+
+/** The pill for this status, unless the user hid it (`hidden` holds the keys of the pills they hid). */
+export function updatePill(status: UpdateStatus, hidden: ReadonlySet<string>): UpdatePill | undefined {
+  const pill = pillFor(status);
+  return pill && !hidden.has(pill.key) ? pill : undefined;
+}
+
+function pillFor(status: UpdateStatus): UpdatePill | undefined {
+  switch (status.state) {
+    case "downloading": {
+      const percent = Math.floor(clampPercent(status.percent));
+      return { key: `downloading:${status.version}`, text: `Updating · ${percent}%`, percent };
+    }
+    case "ready":
+      return {
+        key: `ready:${status.version}`,
+        text: "Update ready",
+        action: { kind: "restart", label: "Restart" },
+      };
+    case "available":
+      return {
+        key: `available:${status.version}`,
+        text: "Update out",
+        action: { kind: "download", label: "Download" },
+      };
+    default:
+      return undefined;
+  }
+}
+
+/** What Restart's confirmation says when bots are working; undefined when none are, so it restarts at once. */
+export function restartWarning(working: readonly string[]): string | undefined {
+  if (working.length === 0) return undefined;
+  if (working.length === 1) return `${working[0]} is still working. Restarting stops it; it can resume afterwards.`;
+  const who = working.length === 2 ? `${working[0]} and ${working[1]}` : `${working.length} bots`;
+  return `${who} are still working. Restarting stops them; they can resume afterwards.`;
 }
 
 const clampPercent = (p: number): number => (Number.isFinite(p) ? Math.min(100, Math.max(0, p)) : 0);
