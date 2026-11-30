@@ -18,7 +18,7 @@ import type {
 } from "../types.ts";
 import { type ChatMessage, INVALID_ARGUMENTS, type ModelAdapter, type ToolCall } from "./model.ts";
 import type { SessionStore } from "./sessions.ts";
-import { defaultTools, type RunShape, type Tool, ToolInputError } from "./tools.ts";
+import { connectorTools, defaultTools, type RunShape, type Tool, ToolInputError } from "./tools.ts";
 
 export const DEFAULT_MAX_STEPS = 25;
 const STOPPED_BEFORE_RUNNING = "The run was stopped before this tool ran.";
@@ -96,7 +96,7 @@ export class LoopProvider implements AgentProvider {
       this.sessions.save(sessionId, saved);
       cb.emit({ type: "checkpoint", at: String(saved.length) });
     };
-    const offered = this.offered(req);
+    const offered = this.offered(req, cb);
     const shape = runShape(req);
     const system = systemPrompt(req.instructions, offered, shape);
     const specs = offered.map((t) => t.specFor?.(shape) ?? t.spec);
@@ -173,14 +173,17 @@ export class LoopProvider implements AgentProvider {
     }
   }
 
-  /** The tools this run offers: some depend on the user's app (show_card needs card kinds). */
-  private offered(req: RunRequest): Tool[] {
-    return [...this.tools.values()].filter((t) => t.available?.(runShape(req)) ?? true);
+  /**
+   * The tools this run offers: some depend on the user's app (show_card needs card kinds), and the bot's connected
+   * apps (#34) add theirs.
+   */
+  private offered(req: RunRequest, cb: RunCallbacks): Tool[] {
+    const own = [...this.tools.values()].filter((t) => t.available?.(runShape(req)) ?? true);
+    return req.connectors ? [...own, ...connectorTools(req.connectors, cb.requestApproval)] : own;
   }
 
   private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {
-    const found = this.tools.get(call.name);
-    const tool = found && (found.available?.(runShape(req)) ?? true) ? found : undefined;
+    const tool = this.offered(req, cb).find((t) => t.spec.name === call.name);
     // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20).
     const result = (output: string, isError: boolean): ChatMessage => ({
       role: "tool",
@@ -195,7 +198,7 @@ export class LoopProvider implements AgentProvider {
     if (!tool) {
       cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
       return result(
-        `There is no tool named ${call.name}. Available tools: ${this.offered(req)
+        `There is no tool named ${call.name}. Available tools: ${this.offered(req, cb)
           .map((t) => t.spec.name)
           .join(", ")}.`,
         true,

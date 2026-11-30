@@ -336,6 +336,8 @@ export interface RunRequest {
   peers?: PeerAccess;
   /** This bot's own routines (#33): listing, creating, changing and deleting them, each change after a card. */
   routines?: RoutineAccess;
+  /** The user's connected apps (#34) this bot may use: their tools, each call through the user's permissions. */
+  connectors?: ConnectorAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -637,4 +639,96 @@ export interface RoutineAccess {
   create(input: NewRoutine, opts: RoutineToolOpts): Promise<{ ok: boolean; text: string }>;
   update(ref: string, change: RoutineChange, opts: RoutineToolOpts): Promise<{ ok: boolean; text: string }>;
   remove(ref: string, opts: RoutineToolOpts): Promise<{ ok: boolean; text: string }>;
+}
+
+// Connected apps (#34): MCP servers the user adds, whose tools bots use through the user's permissions.
+
+/** What a tool needs before it runs: nothing, the user's yes on a card, or it never runs. */
+export type ToolPermission = "allow" | "ask" | "block";
+export const TOOL_PERMISSIONS = ["allow", "ask", "block"] as const;
+
+/** How the gateway reaches a connector's MCP server. Secret values (environment, headers) are in the secret store. */
+export type ConnectorTransport =
+  | { kind: "command"; command: string; args: string[]; envNames: string[] }
+  | { kind: "url"; url: string; headerNames: string[] };
+
+export interface Connector {
+  id: string;
+  name: string;
+  /** A catalog entry's id, when it was added from the catalog. */
+  catalogId?: string;
+  transport: ConnectorTransport;
+  enabled: boolean;
+  /** "all", or the ids of the bots that get it. */
+  bots: "all" | string[];
+  /** The user's permission per tool name; a tool without one uses its default (read-only: allow, else ask). */
+  permissions: Record<string, ToolPermission>;
+  createdAt: number;
+}
+
+export type ConnectorStatus = "off" | "connecting" | "ready" | "needs-sign-in" | "error";
+
+export interface ConnectorToolInfo {
+  name: string;
+  description: string;
+  readOnly: boolean;
+  permission: ToolPermission;
+}
+
+/** A connector as the API shows it: with its status and tools, never a secret value. */
+export interface PublicConnector extends Connector {
+  status: ConnectorStatus;
+  error?: string;
+  tools: ConnectorToolInfo[];
+  /** Has sign-in tokens saved. */
+  signedIn: boolean;
+}
+
+/** A hosted MCP server that signs in by itself (dynamic client registration). */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  url: string;
+  description: string;
+}
+
+/** What adding a connector takes; `env` and `headers` carry values, which go to the secret store. */
+export interface NewConnector {
+  name: string;
+  catalogId?: string;
+  transport: { kind: "command"; command: string; args?: string[] } | { kind: "url"; url: string };
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+  bots?: "all" | string[];
+}
+
+export interface ConnectorChange {
+  name?: string;
+  enabled?: boolean;
+  bots?: "all" | string[];
+  /** Merged into the saved permissions; null removes a tool's own setting. */
+  permissions?: Record<string, ToolPermission | null>;
+  /** Replaces the environment (command) or headers (URL); a value of "" keeps the saved one. */
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+}
+
+/** One connector tool as a run offers it. */
+export interface RunConnectorTool {
+  name: string;
+  /** The connector's name and the tool's own name, for status rows. */
+  app: string;
+  tool: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** A run's connector tools (#34), bound to its bot. A call goes through the user's permission for that tool. */
+export interface ConnectorAccess {
+  tools: readonly RunConnectorTool[];
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    opts: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
+  ): Promise<{ ok: boolean; text: string }>;
 }

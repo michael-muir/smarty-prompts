@@ -44,14 +44,7 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import {
-  type HostedTool,
-  hostedAccess,
-  hostedToolNamed,
-  inputSchema,
-  offeredTools,
-  type ToolAccess,
-} from "../hosted-tools.ts";
+import { type HostedTool, hostedAccess, runToolNamed, runTools, schemaOf, type ToolAccess } from "../hosted-tools.ts";
 import { containerRoute, httpRoute, type McpRoute } from "../local/mcp-route.ts";
 import { LOCAL_SERVER } from "../local/tools.ts";
 import type {
@@ -142,13 +135,14 @@ export class RanAhead {
 export function ourToolCall(
   input: Json | undefined,
   title = "",
+  access?: Omit<ToolAccess, "requestApproval">,
 ): { def: HostedTool; args: Record<string, unknown> } | undefined {
   if (input && input.providerIdentifier === LOCAL_SERVER) {
-    const def = hostedToolNamed(str(input.toolName));
+    const def = runToolNamed(str(input.toolName), access);
     if (def) return { def, args: isRecord(input.args) ? input.args : {} };
   }
-  const m = /^smartyprompts-(\w+): (\w+)$/.exec(title);
-  const def = m && m[1] === m[2] ? hostedToolNamed(m[1] ?? "") : undefined;
+  const m = /^smartyprompts-([\w-]+): ([\w-]+)$/.exec(title);
+  const def = m && m[1] === m[2] ? runToolNamed(m[1] ?? "", access) : undefined;
   return def ? { def, args: {} } : undefined;
 }
 
@@ -414,7 +408,7 @@ export class CursorProvider implements AgentProvider {
       if (openTools.has(id) || endedTools.has(id)) return;
       endBlock();
       openTools.add(id);
-      const ours = ourToolCall(call.input);
+      const ours = ourToolCall(call.input, "", toolAccess(req, cb));
       emit(
         ours
           ? { type: "tool_start", toolUseId: id, tool: ours.def.name, summary: ours.def.summary(ours.args) }
@@ -504,7 +498,7 @@ export class CursorProvider implements AgentProvider {
         // runs now, while Cursor waits as long as it takes: its MCP client gives up on a call after about a minute,
         // too soon for a card or a long command. The MCP call that follows gets the result (ranAhead).
         const input = isRecord(call.rawInput) && Object.keys(call.rawInput).length ? call.rawInput : known?.input;
-        const ours = route ? ourToolCall(input, str(call.title)) : undefined;
+        const ours = route ? ourToolCall(input, str(call.title), toolAccess(req, cb)) : undefined;
         if (ours) {
           if (input && isRecord(input.args)) {
             const result = ours.def.call(ours.args, toolAccess(req, cb), req.signal);
@@ -565,7 +559,7 @@ export class CursorProvider implements AgentProvider {
         } else if (req.sessionId) {
           history = this.turns().load(req.sessionId);
         }
-        if (offeredTools(toolAccess(req, cb)).length) {
+        if (runTools(toolAccess(req, cb)).length) {
           const opened = await this.openRoute(req, cb, ranAhead);
           // The run may have ended while the relay started (Cursor exited, or Stop's grace ran out): close it here,
           // since the run's own cleanup has already been.
@@ -643,14 +637,14 @@ export class CursorProvider implements AgentProvider {
    */
   private async openRoute(req: RunRequest, cb: RunCallbacks, ranAhead: RanAhead): Promise<McpRoute | undefined> {
     const access = toolAccess(req, cb);
-    const offered = offeredTools(access);
+    const offered = runTools(access);
     if (!offered.length) return undefined;
     const tools = {
       list: () =>
         offered.map((def) => ({
           name: def.name,
           description: def.description(req.local?.machine),
-          inputSchema: inputSchema(def),
+          inputSchema: schemaOf(def),
         })),
       call: async (name: string, args: Record<string, unknown>) => {
         const def = offered.find((d) => d.name === name);

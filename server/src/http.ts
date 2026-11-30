@@ -41,6 +41,16 @@
 //   DELETE /bots/:id/routines/:rid                      -> 204
 //   POST  /bots/:id/routines/:rid/run                   -> 202 {runId}; 409 while the bot is busy
 //
+// Connected apps (#34). Their sign-ins come back to /oauth/callback on the webhook listener.
+//   GET   /connectors                    every app with its status and tools (never a secret)
+//   GET   /connectors/catalog            the hosted apps that sign in by themselves
+//   POST  /connectors                    {name, catalogId?, transport, env?, headers?, bots?} -> 201
+//   PATCH /connectors/:id                {name?, enabled?, bots?, permissions?, env?, headers?}
+//   DELETE /connectors/:id                              -> 204, with its secrets and sign-in
+//   POST  /connectors/:id/refresh                       -> the app, connected again with its tools listed
+//   POST  /connectors/:id/sign-in                       -> {authorizeUrl} or {ready: true}; 502 when it can't start
+//   POST  /connectors/:id/sign-out                      -> the app, signed out
+//
 // The local executor (#30): the helper on the user's computer pulls requests and sends results.
 //   GET   /local/status                  {online, machine?: {name, platform, shell}}
 //   POST  /local/hello                   {machineId, name, platform, shell, localRoot, capabilities} -> {session}
@@ -55,6 +65,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { pipeline } from "node:stream/promises";
 import type { BotRegistry } from "./bots.ts";
 import type { ComputerManager } from "./computer.ts";
+import type { ConnectorHub } from "./connectors/hub.ts";
+import { CALLBACK_PATH } from "./connectors/oauth.ts";
+import { ConnectorError, type ConnectorStore } from "./connectors/store.ts";
+import { CATALOG, catalogEntry } from "./connectors/tools.ts";
 import type { ComputerSettingsStore } from "./container/sleep.ts";
 import { NotConfiguredError } from "./errors.ts";
 import {
@@ -80,6 +94,7 @@ import {
   type BotActivity,
   type BotComputerStatus,
   type ComputerStatus,
+  type ConnectorChange,
   isAvatarColor,
   isAvatarShape,
   isCardKind,
@@ -87,9 +102,12 @@ import {
   type LocalFrame,
   type LocalHello,
   MAX_BOT_NAME,
+  type NewConnector,
   type ProviderSummary,
   type PublicBot,
   type RoutineChange,
+  TOOL_PERMISSIONS,
+  type ToolPermission,
   type TranscriptEntry,
 } from "./types.ts";
 import { summarizeUsage, USAGE_PERIODS } from "./usage.ts";
@@ -139,6 +157,8 @@ export interface HttpDeps {
   /** Routines (#33), and where their webhooks listen ("http://127.0.0.1:<port>") once they do. */
   routines?: RoutineStore;
   webhookBase?: () => string | undefined;
+  /** Connected apps (#34). */
+  connectors?: { store: ConnectorStore; hub: ConnectorHub };
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -207,6 +227,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     );
     return send(res, 200, summary);
   }
+  if (parts[0] === "connectors") return handleConnectors(req, res, d, parts.slice(1), method);
   if (parts[0] === "routines" && parts.length === 1 && method === "GET") {
     const routines = d.routines;
     const base = d.webhookBase?.();
@@ -725,12 +746,165 @@ function readRoutineChange(b: Record<string, unknown>): RoutineChange | string {
   return change;
 }
 
+/** The connected apps' routes (#34): `rest` is what follows /connectors. */
+async function handleConnectors(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  rest: string[],
+  method: string,
+): Promise<void> {
+  const c = d.connectors;
+  if (!c) return send(res, 404, { error: "This gateway doesn't connect apps." });
+  const { store, hub } = c;
+  try {
+    if (rest.length === 0 && method === "GET")
+      return send(
+        res,
+        200,
+        store.list().map((x) => hub.view(x)),
+      );
+    if (rest.length === 1 && rest[0] === "catalog" && method === "GET") return send(res, 200, CATALOG);
+    if (rest.length === 0 && method === "POST") {
+      const input = readNewConnector(await readJson(req));
+      if (typeof input === "string") return send(res, 400, { error: input });
+      return send(res, 201, hub.view(store.create(input)));
+    }
+    const found = rest[0] ? store.get(rest[0]) : undefined;
+    if (!found) return send(res, 404, { error: "Unknown app" });
+    if (rest.length === 1 && method === "PATCH") {
+      const change = readConnectorChange(await readJson(req));
+      if (typeof change === "string") return send(res, 400, { error: change });
+      const updated = store.update(found.id, change);
+      // A new environment, headers or turning off: the running connection goes; the next use starts afresh.
+      if (change.env !== undefined || change.headers !== undefined || change.enabled === false)
+        await hub.close(found.id);
+      return send(res, 200, hub.view(updated));
+    }
+    if (rest.length === 1 && method === "DELETE") {
+      await hub.forget(found.id);
+      store.remove(found.id);
+      res.writeHead(204).end();
+      return;
+    }
+    if (rest.length === 2 && method === "POST") {
+      if (rest[1] === "refresh") {
+        await hub.refresh(found);
+        return send(res, 200, hub.view(store.get(found.id) ?? found));
+      }
+      if (rest[1] === "sign-in") return send(res, 200, await hub.signIn(found));
+      if (rest[1] === "sign-out") {
+        await hub.signOut(found);
+        return send(res, 200, hub.view(found));
+      }
+    }
+  } catch (err) {
+    if (err instanceof ConnectorError) return send(res, 400, { error: err.message });
+    if (err instanceof SecretStoreUnavailableError) return send(res, 503, { error: err.message });
+    if (rest[1] === "sign-in" && err instanceof Error) return send(res, 502, { error: err.message });
+    throw err;
+  }
+  return send(res, 404, { error: "Not found" });
+}
+
+const isStrings = (v: unknown): v is Record<string, string> =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "string");
+
+function readBots(v: unknown): "all" | string[] | undefined | null {
+  if (v === undefined) return undefined;
+  if (v === "all") return "all";
+  return Array.isArray(v) && v.every((b) => typeof b === "string") ? v : null;
+}
+
+/** A posted new connector, checked: the input, or what's wrong with it. */
+function readNewConnector(b: Record<string, unknown>): NewConnector | string {
+  if (typeof b.name !== "string") return "name is required";
+  if (b.catalogId !== undefined && (typeof b.catalogId !== "string" || !catalogEntry(b.catalogId))) {
+    return "Unknown catalog entry";
+  }
+  const t = b.transport as Record<string, unknown> | undefined;
+  let transport: NewConnector["transport"];
+  if (t?.kind === "command" && typeof t.command === "string") {
+    if (t.args !== undefined && !(Array.isArray(t.args) && t.args.every((a) => typeof a === "string"))) {
+      return "args must be a list of text";
+    }
+    transport = { kind: "command", command: t.command, ...(Array.isArray(t.args) ? { args: t.args as string[] } : {}) };
+  } else if (t?.kind === "url" && typeof t.url === "string") {
+    transport = { kind: "url", url: t.url };
+  } else return 'transport must be {kind: "command", command, args?} or {kind: "url", url}';
+  if (b.env !== undefined && !isStrings(b.env)) return "env must map names to text";
+  if (b.headers !== undefined && !isStrings(b.headers)) return "headers must map names to text";
+  const bots = readBots(b.bots);
+  if (bots === null) return 'bots must be "all" or a list of bot ids';
+  return {
+    name: b.name,
+    ...(typeof b.catalogId === "string" ? { catalogId: b.catalogId } : {}),
+    transport,
+    ...(isStrings(b.env) ? { env: b.env } : {}),
+    ...(isStrings(b.headers) ? { headers: b.headers } : {}),
+    ...(bots ? { bots } : {}),
+  };
+}
+
+/** A posted connector change, checked. */
+function readConnectorChange(b: Record<string, unknown>): ConnectorChange | string {
+  const change: ConnectorChange = {};
+  if (b.name !== undefined) {
+    if (typeof b.name !== "string") return "name must be text";
+    change.name = b.name;
+  }
+  if (b.enabled !== undefined) {
+    if (typeof b.enabled !== "boolean") return "enabled must be true or false";
+    change.enabled = b.enabled;
+  }
+  const bots = readBots(b.bots);
+  if (bots === null) return 'bots must be "all" or a list of bot ids';
+  if (bots) change.bots = bots;
+  if (b.permissions !== undefined) {
+    const p = b.permissions;
+    if (typeof p !== "object" || p === null || Array.isArray(p))
+      return "permissions must map tool names to a permission";
+    const out: Record<string, ToolPermission | null> = {};
+    for (const [tool, v] of Object.entries(p)) {
+      if (v !== null && !(TOOL_PERMISSIONS as readonly unknown[]).includes(v)) {
+        return 'Each permission must be "allow", "ask", "block" or null';
+      }
+      out[tool] = v as ToolPermission | null;
+    }
+    change.permissions = out;
+  }
+  if (b.env !== undefined) {
+    if (!isStrings(b.env)) return "env must map names to text";
+    change.env = b.env;
+  }
+  if (b.headers !== undefined) {
+    if (!isStrings(b.headers)) return "headers must map names to text";
+    change.headers = b.headers;
+  }
+  return change;
+}
+
+/** The page the browser shows when a sign-in comes back. */
+function signInPage(ok: boolean, message: string): string {
+  const esc = (s: string) =>
+    s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SmartyPrompts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;
+background:Canvas;color:CanvasText}main{max-width:32rem;padding:2rem}h1{font-size:1.25rem}</style></head>
+<body><main><h1>${ok ? "You're signed in" : "Sign-in didn't finish"}</h1><p>${esc(message)}</p></main></body></html>`;
+}
+
 /** The most a webhook may send (#33). */
 export const MAX_WEBHOOK_BODY = 64 * 1024;
+/** How much of a webhook over the limit is read before the connection is cut. */
+const MAX_DRAIN = 1024 * 1024;
 
 export interface WebhookDeps {
   routines: RoutineStore;
   gateway: Pick<Gateway, "runRoutine">;
+  /** Connected apps' sign-ins come back here (#34): this listener's port stays the same between launches. */
+  connectors?: { store: Pick<ConnectorStore, "get">; hub: Pick<ConnectorHub, "finishSignIn"> };
 }
 
 /**
@@ -749,7 +923,23 @@ export function createWebhookServer(d: WebhookDeps): Server {
 }
 
 async function handleWebhook(req: IncomingMessage, res: ServerResponse, d: WebhookDeps): Promise<void> {
-  const parts = new URL(req.url ?? "/", "http://localhost").pathname.split("/").filter(Boolean);
+  const url = new URL(req.url ?? "/", "http://localhost");
+  if (url.pathname === CALLBACK_PATH && d.connectors) {
+    if (req.method !== "GET") return send(res, 405, { error: "Use GET." });
+    const { store, hub } = d.connectors;
+    const q = url.searchParams;
+    const r = await hub.finishSignIn(
+      q.get("state") ?? "",
+      q.get("code") ?? undefined,
+      q.get("error_description") ?? q.get("error") ?? undefined,
+      (id) => store.get(id),
+    );
+    console.log(`Sign-in came back: ${r.ok ? "connected" : "not connected"}`);
+    res.writeHead(r.ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    res.end(signInPage(r.ok, r.message));
+    return;
+  }
+  const parts = url.pathname.split("/").filter(Boolean);
   const [hooks, id, token] = parts;
   if (hooks !== "hooks" || parts.length !== 3 || !id || !token) return send(res, 404, { error: "Not found" });
   if (req.method !== "POST") {
@@ -771,12 +961,17 @@ async function handleWebhook(req: IncomingMessage, res: ServerResponse, d: Webho
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_WEBHOOK_BODY) {
-      console.log(`Webhook for routine ${id}: refused (over 64 KB)`);
-      res.setHeader("connection", "close");
-      return send(res, 413, { error: "Send at most 64 KB." });
+    // Over the limit: the rest is read and dropped (up to a point), so the sender gets the answer rather than a
+    // connection cut while it's still sending.
+    if (size > MAX_DRAIN) {
+      req.destroy();
+      return;
     }
-    chunks.push(chunk as Buffer);
+    if (size <= MAX_WEBHOOK_BODY) chunks.push(chunk as Buffer);
+  }
+  if (size > MAX_WEBHOOK_BODY) {
+    console.log(`Webhook for routine ${id}: refused (over 64 KB)`);
+    return send(res, 413, { error: "Send at most 64 KB." });
   }
   const payload = Buffer.concat(chunks).toString("utf8");
   try {
