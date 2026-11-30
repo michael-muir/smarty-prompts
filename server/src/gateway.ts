@@ -165,7 +165,6 @@ export class Gateway {
     this.local = gate;
   }
 
-  /** A run's access to the user's computer, when one is connected as the run starts. */
   /** Routines (#33): bots get the tools for theirs, and a deleted bot's go with it. */
   useRoutines(store: RoutineStore): void {
     this.routines = store;
@@ -215,6 +214,7 @@ export class Gateway {
     return { runId, done };
   }
 
+  /** A run's access to the user's computer, when one is connected as the run starts. */
   private localFor(botId: string): { local?: LocalAccess } {
     const gate = this.local;
     const machine = gate?.machine();

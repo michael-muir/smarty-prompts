@@ -134,11 +134,17 @@ server.listen(port, "127.0.0.1", () => {
   modelLists.warm(["codex", "cursor"]);
   sleep?.start();
   local.start();
-  void listenForWebhooks(webhooks, routines)
+  // Routines start once their webhooks listen (or can't): a run they start may be one a webhook would also start.
+  listenForWebhooks(webhooks, routines)
     .then((p) => {
       webhookPort = p;
     })
-    .finally(() => scheduler.start());
+    .catch((err: unknown) => console.error("Routine webhooks are off:", err))
+    .finally(() => {
+      // Quitting meanwhile: nothing starts, and a listener that came up after the close goes.
+      if (shuttingDown) webhooks.close();
+      else scheduler.start();
+    });
 });
 
 // Stop cleanly: interrupted runs are recorded as interrupted, and no transcript write is cut off. The desktop app

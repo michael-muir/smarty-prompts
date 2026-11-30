@@ -74,6 +74,14 @@ test("routines: bad input is refused in words", () => {
     assert.throws(() => store.create("nova", { name: "x".repeat(61), prompt: "x" }), /60 characters/);
     assert.throws(() => store.create("nova", { name: "A", prompt: " " }), /should do/);
     assert.throws(() => store.create("nova", { name: "A", prompt: "x", schedule: "* * * * *" }), RoutineError);
+    assert.throws(() => store.create("nova", { name: "A", prompt: "x" }), /never run/, "something must start it");
+    const r = store.create("nova", { name: "Daily", prompt: "x", schedule: "0 9 * * *" });
+    assert.throws(() => store.update(r.id, { schedule: null }), /never run/, "nor can a change leave it so");
+    assert.throws(() => store.create("nova", { name: "DAILY", prompt: "y", webhook: true }), /already a routine/);
+    store.create("pixel", { name: "Daily", prompt: "y", schedule: "0 9 * * *" });
+    const other = store.create("nova", { name: "Weekly", prompt: "z", schedule: "0 9 * * 1" });
+    assert.throws(() => store.update(other.id, { name: "daily" }), /already a routine/);
+    store.update(r.id, { name: "daily" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -84,7 +92,7 @@ test("routines: turning the webhook off and on makes a new URL; deleting a bot t
   try {
     const secrets = new MemorySecretStore();
     const store = new RoutineStore(dir, secrets);
-    const r = store.create("nova", { name: "A", prompt: "x", webhook: true });
+    const r = store.create("nova", { name: "A", prompt: "x", schedule: "0 9 * * *", webhook: true });
     const first = secrets.get(`routine-webhook:${r.id}`);
     store.update(r.id, { webhook: false });
     assert.equal(secrets.get(`routine-webhook:${r.id}`), undefined);
@@ -98,6 +106,27 @@ test("routines: turning the webhook off and on makes a new URL; deleting a bot t
     );
     assert.equal(secrets.values.size, 0);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("routines: deleting works even when the keychain won't drop the token", () => {
+  const dir = tempDir();
+  const quiet = console.warn;
+  console.warn = () => {};
+  try {
+    class StuckStore extends MemorySecretStore {
+      override delete(): void {
+        throw new Error("keychain locked");
+      }
+    }
+    const store = new RoutineStore(dir, new StuckStore());
+    const r = store.create("nova", { name: "Hook", prompt: "x", webhook: true });
+    store.remove(r.id);
+    assert.equal(store.get(r.id), undefined);
+    assert.equal(store.tokenMatches(r.id, "anything"), false);
+  } finally {
+    console.warn = quiet;
     rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -411,6 +440,13 @@ test("tools: a denial changes nothing, and a bad schedule is refused before any 
     assert.match(bad.text, /every 5 minutes/);
     assert.equal(bad.asked.length, 0);
 
+    const tooLong = await callTool("create_routine", { name: "x".repeat(61), prompt: "x", webhook: true }, nova);
+    assert.match(tooLong.text, /60 characters/);
+    assert.equal(tooLong.asked.length, 0, "a bad name is refused before the card too");
+    t.routines.create("nova", { name: "Daily", prompt: "x", schedule: "0 9 * * *" });
+    const cleared = await callTool("update_routine", { routine: "Daily", schedule: "" }, nova);
+    assert.match(cleared.text, /never run/);
+    assert.equal(cleared.asked.length, 0);
     const never = await callTool("create_routine", { name: "A", prompt: "x" }, nova);
     assert.match(never.text, /would never run/);
     assert.equal((await callTool("update_routine", { routine: "nope", paused: true }, nova)).ok, false);

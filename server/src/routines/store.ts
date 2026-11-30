@@ -54,7 +54,8 @@ export class RoutineStore {
     return mine.find((r) => r.id === ref.trim()) ?? mine.find((r) => r.name.toLowerCase() === want);
   }
 
-  create(botId: string, input: NewRoutine): Routine {
+  /** The routine `input` would make, checked (RoutineError says what's wrong). Nothing is saved. */
+  checkNew(botId: string, input: NewRoutine): Routine {
     const name = cleanName(input.name);
     const prompt = cleanPrompt(input.prompt);
     const schedule = input.schedule === undefined || input.schedule.trim() === "" ? undefined : cron(input.schedule);
@@ -70,13 +71,12 @@ export class RoutineStore {
       createdAt: now,
       lastDueAt: now,
     };
-    if (routine.webhook) this.newToken(routine.id);
-    this.routines.set(routine.id, routine);
-    this.save();
+    this.checkWhole(routine);
     return routine;
   }
 
-  update(id: string, change: RoutineChange): Routine {
+  /** The routine as `change` would leave it, checked (RoutineError says what's wrong). Nothing is saved. */
+  checkChange(id: string, change: RoutineChange): Routine {
     const routine = this.routines.get(id);
     if (!routine) throw new RoutineError("There's no such routine.");
     const next: Routine = { ...routine };
@@ -95,38 +95,58 @@ export class RoutineStore {
       if (routine.paused && !change.paused) next.lastDueAt = now;
       next.paused = change.paused;
     }
-    if (change.webhook !== undefined && change.webhook !== routine.webhook) {
-      if (change.webhook) this.newToken(id);
+    if (change.webhook !== undefined) next.webhook = change.webhook;
+    this.checkWhole(next);
+    return next;
+  }
+
+  create(botId: string, input: NewRoutine): Routine {
+    const routine = this.checkNew(botId, input);
+    if (routine.webhook) this.newToken(routine.id);
+    this.routines.set(routine.id, routine);
+    this.save();
+    return routine;
+  }
+
+  update(id: string, change: RoutineChange): Routine {
+    const before = this.routines.get(id);
+    const next = this.checkChange(id, change);
+    if (before && next.webhook !== before.webhook) {
+      if (next.webhook) this.newToken(id);
       else this.dropToken(id);
-      next.webhook = change.webhook;
     }
     this.routines.set(id, next);
     this.save();
     return next;
   }
 
+  /** Deletes a routine. Its token goes too; one the keychain won't drop is logged, and can't be used without it. */
   remove(id: string): void {
     const routine = this.routines.get(id);
     if (!routine) throw new RoutineError("There's no such routine.");
-    if (routine.webhook) this.dropToken(id);
     this.routines.delete(id);
     this.save();
+    if (routine.webhook) this.dropTokenQuietly(id);
+  }
+
+  /** Rules about the routine as a whole: something must start it, and a bot's routines have different names. */
+  private checkWhole(r: Routine): void {
+    if (!r.schedule && !r.webhook) {
+      throw new RoutineError("Give the routine a schedule or a webhook, or it would never run.");
+    }
+    const lower = r.name.toLowerCase();
+    if (this.list(r.botId).some((o) => o.id !== r.id && o.name.toLowerCase() === lower)) {
+      throw new RoutineError(`There's already a routine called "${r.name}". Pick another name.`);
+    }
   }
 
   /** A deleted bot's routines go with it, tokens and all. */
   removeBot(botId: string): void {
     const mine = this.list(botId);
     if (mine.length === 0) return;
-    for (const r of mine) {
-      if (!r.webhook) continue;
-      try {
-        this.dropToken(r.id);
-      } catch (err) {
-        console.warn(`Couldn't remove routine ${r.id}'s webhook token:`, err instanceof Error ? err.message : err);
-      }
-    }
     for (const r of mine) this.routines.delete(r.id);
     this.save();
+    for (const r of mine) if (r.webhook) this.dropTokenQuietly(r.id);
   }
 
   /** Records that a scheduled time was dealt with. */
@@ -186,6 +206,15 @@ export class RoutineStore {
 
   private dropToken(id: string): void {
     this.secrets.delete(tokenAccount(id));
+  }
+
+  /** For a routine that's gone: its token can't be used without it, so a failure is only logged. */
+  private dropTokenQuietly(id: string): void {
+    try {
+      this.dropToken(id);
+    } catch (err) {
+      console.warn(`Couldn't remove routine ${id}'s webhook token:`, err instanceof Error ? err.message : err);
+    }
   }
 
   private save(): void {

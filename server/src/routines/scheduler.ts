@@ -54,8 +54,12 @@ export class RoutineScheduler {
         this.checkOne(routine, now);
       } catch (err) {
         console.error(`Routine ${routine.id} couldn't start:`, err);
-        // Past this time, or the same error would come every 30 seconds.
-        this.deps.store.markDue(routine.id, now);
+        // Past this time, or the same error would come every 30 seconds. This runs in a timer: nothing may escape it.
+        try {
+          this.deps.store.markDue(routine.id, now);
+        } catch (saveErr) {
+          console.error(`Couldn't save routine ${routine.id}:`, saveErr);
+        }
       }
     }
   }

@@ -60,13 +60,8 @@ export function routineAccess(store: RoutineStore, botId: string): RoutineAccess
     },
 
     create: async (input: NewRoutine, opts: RoutineToolOpts) => {
-      // Checked before the card, so the user isn't asked about something that would be refused.
-      const problem = check(() => {
-        if (input.schedule) {
-          const parsed = parseSchedule(input.schedule);
-          if (!parsed.ok) throw new RoutineError(parsed.error);
-        }
-      });
+      // Checked whole before the card, so the user isn't asked about something that would be refused.
+      const problem = check(() => store.checkNew(botId, input));
       if (problem) return problem;
       const schedule = input.schedule ? scheduleWords(input.schedule) : "no schedule (webhook or Run now only)";
       const decision = await opts.requestApproval(
@@ -90,10 +85,8 @@ export function routineAccess(store: RoutineStore, botId: string): RoutineAccess
       const what = describeChange(change);
       if (what === "")
         return { ok: false, text: "Nothing to change: give a name, prompt, schedule, webhook or paused." };
-      if (typeof change.schedule === "string" && change.schedule.trim() !== "") {
-        const parsed = parseSchedule(change.schedule);
-        if (!parsed.ok) return { ok: false, text: `Error: ${parsed.error}` };
-      }
+      const problem = check(() => store.checkChange(r.id, change));
+      if (problem) return problem;
       const decision = await opts.requestApproval(
         {
           tool: "update_routine",
