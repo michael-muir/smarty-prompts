@@ -5,7 +5,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Entry } from "@napi-rs/keyring";
+import { keychainEntry } from "./keychain.ts";
 import { type KeyStore, KeyStoreUnavailableError } from "./keys.ts";
 import { type SecretStore, SecretStoreUnavailableError } from "./secrets.ts";
 import type { ProviderId } from "./types.ts";
@@ -248,7 +248,7 @@ export function rememberedIn(file: string): { get(): string | undefined; set(bac
 
 /** Reads an entry that doesn't exist: fine with a keychain, an error without one. */
 export function probeKeychain(): void {
-  new Entry("smarty-prompts", "probe").getPassword();
+  keychainEntry("smarty-prompts", "probe").getPassword();
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));

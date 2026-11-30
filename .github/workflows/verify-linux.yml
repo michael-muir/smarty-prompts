@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/verify-linux.yml"
       - "server/src/keys.ts"
+      - "server/src/keychain.ts"
       - "server/src/secrets.ts"
       - "server/src/secret-file.ts"
       - "server/scripts/**"

@@ -24,6 +24,12 @@ Provider keys (`keys.ts`) and bot secrets (`secrets.ts`) live in the OS keychain
 on Linux is the Secret Service (GNOME Keyring; KWallet when it provides the Secret Service API). A headless machine
 or a minimal desktop has none, and saving a key failed.
 
+**The keyring library's own fallback.** Found by the no-keyring CI check: without a Secret Service,
+`@napi-rs/keyring` quietly falls back to the kernel's keyutils keyring, which is in memory only, so keys saved on a
+headless machine were lost at every reboot. Every keychain entry is now made through `keychainEntry`
+(`server/src/keychain.ts`), which requires the Secret Service on Linux (`{ linux: { store: "secret-service" } }`):
+without one it throws, the probe sees that, and the encrypted file is used.
+
 New `server/src/secret-file.ts`:
 
 - `SecretFile(dir)`: values by namespace and account, in `<dataDir>/secrets/store.json`, encrypted with
