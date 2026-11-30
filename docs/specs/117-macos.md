@@ -23,13 +23,15 @@ everything here is checked on GitHub's macOS and arm64 runners, and what they ca
 frames. On macOS the window has no title bar (`titleBarStyle: "hiddenInset"`), with the traffic-light buttons at
 `trafficLightPosition { x: 22, y: 16 }`, over the sidebar rail (88 px wide).
 
-The renderer marks the shell `data-platform="mac"` (it already reads `navigator.platform` for shortcuts). On macOS:
+The renderer marks the page `<html data-platform="mac">` at start (from `navigator.platform`, as the shortcuts
+already do). On macOS:
 
 - the sidebar's top row gets `--size-titlebar` (28 px) more top padding, so the working button sits below the
   traffic lights;
 - the sidebar's top row and the chat header are drag regions (`app-region: drag`), so the window moves as a Mac
   window does; their buttons and the name pill stay clickable (`no-drag`). Double-clicking a drag region zooms the
   window, as macOS does.
+- onboarding, which has no sidebar or header, is a drag region as a whole, its controls `no-drag`.
 
 ### Folder access prompts
 
@@ -75,14 +77,14 @@ folder prompts, containers on Apple Silicon, and what's checked where.
 titleBar: "default" | "hidden-inset";
 ```
 
-CSS: `--size-titlebar: 28px`; `.shell[data-platform="mac"]` rules in `shell.css` and `styles.css`.
+CSS: `--size-titlebar: 28px`; `:root[data-platform="mac"]` rules in `shell.css` and `onboarding.css`.
 
 ## Test plan
 
 | Acceptance criterion (from the issue) | Shown by |
 | --- | --- |
 | Looks native on macOS | `platform.test.ts` (macOS gets the hidden-inset frame); the macOS review screenshots; not seen on a real Mac |
-| The local executor's prompts appear when first needed | `Info.plist` reasons checked in the packaged app (`release.yml` macOS build, manual check); the prompt itself needs a Mac |
+| The local executor's prompts appear when first needed | `release.yml` macOS build reads each reason from the packaged `Info.plist` (PlistBuddy); the prompt itself needs a Mac |
 | A bot's container runs on Apple Silicon | `verify-image.yml` on arm64 |
 
 ## Manual check
