@@ -63,11 +63,13 @@ export function routineAccess(store: RoutineStore, botId: string): RoutineAccess
       // Checked whole before the card, so the user isn't asked about something that would be refused.
       const problem = check(() => store.checkNew(botId, input));
       if (problem) return problem;
-      const schedule = input.schedule ? scheduleWords(input.schedule) : "no schedule (webhook or Run now only)";
+      const when = input.schedule
+        ? `${scheduleWords(input.schedule)}${input.webhook ? ", and from its webhook" : ""}`
+        : "When its webhook is called";
       const decision = await opts.requestApproval(
         {
           tool: "create_routine",
-          summary: `Create the routine "${clip(input.name, 60)}"? ${schedule}${input.webhook ? ", with a webhook" : ""}: ${clip(input.prompt)}`,
+          summary: `Create the routine "${clip(input.name, 60)}"? ${when}: ${clip(input.prompt)}`,
           input: { ...input },
         },
         opts.signal,

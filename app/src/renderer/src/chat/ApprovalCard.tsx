@@ -11,6 +11,7 @@ export function ApprovalCard({
   prompt,
   always,
   detail,
+  prose = false,
 }: {
   body: Approval;
   /** Sends the decision; rejects when the gateway refuses it. `remember`: the "Always allow" choice. */
@@ -21,6 +22,8 @@ export function ApprovalCard({
   always?: string;
   /** What's shown under the question, in place of the summary. */
   detail?: string;
+  /** The detail is words (what a routine will do, issue 33), not a command or a path: no code font. */
+  prose?: boolean;
 }) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState("");
@@ -64,7 +67,11 @@ export function ApprovalCard({
       <p className="card-prompt">{prompt ?? `Allow ${body.tool}?`}</p>
       {(detail ?? body.summary) && (
         <p className="card-detail">
-          <code className="card-code">{detail ?? body.summary}</code>
+          {prose ? (
+            <span className="card-prose">{detail ?? body.summary}</span>
+          ) : (
+            <code className="card-code">{detail ?? body.summary}</code>
+          )}
         </p>
       )}
       {body.state !== "pending" ? (

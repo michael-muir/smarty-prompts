@@ -1,0 +1,179 @@
+/* Routines (#33): the lists in the bot panel and Settings, the editor dialog, and the label on a routine's message. */
+
+.routine-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routine-row {
+  gap: var(--space-2);
+}
+
+.routine-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routine-row[data-paused] .routine-name {
+  color: var(--color-text-secondary);
+}
+
+.routine-more {
+  flex-shrink: 0;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+}
+
+.routine-empty {
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.routine-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.routine-status {
+  margin: var(--space-1) var(--space-2) var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+.routine-status[data-tone="error"] {
+  color: var(--color-danger-text);
+}
+
+/* Settings › Routines: the words above the lists, apart from the first list's heading. */
+.routines-intro {
+  margin: 0 0 var(--space-4);
+}
+
+/* ---- The editor ---- */
+
+.routine-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--size-create-dialog-w), 100%);
+  max-height: 100%;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-modal);
+}
+
+.routine-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+.routine-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.routine-label {
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.routine-input {
+  width: 100%;
+  min-height: var(--size-control-sm);
+  padding: var(--space-1-5) var(--space-2-5);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-fill);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.routine-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.routine-input:focus {
+  border-color: var(--color-line-focus);
+}
+
+.routine-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.routine-prompt {
+  resize: vertical;
+}
+
+.routine-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.routine-time {
+  width: auto;
+}
+
+.routine-cron {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.routine-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.routine-url-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.routine-url {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.routine-hint,
+.routine-error {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  color: var(--color-text-tertiary);
+}
+
+.routine-error {
+  color: var(--color-danger-text);
+}
+
+/* ---- In the chat ---- */
+
+.routine-from .icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}

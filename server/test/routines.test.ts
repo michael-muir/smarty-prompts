@@ -385,7 +385,7 @@ test("tools: a bot creates, lists, changes and deletes its own routines, each ch
     assert.equal(created.ok, true, created.text);
     assert.match(
       created.asked[0]?.summary ?? "",
-      /Create the routine "Morning summary"\? Weekdays at 9:00, with a webhook/,
+      /Create the routine "Morning summary"\? Weekdays at 9:00, and from its webhook: Summarise/,
     );
     assert.match(created.text, /Routines section of your panel/);
     const r = t.routines.list("nova")[0];

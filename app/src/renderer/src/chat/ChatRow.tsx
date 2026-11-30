@@ -10,6 +10,7 @@ import {
   REACTIONS,
   type TranscriptEntry,
 } from "../../../../../server/src/types.ts";
+import { routineCardView, routineLabel } from "../routines/routine-form.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { type MenuItem, PopupMenu, ReactionPicker } from "../shell/PopupMenu.tsx";
 import { ApprovalCard } from "./ApprovalCard.tsx";
@@ -114,6 +115,26 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
             <p className="plain">{b.text}</p>
           </div>
         </div>
+      ) : b.routine ? (
+        // Started by one of the bot's routines (issue 33), not typed by the user.
+        <div className="peer-message">
+          <p className="peer-from routine-from">
+            <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M8 2.5a5.5 5.5 0 105.5 5.5M8 5v3l2 1.5M11 2.5h2.5V5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>{routineLabel(b.routine)}</span>
+          </p>
+          <div className="bubble" data-side="user" data-group={group}>
+            <p className="plain">{b.text}</p>
+          </div>
+        </div>
       ) : (
         <div className="bubble" data-side="user" data-group={group}>
           <p className="plain">{b.text}</p>
@@ -143,7 +164,17 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
           />
         );
       }
-      return <ApprovalCard body={b} answer={(allow, reason) => context.answerApproval(entry, allow, reason)} />;
+      // A routine tool's card (issue 33) reads as its question, with what the routine will do under it.
+      const routine = routineCardView(b);
+      return (
+        <ApprovalCard
+          body={b}
+          {...(routine
+            ? { prompt: routine.prompt, prose: true, ...(routine.detail ? { detail: routine.detail } : {}) }
+            : {})}
+          answer={(allow, reason) => context.answerApproval(entry, allow, reason)}
+        />
+      );
     }
     case "choice":
       return <ChoiceCard body={b} answer={(value) => context.answerChoice(entry, value)} />;

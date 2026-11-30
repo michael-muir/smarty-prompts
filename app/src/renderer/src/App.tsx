@@ -37,6 +37,7 @@ import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
 import { PermissionsPage } from "./settings/PermissionsPage.tsx";
+import { RoutinesPage } from "./settings/RoutinesPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
 import { UpdatesPage } from "./settings/UpdatesPage.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
@@ -547,6 +548,7 @@ export function App() {
       {showPanel && (
         <BotPanel
           bot={bot}
+          running={activity.some((a) => a.botId === bot.id && a.running)}
           providerLabel={providers.find((p) => p.id === bot.provider)?.label ?? bot.provider}
           onClose={closePanel}
           onRename={(name) => rename(bot.id, name)}
@@ -622,6 +624,8 @@ export function App() {
             <ComputerPage />
           ) : settingsOpen.page === "permissions" ? (
             <PermissionsPage />
+          ) : settingsOpen.page === "routines" ? (
+            <RoutinesPage bots={bots} />
           ) : settingsOpen.page === "usage" ? (
             <UsagePage bots={bots} />
           ) : settingsOpen.page === "updates" ? (

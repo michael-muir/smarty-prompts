@@ -136,12 +136,12 @@ function sideOf(entry: TranscriptEntry): Side | null {
 
 /**
  * Bubbles and status rows on the same side join into one group; cards and notices stand alone, and so does a message
- * from another bot (issue 131), which isn't the user's.
+ * from another bot (issue 131) or a routine (issue 33), which isn't the user's.
  */
 function joins(entry: TranscriptEntry | "thinking"): boolean {
   if (entry === "thinking") return true;
   const b = entry.body;
-  if (b.kind === "user_message") return b.from === undefined;
+  if (b.kind === "user_message") return b.from === undefined && b.routine === undefined;
   return b.kind === "assistant_text" || b.kind === "status";
 }
 
@@ -190,9 +190,13 @@ function actionsFor(entry: TranscriptEntry, thread: string | undefined): RowActi
   const kind = entry.body.kind;
   if (kind !== "user_message" && kind !== "assistant_text") return undefined;
   if (thread !== undefined && entry.id === thread) return undefined;
-  // A message from another bot (issue 131) is in the user's column but isn't theirs to roll back.
-  const mine = kind === "user_message" && entry.body.from === undefined;
-  return { react: true, thread: thread === undefined, copy: true, rollBack: mine, rate: !mine };
+  // A message from another bot (issue 131) or a routine (issue 33) is in the user's column but isn't theirs to roll
+  // back. A bot's message can be rated; a routine's is the user's own prompt, so it can't.
+  const b = entry.body;
+  const fromBot = b.kind === "user_message" && b.from !== undefined;
+  const fromRoutine = b.kind === "user_message" && b.routine !== undefined;
+  const mine = kind === "user_message" && !fromBot && !fromRoutine;
+  return { react: true, thread: thread === undefined, copy: true, rollBack: mine, rate: !mine && !fromRoutine };
 }
 
 export function buildRows(

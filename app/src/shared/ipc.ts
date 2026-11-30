@@ -22,9 +22,12 @@ import {
   type LocalGrants,
   type LocalStatus,
   type NewBot,
+  type NewRoutine,
   type ProviderId,
   type ProviderSummary,
   type PublicBot,
+  type PublicRoutine,
+  type RoutineChange,
   SLEEP_CHOICES,
   type TranscriptEntry,
 } from "../../../server/src/types.ts";
@@ -96,6 +99,12 @@ export interface Calls {
   computerStatus: { args: []; result: ComputerStatus };
   /** A bot's computer, for its panel card (#107). */
   botComputer: { args: [botId: string]; result: BotComputerStatus };
+  /** Routines (#33): one bot's, or every bot's without an id. */
+  listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
+  createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };
+  updateRoutine: { args: [botId: string, routineId: string, change: RoutineChange]; result: PublicRoutine };
+  deleteRoutine: { args: [botId: string, routineId: string]; result: undefined };
+  runRoutine: { args: [botId: string, routineId: string]; result: undefined };
   /** The live view is open: the computer isn't idle. */
   touchBotComputer: { args: [botId: string]; result: undefined };
   /** How long an idle computer waits before it sleeps. */
@@ -185,6 +194,36 @@ export interface DesktopApi {
 const isString = (v: unknown): v is string => typeof v === "string";
 const isBoolean = (v: unknown): v is boolean => typeof v === "boolean";
 const isId = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 200;
+/** Text up to `max` characters; the gateway checks what it says. */
+const isText =
+  (max: number) =>
+  (v: unknown): v is string =>
+    isString(v) && v.length <= max;
+
+function isNewRoutine(v: unknown): v is NewRoutine {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    isText(200)(r.name) &&
+    isText(10_000)(r.prompt) &&
+    optional(isText(200))(r.schedule) &&
+    optional(isBoolean)(r.webhook) &&
+    Object.keys(r).every((k) => ["name", "prompt", "schedule", "webhook"].includes(k))
+  );
+}
+
+function isRoutineChange(v: unknown): v is RoutineChange {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    optional(isText(200))(r.name) &&
+    optional(isText(10_000))(r.prompt) &&
+    (r.schedule === undefined || r.schedule === null || isText(200)(r.schedule)) &&
+    optional(isBoolean)(r.webhook) &&
+    optional(isBoolean)(r.paused) &&
+    Object.keys(r).every((k) => ["name", "prompt", "schedule", "webhook", "paused"].includes(k))
+  );
+}
 /** Same limits as the gateway's: 1 to 100 characters. */
 const isNonce = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
 const isCursor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -1;
@@ -300,6 +339,12 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   usage: (a): a is [number] => a.length === 1 && (a[0] === 7 || a[0] === 30 || a[0] === 90),
   computerStatus: (a): a is [] => a.length === 0,
   botComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
+  listRoutines: (a): a is [string?] => a.length <= 1 && optional(isId)(a[0]),
+  createRoutine: (a): a is [string, NewRoutine] => a.length === 2 && isId(a[0]) && isNewRoutine(a[1]),
+  updateRoutine: (a): a is [string, string, RoutineChange] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && isRoutineChange(a[2]),
+  deleteRoutine: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
+  runRoutine: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
