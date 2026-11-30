@@ -76,9 +76,12 @@ export function Select<T extends string>({
   value,
   options,
   disabled,
+  label,
   onChange,
 }: {
   id: string;
+  /** Its name for screen readers, when no <label> names it. */
+  label?: string;
   ref?: Ref<HTMLSelectElement>;
   value: T;
   options: readonly { value: T; label: string; disabled?: boolean }[];
@@ -87,7 +90,14 @@ export function Select<T extends string>({
 }) {
   return (
     <span className="select">
-      <select id={id} ref={ref} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)}>
+      <select
+        id={id}
+        ref={ref}
+        value={value}
+        disabled={disabled}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value as T)}
+      >
         {options.map((o) => (
           <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}

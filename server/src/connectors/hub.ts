@@ -307,6 +307,7 @@ export class ConnectorHub {
       }
     }
     l.status = "needs-sign-in";
+    l.error = undefined;
     l.signIn = { auth, transport };
     this.pending.add(auth.state(), c.id);
     return { authorizeUrl: auth.authorizeUrl.toString() };
@@ -326,6 +327,9 @@ export class ConnectorHub {
       return { ok: false, message: "This sign-in has expired. Start it again from SmartyPrompts." };
     this.state(id).signIn = undefined;
     if (error || !code) {
+      const why = `the last sign-in didn't finish${error ? ` (${error.slice(0, 200)})` : ""}`;
+      this.state(id).error = why;
+      await sign.transport.close().catch(() => {});
       return { ok: false, message: `${c.name} didn't sign you in${error ? ` (${error.slice(0, 200)})` : ""}.` };
     }
     try {

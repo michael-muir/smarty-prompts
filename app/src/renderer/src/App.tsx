@@ -34,6 +34,7 @@ import { Transcript } from "./chat/Transcript.tsx";
 import { call } from "./gateway.ts";
 import { Onboarding } from "./onboarding/Onboarding.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
+import { ConnectorsPage } from "./settings/ConnectorsPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
 import { PermissionsPage } from "./settings/PermissionsPage.tsx";
@@ -624,6 +625,8 @@ export function App() {
             <ComputerPage />
           ) : settingsOpen.page === "permissions" ? (
             <PermissionsPage />
+          ) : settingsOpen.page === "apps" ? (
+            <ConnectorsPage bots={bots} />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
           ) : settingsOpen.page === "usage" ? (

@@ -14,6 +14,7 @@ import {
   type ConnectionInfo,
   checkCall,
   checkStreamOpen,
+  isSignInUrl,
   type StreamEvent,
 } from "../shared/ipc.ts";
 import { type AppSettings, checkSettingsPatch } from "../shared/settings.ts";
@@ -47,6 +48,21 @@ const HANDLERS: Handlers = {
   usage: (c, [days]) => c.usage(days),
   computerStatus: (c) => c.computerStatus(),
   botComputer: (c, [botId]) => c.botComputer(botId),
+  listConnectors: (c) => c.listConnectors(),
+  connectorCatalog: (c) => c.connectorCatalog(),
+  addConnector: (c, [input]) => c.addConnector(input),
+  updateConnector: (c, [id, change]) => c.updateConnector(id, change),
+  removeConnector: (c, [id]) => done(c.removeConnector(id)),
+  refreshConnector: (c, [id]) => c.refreshConnector(id),
+  signInConnector: async (c, [id], d) => {
+    const r = await c.signInConnector(id);
+    if (!("authorizeUrl" in r)) return { ready: true };
+    // The gateway's URL, opened here: the page never names what the browser opens.
+    if (!isSignInUrl(r.authorizeUrl)) throw new Error("That app's sign-in page isn't a secure (https) address.");
+    await d.openExternal(r.authorizeUrl);
+    return { opened: true };
+  },
+  signOutConnector: (c, [id]) => c.signOutConnector(id),
   listRoutines: (c, [botId]) => c.listRoutines(botId),
   createRoutine: (c, [botId, input]) => c.createRoutine(botId, input),
   updateRoutine: (c, [botId, routineId, change]) => c.updateRoutine(botId, routineId, change),
@@ -105,6 +121,8 @@ export interface IpcDeps {
   };
   /** Only frames showing the app's own page may use the API. */
   isOwnPage(url: string): boolean;
+  /** Opens a page in the user's browser (a connected app's sign-in, #34). */
+  openExternal(url: string): Promise<void>;
   onReady(botCount: number): void;
   settings: {
     get(): AppSettings;

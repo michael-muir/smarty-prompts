@@ -10,8 +10,10 @@ import {
   type BotComputerStatus,
   type CardAnswerIn,
   type CardKind,
+  type CatalogEntry,
   type ComputerSettings,
   type ComputerStatus,
+  type ConnectorChange,
   type Feedback,
   isAvatarColor,
   isAvatarShape,
@@ -22,13 +24,16 @@ import {
   type LocalGrants,
   type LocalStatus,
   type NewBot,
+  type NewConnector,
   type NewRoutine,
   type ProviderId,
   type ProviderSummary,
   type PublicBot,
+  type PublicConnector,
   type PublicRoutine,
   type RoutineChange,
   SLEEP_CHOICES,
+  TOOL_PERMISSIONS,
   type TranscriptEntry,
 } from "../../../server/src/types.ts";
 import type { AppSettings } from "./settings.ts";
@@ -99,6 +104,16 @@ export interface Calls {
   computerStatus: { args: []; result: ComputerStatus };
   /** A bot's computer, for its panel card (#107). */
   botComputer: { args: [botId: string]; result: BotComputerStatus };
+  /** Connected apps (#34). */
+  listConnectors: { args: []; result: PublicConnector[] };
+  connectorCatalog: { args: []; result: CatalogEntry[] };
+  addConnector: { args: [input: NewConnector]; result: PublicConnector };
+  updateConnector: { args: [id: string, change: ConnectorChange]; result: PublicConnector };
+  removeConnector: { args: [id: string]; result: undefined };
+  refreshConnector: { args: [id: string]; result: PublicConnector };
+  /** Starts signing in: main opens the browser itself (an https page, or one on this computer). */
+  signInConnector: { args: [id: string]; result: { opened: true } | { ready: true } };
+  signOutConnector: { args: [id: string]; result: PublicConnector };
   /** Routines (#33): one bot's, or every bot's without an id. */
   listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
   createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };
@@ -199,6 +214,72 @@ const isText =
   (max: number) =>
   (v: unknown): v is string =>
     isString(v) && v.length <= max;
+
+/** Names to text, a few dozen at most; the gateway checks the names. */
+const isTextMap = (v: unknown): v is Record<string, string> =>
+  typeof v === "object" &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.keys(v).length <= 50 &&
+  Object.entries(v).every(([k, x]) => k.length <= 64 && isText(10_000)(x));
+
+const isBots = (v: unknown): v is "all" | string[] =>
+  v === "all" || (Array.isArray(v) && v.length <= 500 && v.every(isId));
+
+function isNewConnector(v: unknown): v is NewConnector {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  const t = r.transport as Record<string, unknown> | undefined;
+  const transport =
+    typeof t === "object" &&
+    t !== null &&
+    ((t.kind === "command" &&
+      isText(1000)(t.command) &&
+      (t.args === undefined || (Array.isArray(t.args) && t.args.length <= 100 && t.args.every(isText(2000))))) ||
+      (t.kind === "url" && isText(2000)(t.url)));
+  return (
+    isText(200)(r.name) &&
+    transport &&
+    optional(isText(64))(r.catalogId) &&
+    optional(isTextMap)(r.env) &&
+    optional(isTextMap)(r.headers) &&
+    optional(isBots)(r.bots) &&
+    Object.keys(r).every((k) => ["name", "catalogId", "transport", "env", "headers", "bots"].includes(k))
+  );
+}
+
+function isConnectorChange(v: unknown): v is ConnectorChange {
+  if (typeof v !== "object" || v === null) return false;
+  const r = v as Record<string, unknown>;
+  const p = r.permissions;
+  const permissions =
+    p === undefined ||
+    (typeof p === "object" &&
+      p !== null &&
+      !Array.isArray(p) &&
+      Object.keys(p).length <= 500 &&
+      Object.values(p).every((x) => x === null || (TOOL_PERMISSIONS as readonly unknown[]).includes(x)));
+  return (
+    optional(isText(200))(r.name) &&
+    optional(isBoolean)(r.enabled) &&
+    optional(isBots)(r.bots) &&
+    permissions &&
+    optional(isTextMap)(r.env) &&
+    optional(isTextMap)(r.headers) &&
+    Object.keys(r).every((k) => ["name", "enabled", "bots", "permissions", "env", "headers"].includes(k))
+  );
+}
+
+/** A sign-in page main may open in the browser: https, or http on this computer (a test server). */
+export function isSignInUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const local = u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]";
+    return u.protocol === "https:" || (u.protocol === "http:" && local);
+  } catch {
+    return false;
+  }
+}
 
 function isNewRoutine(v: unknown): v is NewRoutine {
   if (typeof v !== "object" || v === null) return false;
@@ -339,6 +420,14 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   usage: (a): a is [number] => a.length === 1 && (a[0] === 7 || a[0] === 30 || a[0] === 90),
   computerStatus: (a): a is [] => a.length === 0,
   botComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
+  listConnectors: (a): a is [] => a.length === 0,
+  connectorCatalog: (a): a is [] => a.length === 0,
+  addConnector: (a): a is [NewConnector] => a.length === 1 && isNewConnector(a[0]),
+  updateConnector: (a): a is [string, ConnectorChange] => a.length === 2 && isId(a[0]) && isConnectorChange(a[1]),
+  removeConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
+  refreshConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
+  signInConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
+  signOutConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
   listRoutines: (a): a is [string?] => a.length <= 1 && optional(isId)(a[0]),
   createRoutine: (a): a is [string, NewRoutine] => a.length === 2 && isId(a[0]) && isNewRoutine(a[1]),
   updateRoutine: (a): a is [string, string, RoutineChange] =>
