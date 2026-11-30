@@ -63,7 +63,8 @@ export class UpdateController {
   async check(): Promise<void> {
     const s = this.#status.state;
     if (s === "off" || s === "checking" || s === "downloading" || s === "ready") return;
-    this.#set({ state: "checking" });
+    // A release already found (macOS) stays on show while it's checked again: its buttons mustn't vanish meanwhile.
+    if (s !== "available") this.#set({ state: "checking" });
     try {
       await this.#deps.check();
     } catch (err) {
@@ -81,7 +82,8 @@ export class UpdateController {
     if (s.state === "off") return;
     switch (e.kind) {
       case "checking":
-        if (s.state !== "ready" && s.state !== "downloading") this.#set({ state: "checking" });
+        if (s.state !== "ready" && s.state !== "downloading" && s.state !== "available")
+          this.#set({ state: "checking" });
         return;
       case "found":
         if (s.state !== "ready") this.#set({ state: "downloading", version: e.version, percent: 0 });

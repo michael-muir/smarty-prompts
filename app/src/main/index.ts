@@ -210,10 +210,11 @@ let updates: UpdateController | undefined;
 
 /** The update notice was clicked: bring a window up on Settings › Updates. */
 function showUpdates(): void {
+  if (quitting) return;
   let win = BrowserWindow.getAllWindows()[0];
-  // A new window shows itself once it's ready.
-  if (win) bringToFront(win);
-  else win = createWindow();
+  // A window that's still loading (or a new one) shows itself once it's ready.
+  if (!win) win = createWindow();
+  else if (readyWindows.has(win)) bringToFront(win);
   const send = () => win.webContents.send(CHANNELS.settingsOpen, "updates");
   if (win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
   else send();
@@ -273,6 +274,7 @@ app.whenReady().then(
         for (const win of BrowserWindow.getAllWindows()) win.webContents.send(CHANNELS.updatesStatus, status);
       },
       showUpdates,
+      beforeInstall: stopGateway,
     });
     createWindow();
     if (SMOKE) {

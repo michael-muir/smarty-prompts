@@ -13,6 +13,8 @@ export interface UpdateHooks {
   onStatus(status: UpdateStatus): void;
   /** The user clicked the "update ready" notice: show Settings › Updates. */
   showUpdates(): void;
+  /** Stops the gateway before the installer starts, so it doesn't find the app's processes still running. */
+  beforeInstall(): Promise<void>;
 }
 
 /** Notices held here, or one could be collected before the user clicks it, and the click would do nothing. */
@@ -44,6 +46,7 @@ export function createUpdates(hooks: UpdateHooks): UpdateController {
   };
   if (plan === "none") {
     return new UpdateController(
+      // Never called: the controller does nothing while its status is "off".
       { ...deps, check: async () => {}, install: () => {}, onReady: () => {} },
       { state: "off", why: offReason(app.isPackaged, process.env) },
       CHECK_EVERY_MS,
@@ -84,8 +87,15 @@ export function createUpdates(hooks: UpdateHooks): UpdateController {
       ...deps,
       // Its result is reported through the events below; only a failure to start comes back here.
       check: () => updater.checkForUpdates().then(() => undefined),
-      // Silent, and reopens the app once installed. The app's will-quit still stops the gateway first.
-      install: () => updater.quitAndInstall(true, true),
+      // quitAndInstall starts the installer at once and quits only after, so the gateway is stopped first. Silent,
+      // and reopens the app once installed.
+      install: () => {
+        void hooks.beforeInstall().finally(() => {
+          updater.quitAndInstall(true, true);
+          // If the installer couldn't start, the app would carry on without its gateway: quit instead.
+          setTimeout(() => app.quit(), 5_000).unref();
+        });
+      },
       onReady: (version) =>
         notify(
           "SmartyPrompts update ready",

@@ -36,6 +36,9 @@ export function UpdatesPage({
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
+  // A new status replaces an old failure to start a check or an install.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each new status, by design.
+  useEffect(() => setError(undefined), [status]);
   const button = updateButton(status);
   const off = status.state === "off";
 
@@ -52,7 +55,7 @@ export function UpdatesPage({
     <Section title="SmartyPrompts updates">
       <Row
         label="Automatic Updates"
-        description="Download and install new versions in the background."
+        description="Download new versions in the background. One that's downloaded installs when you quit."
         htmlFor="setting-auto-update"
       >
         <Switch

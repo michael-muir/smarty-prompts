@@ -189,3 +189,14 @@ test("updates: nothing happens while updates are off", async () => {
   assert.deepEqual(h.statuses, []);
   assert.deepEqual(h.installed, []);
 });
+
+test("updates: a release already found (macOS) stays on show through a check, even one that fails", async () => {
+  const h = harness();
+  const found: UpdateStatus = { state: "available", version: "0.2.0", url: "https://github.com/r" };
+  h.c.event({ kind: "out", version: "0.2.0", url: "https://github.com/r" });
+  h.failWith(new Error("offline"));
+  await h.c.check();
+  assert.equal(h.checks(), 1);
+  assert.deepEqual(h.statuses, [found]);
+  assert.deepEqual(h.c.status, found);
+});

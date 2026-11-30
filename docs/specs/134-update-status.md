@@ -88,9 +88,9 @@ type UpdateStatus =
 
 | Acceptance criterion | Shown by |
 | --- | --- |
-| Progress shows while downloading; the sidebar button once ready | `update-controller.test.ts` (events to statuses); `updates.test.ts` (text, button, sidebar label); review scenes "updates" and the sidebar; manual check |
-| Check for Updates runs a check and shows its result | Controller tests (manual check: checking, then current or failed; a second press while checking does nothing) |
-| With Automatic Updates off, no check on its own; it survives a restart | Controller tests (no check at start or on the timer while off); `settings.test.ts` (`autoUpdate` parses and defaults to on) |
+| Progress shows while downloading; the sidebar button once ready | `updates.test.ts` (the controller's events to statuses; text, button, sidebar label); review scene "settings-updates"; manual check |
+| Check for Updates runs a check and shows its result | `updates.test.ts` (manual check: checking, then current or failed; a second press while checking does nothing) |
+| With Automatic Updates off, no check on its own; it survives a restart | `updates.test.ts` (no check at start or on the timer while off); `settings.test.ts` (`autoUpdate` parses and defaults to on) |
 | Restart installs and reopens | Manual check with a real release |
 
 ## Manual check (2026-11-30, Windows)
@@ -105,5 +105,8 @@ type UpdateStatus =
 
 ## Risks and open questions
 
-- `quitAndInstall` starts the installer while the app is quitting. The NSIS installer waits for the app to close.
-  The gateway is stopped in `will-quit` as on any quit.
+- `quitAndInstall` starts the installer at once and quits the app only after. So Restart stops the gateway first, and
+  if the installer doesn't start, the app quits after 5 s rather than carry on without its gateway.
+- Turning Automatic Updates off doesn't cancel a download that's under way. Once downloaded, it installs on quit, as
+  the switch's description says.
+- On macOS, a release already found stays on show while it's checked again, and a failed check doesn't hide it.
