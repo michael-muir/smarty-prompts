@@ -1,5 +1,4 @@
-// The routine editor (#33): a name, what the bot should do, a schedule with a preview of the next run, and a webhook
-// switch. New routines and changes both open here; the gateway's refusals show under the field they're about.
+// The routine editor (#33): name, task, schedule with its next run, and webhook, for new routines and changes.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { PublicRoutine } from "../../../../../server/src/types.ts";
 import { Select, Switch } from "../settings/controls.tsx";
@@ -28,8 +27,11 @@ export function RoutineEditor({
   botName: string;
   /** The routine being changed; none for a new one. */
   saved?: PublicRoutine;
-  /** Rejects with the gateway's reason, which the editor shows. Resolves with the routine as saved. */
-  onSave(form: RoutineForm): Promise<PublicRoutine>;
+  /**
+   * Saves the form: a change to `base` when there is one, else a new routine. Rejects with the gateway's reason,
+   * which the editor shows; resolves with the routine as saved.
+   */
+  onSave(form: RoutineForm, base: PublicRoutine | undefined): Promise<PublicRoutine>;
   /** Cancel, Escape, or done: saved and (with a new webhook) its URL seen. */
   onClose(): void;
   now?: () => number;
@@ -38,18 +40,20 @@ export function RoutineEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [tried, setTried] = useState(false);
-  // After saving with a new webhook, the dialog stays open on its URL, so the user can copy it.
-  const [savedNow, setSavedNow] = useState<PublicRoutine>();
+  // The routine as last saved. After the first save of a new one, it's what later saves change: never a second one.
+  const [base, setBase] = useState<PublicRoutine | undefined>(saved);
+  // After saving with a new webhook, the dialog stays open on its URL, so the user can copy it, until a field changes.
+  const [showingUrl, setShowingUrl] = useState(false);
   const [copied, setCopied] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const id = useId();
   const problems = formProblems(form);
   const shown = tried ? problems : {};
-  const url = (savedNow ?? saved)?.webhookUrl;
+  const url = base?.webhookUrl;
   const set = (patch: Partial<RoutineForm>) => {
     setForm((f) => ({ ...f, ...patch }));
-    setSavedNow(undefined);
+    setShowingUrl(false);
   };
 
   useEffect(() => {
@@ -63,10 +67,14 @@ export function RoutineEditor({
     setBusy(true);
     setError(undefined);
     try {
-      const routine = await onSave(form);
+      const routine = await onSave(form, base);
+      const newUrl = routine.webhookUrl !== undefined && routine.webhookUrl !== base?.webhookUrl;
+      setBase(routine);
       // A new webhook: its URL shows, to copy, until Done. Anything else closes.
-      if (routine.webhookUrl && routine.webhookUrl !== saved?.webhookUrl) setSavedNow(routine);
-      else onClose();
+      if (newUrl) {
+        setShowingUrl(true);
+        setCopied(false);
+      } else onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -122,7 +130,7 @@ export function RoutineEditor({
       >
         <div className="create-bot-header">
           <h2 id={`${id}-title`} className="create-bot-title">
-            {saved ? "Edit routine" : "New routine"}
+            {base ? "Edit routine" : "New routine"}
           </h2>
           <button
             type="button"
@@ -279,7 +287,7 @@ export function RoutineEditor({
           <button type="submit" hidden tabIndex={-1} />
         </form>
         <div className="create-bot-actions">
-          {savedNow ? (
+          {showingUrl ? (
             <button type="button" className="button primary" onClick={onClose}>
               Done
             </button>

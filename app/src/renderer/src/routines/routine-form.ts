@@ -1,5 +1,4 @@
-// What the routine screens show and send (#33): the editor's form and its schedule, a routine's line in a list, the
-// "Routine · …" label on a message, and the question on a routine tool's approval card. Pure, so it's tested alone.
+// What the routine screens show and send (#33): the editor's form, list lines, message labels and approval cards.
 import {
   cronToPreset,
   describeSchedule,
@@ -96,7 +95,8 @@ export function formProblems(f: RoutineForm): { name?: string; prompt?: string; 
   if (f.name.trim() === "") out.name = "Give the routine a name.";
   if (f.prompt.trim() === "") out.prompt = "Say what the routine should do.";
   const cron = formCron(f);
-  if (cron === "") out.schedule = "Pick a time.";
+  if (f.kind === "custom" && cron === "") out.schedule = "Write a schedule in cron, like 0 9 * * 1-5.";
+  else if (cron === "") out.schedule = "Pick a time.";
   else if (cron !== undefined) {
     const parsed = parseSchedule(cron);
     if (!parsed.ok) out.schedule = parsed.error;
@@ -180,12 +180,16 @@ export function routineLabel(mark: RoutineMark): string {
 
 const ROUTINE_TOOLS = new Set(["create_routine", "update_routine", "delete_routine"]);
 
-/** A routine tool's approval card as a question ("Create the routine "Inbox"?") and what it'll do; else undefined. */
+/**
+ * A routine tool's approval card as a question ("Create the routine "Inbox"?") and what it'll do, which is "" for a
+ * question that says it all (delete); else undefined. The question ends at the routine's quoted name, so a "? " in
+ * the name doesn't cut it short.
+ */
 export function routineCardView(
   body: Extract<EntryBody, { kind: "approval" }>,
-): { prompt: string; detail?: string } | undefined {
+): { prompt: string; detail: string } | undefined {
   if (!ROUTINE_TOOLS.has(body.tool)) return undefined;
-  const end = body.summary.indexOf("? ");
-  if (end < 0) return { prompt: body.summary };
-  return { prompt: body.summary.slice(0, end + 1), detail: body.summary.slice(end + 2) };
+  const end = body.summary.indexOf('"? ');
+  if (end < 0) return { prompt: body.summary, detail: "" };
+  return { prompt: body.summary.slice(0, end + 2), detail: body.summary.slice(end + 3) };
 }

@@ -1,4 +1,4 @@
-// Settings › Routines (#33): every bot's routines, grouped by bot, each with the same menu as in the bot panel.
+// Settings › Routines (#33): every bot's routines, grouped by bot, with the same menu as in the bot panel.
 import { useCallback, useState } from "react";
 import type { PublicBot } from "../../../../../server/src/types.ts";
 import { useRoutines } from "../routines/BotRoutines.tsx";
@@ -10,8 +10,14 @@ export function RoutinesPage({ bots }: { bots: readonly PublicBot[] }) {
   const [adding, setAdding] = useState<PublicBot>();
   const name = useCallback((botId: string) => bots.find((b) => b.id === botId)?.name ?? "A deleted bot", [bots]);
 
-  if (error) return <p className="settings-note">Couldn't read the routines: {error}</p>;
-  if (!routines) return <p className="settings-note">Loading…</p>;
+  // Once read, the lists stay up when a later read fails (an editor on screen stays open); the error shows above them.
+  if (!routines) {
+    return (
+      <p className="settings-note" data-tone={error ? "error" : undefined}>
+        {error ? `Couldn't read the routines: ${error}` : "Loading…"}
+      </p>
+    );
+  }
   const main = bots[0];
   return (
     <>
@@ -19,6 +25,11 @@ export function RoutinesPage({ bots }: { bots: readonly PublicBot[] }) {
         Routines are tasks a bot does by itself, on a schedule or when a script calls its webhook. They run while
         SmartyPrompts is open; one that comes due while it's closed runs once when it opens.
       </p>
+      {error && (
+        <p className="settings-note routines-intro" data-tone="error" role="alert">
+          Couldn't read the routines just now: {error}
+        </p>
+      )}
       {routines.length === 0 ? (
         <Section title="No routines yet">
           <div className="routine-empty-card">

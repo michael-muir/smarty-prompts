@@ -1,5 +1,4 @@
-// The bot panel's Routines section (#33): the bot's routines, an Add button, and a hint to ask the bot when it has
-// none. Reads them when the panel opens and each time the bot finishes a run (it may have made one in chat).
+// The bot panel's Routines section (#33): the bot's routines and an Add button, kept fresh as the bot's runs end.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicRoutine } from "../../../../../server/src/types.ts";
 import { call } from "../gateway.ts";
@@ -77,7 +76,12 @@ export function BotRoutines({
       </div>
       <div className="panel-card">
         {routines && routines.length > 0 ? (
-          <RoutineList routines={routines} botName={name} onChanged={refresh} />
+          <RoutineList
+            routines={routines}
+            botName={name}
+            onChanged={refresh}
+            focusAfterLast={() => addButton.current?.focus()}
+          />
         ) : (
           <p className="routine-empty">
             {error

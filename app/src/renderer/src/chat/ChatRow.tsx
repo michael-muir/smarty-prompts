@@ -169,9 +169,7 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
       return (
         <ApprovalCard
           body={b}
-          {...(routine
-            ? { prompt: routine.prompt, prose: true, ...(routine.detail ? { detail: routine.detail } : {}) }
-            : {})}
+          {...(routine ? { prompt: routine.prompt, detail: routine.detail, prose: true } : {})}
           answer={(allow, reason) => context.answerApproval(entry, allow, reason)}
         />
       );

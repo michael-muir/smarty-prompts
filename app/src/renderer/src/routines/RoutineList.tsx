@@ -1,5 +1,4 @@
-// A list of routines (#33) with what each row does: its ⋯ menu (Run now, Edit, Pause or Resume, Delete), the delete
-// confirmation, and the editor. The bot panel shows one bot's; Settings › Routines shows every bot's, grouped.
+// A list of routines (#33) with each row's menu (Run now, Edit, Pause or Resume, Delete), confirmation and editor.
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import type { PublicRoutine } from "../../../../../server/src/types.ts";
 import { call } from "../gateway.ts";
@@ -28,10 +27,13 @@ export interface RoutineListProps {
   botName(botId: string): string;
   /** Read the routines again, after a change here. */
   onChanged(): void;
+  /** Where focus goes when the last routine is deleted (the section's Add button, say). */
+  focusAfterLast?(): void;
   now?: () => number;
 }
 
-export function RoutineList({ routines, botName, onChanged, now = Date.now }: RoutineListProps) {
+export function RoutineList({ routines, botName, onChanged, focusAfterLast, now = Date.now }: RoutineListProps) {
+  const list = useRef<HTMLUListElement>(null);
   const [menu, setMenu] = useState<{ routine: PublicRoutine; at: { x: number; y: number } }>();
   const [editing, setEditing] = useState<PublicRoutine>();
   const [deleting, setDeleting] = useState<PublicRoutine>();
@@ -76,10 +78,15 @@ export function RoutineList({ routines, botName, onChanged, now = Date.now }: Ro
     setDeleteBusy(true);
     setDeleteError(undefined);
     try {
+      // Focus goes to the row after it, or before it; with none left, where the list's owner says. The row's own
+      // button goes with it.
+      const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".routine-more") ?? [])];
+      const at = routines.findIndex((r) => r.id === deleting.id);
+      const neighbour = buttons[at + 1] ?? buttons[at - 1];
       await call("deleteRoutine", deleting.botId, deleting.id);
       setDeleting(undefined);
       onChanged();
-      requestAnimationFrame(() => opener.current?.focus());
+      requestAnimationFrame(() => (neighbour ? neighbour.focus() : focusAfterLast?.()));
     } catch (err) {
       setDeleteError(message(err));
     } finally {
@@ -87,17 +94,16 @@ export function RoutineList({ routines, botName, onChanged, now = Date.now }: Ro
     }
   };
 
-  const save = async (saved: PublicRoutine, form: RoutineForm) => {
-    const change = formToChange(form, saved);
-    const result =
-      Object.keys(change).length === 0 ? saved : await call("updateRoutine", saved.botId, saved.id, change);
+  const save = async (form: RoutineForm, base: PublicRoutine | undefined) => {
+    if (!base) throw new Error("There's no routine to change.");
+    const result = await saveChange(form, base);
     onChanged();
     return result;
   };
 
   return (
     <>
-      <ul className="routine-list">
+      <ul ref={list} className="routine-list">
         {routines.map((r) => (
           <li key={r.id} className="panel-row routine-row" data-paused={r.paused || undefined}>
             <span className="row-text">
@@ -157,7 +163,7 @@ export function RoutineList({ routines, botName, onChanged, now = Date.now }: Ro
         <RoutineEditor
           botName={botName(editing.botId)}
           saved={editing}
-          onSave={(form) => save(editing, form)}
+          onSave={save}
           onClose={() => {
             setEditing(undefined);
             requestAnimationFrame(() => opener.current?.focus());
@@ -185,6 +191,12 @@ export function RoutineList({ routines, botName, onChanged, now = Date.now }: Ro
   );
 }
 
+/** Saves what the form changes on a routine; nothing changed is no call. */
+async function saveChange(form: RoutineForm, base: PublicRoutine): Promise<PublicRoutine> {
+  const change = formToChange(form, base);
+  return Object.keys(change).length === 0 ? base : call("updateRoutine", base.botId, base.id, change);
+}
+
 /** The editor for a new routine of `botId`, as the Add buttons open it. */
 export function NewRoutineEditor({
   botId,
@@ -202,7 +214,9 @@ export function NewRoutineEditor({
   return (
     <RoutineEditor
       botName={botName}
-      onSave={async (form) => {
+      onSave={async (form, base) => {
+        // Saved once already (its webhook URL on show): later saves change that routine.
+        if (base) return saveChange(form, base);
         const routine = await call("createRoutine", botId, formToNew(form));
         made.current = true;
         return routine;

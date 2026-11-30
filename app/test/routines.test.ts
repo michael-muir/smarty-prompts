@@ -65,6 +65,7 @@ test("routine form: problems are found before saving, in words", () => {
   assert.deepEqual(formProblems(ok), {});
   assert.match(formProblems({ ...ok, kind: "custom", cron: "* * * * *" }).schedule ?? "", /every 5 minutes/);
   assert.match(formProblems({ ...ok, kind: "daily", time: "" }).schedule ?? "", /Pick a time/);
+  assert.match(formProblems({ ...ok, kind: "custom", cron: " " }).schedule ?? "", /cron, like/);
   assert.match(formProblems({ ...ok, kind: "none" }).schedule ?? "", /never run/);
   assert.deepEqual(formProblems({ ...ok, kind: "none", webhook: true }), {}, "a webhook alone is fine");
 });
@@ -121,6 +122,11 @@ test("routine chat: the label over a routine's message, and its tools' approval 
   });
   assert.deepEqual(routineCardView(card("delete_routine", 'Delete the routine "Inbox"?')), {
     prompt: 'Delete the routine "Inbox"?',
+    detail: "",
+  });
+  assert.deepEqual(routineCardView(card("create_routine", 'Create the routine "Ready? Go"? Every day at 9:00: Go.')), {
+    prompt: 'Create the routine "Ready? Go"?',
+    detail: "Every day at 9:00: Go.",
   });
   assert.equal(routineCardView(card("write_file", "Write notes.md")), undefined, "other tools as before");
 });
