@@ -17,6 +17,7 @@ import {
   type StreamEvent,
 } from "../shared/ipc.ts";
 import { type AppSettings, checkSettingsPatch } from "../shared/settings.ts";
+import type { UpdateStatus } from "../shared/updates.ts";
 
 type Handlers = {
   [K in CallName]: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]>;
@@ -90,6 +91,12 @@ export interface IpcDeps {
   connection(): Promise<ConnectionInfo>;
   /** The running app's version. */
   version: string;
+  /** Updates (#134): the status, a check, and installing. */
+  updates: {
+    status(): UpdateStatus;
+    check(): Promise<void>;
+    install(): void;
+  };
   /** Only frames showing the app's own page may use the API. */
   isOwnPage(url: string): boolean;
   onReady(botCount: number): void;
@@ -120,6 +127,21 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CHANNELS.version, (event) => {
     if (!trusted(event)) throw new Error("Refused: not the app's page");
     return deps.version;
+  });
+
+  ipcMain.handle(CHANNELS.updatesGet, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    return deps.updates.status();
+  });
+
+  ipcMain.handle(CHANNELS.updatesCheck, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    return deps.updates.check();
+  });
+
+  ipcMain.handle(CHANNELS.updatesInstall, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    deps.updates.install();
   });
 
   ipcMain.handle(CHANNELS.call, async (event, name: unknown, args: unknown): Promise<CallResult<unknown>> => {

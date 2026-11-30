@@ -1,6 +1,7 @@
 // The bridge between the sandboxed renderer and main: exposes `window.desktop` and nothing else.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
 import { type AppSettings, CHANNELS, type DesktopApi, type StreamEvent } from "../shared/ipc.ts";
+import type { UpdateStatus } from "../shared/updates.ts";
 
 let nextStream = 0;
 
@@ -37,9 +38,19 @@ const api: DesktopApi = {
       return () => ipcRenderer.removeListener(CHANNELS.settingsChanged, relay);
     },
     onOpen(listener) {
-      const relay = () => listener();
+      const relay = (_event: IpcRendererEvent, page: unknown) => listener(page === "updates" ? page : undefined);
       ipcRenderer.on(CHANNELS.settingsOpen, relay);
       return () => ipcRenderer.removeListener(CHANNELS.settingsOpen, relay);
+    },
+  },
+  updates: {
+    get: () => ipcRenderer.invoke(CHANNELS.updatesGet),
+    check: () => ipcRenderer.invoke(CHANNELS.updatesCheck),
+    install: () => ipcRenderer.invoke(CHANNELS.updatesInstall),
+    onStatus(listener) {
+      const relay = (_event: IpcRendererEvent, status: UpdateStatus) => listener(status);
+      ipcRenderer.on(CHANNELS.updatesStatus, relay);
+      return () => ipcRenderer.removeListener(CHANNELS.updatesStatus, relay);
     },
   },
   onFullScreen(listener) {

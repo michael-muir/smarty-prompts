@@ -130,6 +130,17 @@ function registerFixtures(): void {
     return readReviewVersion();
   });
 
+  ipcMain.handle(CHANNELS.updatesGet, (event) => {
+    if (!trusted(event.senderFrame?.url)) throw new Error("Refused: not the app's page");
+    return scene.update ?? { state: "idle" };
+  });
+  // The review never checks or installs: the buttons only have to be there.
+  for (const channel of [CHANNELS.updatesCheck, CHANNELS.updatesInstall]) {
+    ipcMain.handle(channel, (event) => {
+      if (!trusted(event.senderFrame?.url)) throw new Error("Refused: not the app's page");
+    });
+  }
+
   ipcMain.handle(CHANNELS.call, (event, name: unknown, args: unknown) => {
     if (!trusted(event.senderFrame?.url)) {
       return { ok: false, error: { message: "Refused: not the app's page", status: 403 } };

@@ -14,7 +14,8 @@ import { frameOptions, platformFor } from "./platform/index.ts";
 import { runtimeFor } from "./runtime-paths.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
-import { startUpdates } from "./updates.ts";
+import type { UpdateController } from "./update-controller.ts";
+import { createUpdates } from "./updates.ts";
 import { windowBackground } from "./window-theme.ts";
 
 // One app at a time: a second launch hands over to the running one and exits before it reads settings or starts
@@ -204,6 +205,21 @@ function buildMenu(): Menu {
   return Menu.buildFromTemplate(template);
 }
 
+/** Made once the app is ready: electron-updater reads the app's details when it's first used. */
+let updates: UpdateController | undefined;
+
+/** The update notice was clicked: bring a window up on Settings › Updates. */
+function showUpdates(): void {
+  if (quitting) return;
+  let win = BrowserWindow.getAllWindows()[0];
+  // A window that's still loading (or a new one) shows itself once it's ready.
+  if (!win) win = createWindow();
+  else if (readyWindows.has(win)) bringToFront(win);
+  const send = () => win.webContents.send(CHANNELS.settingsOpen, "updates");
+  if (win.webContents.isLoading()) win.webContents.once("did-finish-load", send);
+  else send();
+}
+
 let smokeTimer: ReturnType<typeof setTimeout> | undefined;
 let smokeDone = false;
 
@@ -228,6 +244,11 @@ registerIpc({
     return connection ?? { ok: false, error: "Still starting" };
   },
   version: app.getVersion(),
+  updates: {
+    status: () => updates?.status ?? { state: "idle" },
+    check: async () => updates?.check(),
+    install: () => updates?.install(),
+  },
   isOwnPage,
   onReady: (botCount) => {
     if (SMOKE) void exitSmoke(0, `smoke: ok ${botCount} bots`);
@@ -237,6 +258,7 @@ registerIpc({
     set: (patch) => {
       const next = settings.set(patch);
       applySettings();
+      if (patch.autoUpdate !== undefined) updates?.setAuto(patch.autoUpdate);
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send(CHANNELS.settingsChanged, next);
       return next;
     },
@@ -247,13 +269,20 @@ app.whenReady().then(
   () => {
     applySettings();
     Menu.setApplicationMenu(buildMenu());
+    updates = createUpdates({
+      onStatus: (status) => {
+        for (const win of BrowserWindow.getAllWindows()) win.webContents.send(CHANNELS.updatesStatus, status);
+      },
+      showUpdates,
+      beforeInstall: stopGateway,
+    });
     createWindow();
     if (SMOKE) {
       const failed = (fallback: string) =>
         void exitSmoke(1, `smoke: failed: ${connection?.ok === false ? connection.error : fallback}`);
       smokeTimer = setTimeout(() => failed("no ready signal in 30 s"), SMOKE_TIMEOUT_MS);
       gateway.catch(() => failed("the gateway didn't start"));
-    } else startUpdates();
+    } else updates.setAuto(settings.get().autoUpdate);
     app.on("activate", () => {
       if (platform.reopenOnActivate && BrowserWindow.getAllWindows().length === 0) createWindow();
     });

@@ -1,4 +1,5 @@
 // Which kind of update each system gets, and whether a release is newer (#46), apart from Electron for tests.
+import type { OffReason } from "../shared/updates.ts";
 
 /**
  * - `auto`: download in the background and install on quit (Windows, and Linux's AppImage).
@@ -13,6 +14,12 @@ export function updatePlan(packaged: boolean, platform: NodeJS.Platform, env: No
   if (platform === "darwin") return "notify";
   if (platform === "linux") return env.APPIMAGE ? "auto" : "none";
   return "none";
+}
+
+/** Why a `none` plan has no updates, for the Updates page. */
+export function offReason(packaged: boolean, env: NodeJS.ProcessEnv): OffReason {
+  if (!packaged) return "dev";
+  return env.SMARTY_NO_UPDATES === "1" ? "disabled" : "package";
 }
 
 /** How often an open app checks for a new release. */

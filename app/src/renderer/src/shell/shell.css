@@ -188,6 +188,12 @@
   color: var(--color-text);
 }
 
+/* An update is ready (issue 134): the accent colour, so it's seen without being loud. */
+.sidebar-icon-button.update-button,
+.sidebar-icon-button.update-button:hover {
+  color: var(--color-accent);
+}
+
 .sidebar-icon-button .icon {
   width: var(--size-icon-sm);
   height: var(--size-icon-sm);
