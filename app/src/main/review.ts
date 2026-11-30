@@ -306,6 +306,8 @@ async function main(): Promise<number> {
     autoHideMenuBar: true,
     // The app window's own frame, so macOS's screenshots show the page as it really is there (#117).
     ...frameOptions(platformFor()),
+    // CI's macOS screen is 1024×768: without this, macOS shrinks the window to fit and every capture is too small.
+    enableLargerThanScreen: true,
     webPreferences: { preload: preloadFile, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   win.once("ready-to-show", () => win.showInactive());
