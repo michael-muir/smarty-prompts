@@ -1,7 +1,7 @@
 // Secrets a user gives a bot (#20): kept in the OS keychain per bot and name, handed to the bot's commands as
 // environment variables, and cut out of anything that goes back to the model or the transcript. Values never go to
 // files, logs, error messages or model context.
-import { Entry } from "@napi-rs/keyring";
+import { keychainEntry } from "./keychain.ts";
 
 /** A secret's name, which is also its environment variable: upper case, digits and _, 2 to 64 characters. */
 export const SECRET_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
@@ -97,7 +97,7 @@ export class KeychainSecretStore implements SecretStore {
 
   get(account: string): string | undefined {
     try {
-      return new Entry(this.service, account).getPassword() ?? undefined;
+      return keychainEntry(this.service, account).getPassword() ?? undefined;
     } catch (err) {
       console.warn(`Couldn't read a bot secret (${account}) from the OS keychain. (${message(err)})`);
       return undefined;
@@ -106,7 +106,7 @@ export class KeychainSecretStore implements SecretStore {
 
   set(account: string, value: string): void {
     try {
-      new Entry(this.service, account).setPassword(value);
+      keychainEntry(this.service, account).setPassword(value);
     } catch (err) {
       throw new SecretStoreUnavailableError(`Couldn't save the secret in the OS keychain: ${message(err)}`);
     }
@@ -114,7 +114,7 @@ export class KeychainSecretStore implements SecretStore {
 
   delete(account: string): void {
     try {
-      new Entry(this.service, account).deletePassword();
+      keychainEntry(this.service, account).deletePassword();
     } catch (err) {
       throw new SecretStoreUnavailableError(`Couldn't remove a secret from the OS keychain: ${message(err)}`);
     }

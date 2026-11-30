@@ -1,6 +1,6 @@
 // API keys for providers: kept in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret
 // Service), with the provider's environment variable as a fallback. Keys never go to files, logs or responses.
-import { Entry } from "@napi-rs/keyring";
+import { keychainEntry } from "./keychain.ts";
 import type { KeySource, ProviderId } from "./types.ts";
 
 export type { KeySource };
@@ -56,7 +56,7 @@ export class KeychainKeyStore implements KeyStore {
   get(provider: ProviderId): string | undefined {
     let current: string | null;
     try {
-      current = new Entry(this.service, provider).getPassword();
+      current = keychainEntry(this.service, provider).getPassword();
     } catch (err) {
       // E.g. no Secret Service on a Linux server, or access denied: fall back to env, and say so (never the key).
       const reason = message(err);
@@ -74,7 +74,7 @@ export class KeychainKeyStore implements KeyStore {
 
   set(provider: ProviderId, key: string): void {
     try {
-      new Entry(this.service, provider).setPassword(key);
+      keychainEntry(this.service, provider).setPassword(key);
     } catch (err) {
       throw new KeyStoreUnavailableError(`Couldn't save the key in the OS keychain: ${message(err)}`);
     }
@@ -82,14 +82,14 @@ export class KeychainKeyStore implements KeyStore {
 
   delete(provider: ProviderId): void {
     try {
-      new Entry(this.service, provider).deletePassword();
+      keychainEntry(this.service, provider).deletePassword();
     } catch (err) {
       throw new KeyStoreUnavailableError(`Couldn't remove the key from the OS keychain: ${message(err)}`);
     }
     // A removed key must not come back from an old name that was never read: a failure here is a failed delete.
     for (const old of this.legacy) {
       try {
-        if (new Entry(old, provider).getPassword()) new Entry(old, provider).deletePassword();
+        if (keychainEntry(old, provider).getPassword()) keychainEntry(old, provider).deletePassword();
       } catch (err) {
         throw new KeyStoreUnavailableError(`Couldn't remove the key from the OS keychain: ${message(err)}`);
       }
@@ -110,15 +110,15 @@ export class KeychainKeyStore implements KeyStore {
     for (const old of this.legacy) {
       let key: string | null;
       try {
-        key = new Entry(old, provider).getPassword();
+        key = keychainEntry(old, provider).getPassword();
       } catch (err) {
         console.warn(`Couldn't check the ${provider} key saved under "${old}" in the OS keychain. (${message(err)})`);
         continue;
       }
       if (!key) continue;
       try {
-        new Entry(this.service, provider).setPassword(key);
-        new Entry(old, provider).deletePassword();
+        keychainEntry(this.service, provider).setPassword(key);
+        keychainEntry(old, provider).deletePassword();
       } catch (err) {
         // Still usable; the move is tried again next time the gateway starts.
         console.warn(`Couldn't move the ${provider} key from "${old}" in the OS keychain. (${message(err)})`);

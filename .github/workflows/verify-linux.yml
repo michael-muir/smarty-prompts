@@ -1,0 +1,109 @@
+# Linux desktop checks (#118): keys with GNOME Keyring and with no keyring at all, a launch on Wayland, and the
+# visual review on Linux. Runs when a pull request changes what they check, weekly, and from the Run workflow button.
+name: verify-linux
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-linux.yml"
+      - "server/src/keys.ts"
+      - "server/src/keychain.ts"
+      - "server/src/secrets.ts"
+      - "server/src/secret-file.ts"
+      - "server/scripts/**"
+      - "app/src/main/**"
+      - "app/scripts/review.mjs"
+  schedule:
+    - cron: "45 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux-desktop:
+    name: Linux desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            app/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.electron-cache
+          key: electron-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+      - run: npm ci --prefix server
+      - run: npm ci --prefix app
+
+      - name: Desktop packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gnome-keyring dbus-x11 weston xvfb libnotify4 libnss3 libxss1 libxtst6 libgbm1 libxshmfence1 libdrm2 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 xdg-utils \
+            libgtk-3-0t64 libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
+
+      - name: Keys with GNOME Keyring
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A D-Bus session with the keyring unlocked by a throwaway password, as a desktop login does.
+          dbus-run-session -- bash -c '
+            set -euo pipefail
+            echo -n ci-password | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            node server/scripts/keyring-check.ts keychain
+          '
+
+      - name: Keys with no keyring
+        shell: bash
+        # The runner has a user D-Bus that would start GNOME Keyring on demand: a bus that isn't there stands in for
+        # a machine with no Secret Service at all.
+        run: |
+          env -u DISPLAY -u XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/bus \
+            node server/scripts/keyring-check.ts file
+
+      - name: Launch on Wayland
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix app run build
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=wayland-ci --idle-time=0 &
+          weston_pid=$!
+          trap 'kill "$weston_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 50); do [ -S "$XDG_RUNTIME_DIR/wayland-ci" ] && break; sleep 0.2; done
+          if [ ! -S "$XDG_RUNTIME_DIR/wayland-ci" ]; then
+            echo "Weston didn't start: no Wayland socket" >&2
+            exit 1
+          fi
+          cd app
+          # No DISPLAY: X11 can't be used, so a pass means the app ran on Wayland.
+          env -u DISPLAY WAYLAND_DISPLAY=wayland-ci node ./node_modules/electron/cli.js . --smoke \
+            --ozone-platform=wayland --no-sandbox --disable-gpu --disable-dev-shm-usage
+
+      - name: Visual review
+        shell: bash
+        run: xvfb-run -a -s "-screen 0 1600x1200x24" npm --prefix app run review -- --no-sandbox --disable-gpu
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-linux
+          path: review/out
+          if-no-files-found: warn
