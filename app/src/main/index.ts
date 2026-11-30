@@ -227,6 +227,7 @@ registerIpc({
     await gateway.catch(() => {});
     return connection ?? { ok: false, error: "Still starting" };
   },
+  version: app.getVersion(),
   isOwnPage,
   onReady: (botCount) => {
     if (SMOKE) void exitSmoke(0, `smoke: ok ${botCount} bots`);

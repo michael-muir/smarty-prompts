@@ -88,6 +88,8 @@ export interface IpcDeps {
   /** Resolves once the gateway is up; rejects if it couldn't be started. */
   gateway: Promise<GatewayClient>;
   connection(): Promise<ConnectionInfo>;
+  /** The running app's version. */
+  version: string;
   /** Only frames showing the app's own page may use the API. */
   isOwnPage(url: string): boolean;
   onReady(botCount: number): void;
@@ -113,6 +115,11 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CHANNELS.connection, (event) => {
     if (!trusted(event)) throw new Error("Refused: not the app's page");
     return deps.connection();
+  });
+
+  ipcMain.handle(CHANNELS.version, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    return deps.version;
   });
 
   ipcMain.handle(CHANNELS.call, async (event, name: unknown, args: unknown): Promise<CallResult<unknown>> => {
