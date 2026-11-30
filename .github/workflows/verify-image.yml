@@ -1,0 +1,52 @@
+# The bot's computer image (#117): built natively on amd64 and on arm64 (what Docker Desktop, OrbStack, Colima and
+# Podman run on an Apple Silicon Mac), then checked inside: its architecture, and that the agent CLIs and the MCP
+# relay's Python run. On pull requests that change the image, weekly, and from the Run workflow button.
+name: verify-image
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-image.yml"
+      - "container/**"
+  schedule:
+    - cron: "30 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: Image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t smartyprompts-box:ci container/box
+      - name: Check inside
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm smartyprompts-box:ci bash -c '
+            set -euo pipefail
+            arch=$(dpkg --print-architecture)
+            echo "image architecture: $arch"
+            [ "$arch" = "${{ matrix.arch }}" ]
+            claude --version
+            codex --version
+            cursor-agent --version
+            python3 -c "import socket; socket.AF_UNIX; print(\"python unix sockets: ok\")"
+          '

@@ -23,6 +23,22 @@
   padding-top: var(--space-2-5);
 }
 
+/* macOS (#117): no title bar. The window's buttons sit over the top of the rail, so its first button moves below them,
+ * and the rail's top row and the chat header are where the window is dragged; their controls stay clickable. */
+:root[data-platform="mac"] .sidebar-top {
+  height: calc(var(--size-control) + var(--space-2-5) + var(--size-titlebar));
+  padding-top: calc(var(--space-2-5) + var(--size-titlebar));
+  -webkit-app-region: drag;
+}
+
+:root[data-platform="mac"] .chat-header {
+  -webkit-app-region: drag;
+}
+
+:root[data-platform="mac"] :is(.sidebar-top, .chat-header) :is(button, a, input, [role="button"], .chat-title) {
+  -webkit-app-region: no-drag;
+}
+
 .working-button {
   display: grid;
   place-items: center;

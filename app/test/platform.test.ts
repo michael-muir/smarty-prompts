@@ -16,3 +16,9 @@ test("no menu bar shows in the window: hidden on Windows, auto-hidden on Linux; 
   assert.equal(platformFor("linux").menuBar, "auto-hide");
   assert.equal(platformFor("darwin").menuBar, "system");
 });
+
+test("macOS has no title bar, with its buttons over the sidebar; Windows and Linux keep their frames", () => {
+  assert.equal(platformFor("darwin").titleBar, "hidden-inset");
+  assert.equal(platformFor("win32").titleBar, "default");
+  assert.equal(platformFor("linux").titleBar, "default");
+});

@@ -10,4 +10,9 @@ export interface Platform {
    * "system": macOS shows menus in the system bar, so there's no bar in the window.
    */
   menuBar: "hidden" | "auto-hide" | "system";
+  /**
+   * The window's frame. "hidden-inset": no title bar, the traffic-light buttons over the sidebar and the page's top
+   * edge as the drag area, as Mac apps look (#117). "default": the system's own frame.
+   */
+  titleBar: "default" | "hidden-inset";
 }

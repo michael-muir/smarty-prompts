@@ -137,6 +137,10 @@ function createWindow(): BrowserWindow {
     title: "SmartyPrompts",
     // The theme's own background before the page paints, so opening (or resizing) never flashes the other theme.
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
+    // macOS: the buttons over the sidebar rail (88 px), above its first button; the page leaves room (#117).
+    ...(platform.titleBar === "hidden-inset"
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 22, y: 16 } }
+      : {}),
     webPreferences: { preload: preloadFile, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   // Out of sight, not removed: the menu carries the Settings shortcut and the edit and view roles. Hidden where its

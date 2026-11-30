@@ -162,6 +162,7 @@
 
   /* ---- Component sizes ---- */
   --size-sidebar: 88px;
+  --size-titlebar: 28px; /* macOS: room for the window's buttons above the sidebar (#117) */
   --size-header: 62px;
   --size-chat-column: 560px;
   --size-composer: 44px;
