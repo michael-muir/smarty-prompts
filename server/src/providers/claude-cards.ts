@@ -15,7 +15,7 @@ import {
   showCardDescription,
   showCardKinds,
 } from "../cards.ts";
-import { describeResult, LOCAL_TOOLS, type LocalToolDef } from "../local/tools.ts";
+import { callLocalTool, LOCAL_TOOLS, type LocalToolDef } from "../local/tools.ts";
 import { redact } from "../secrets.ts";
 import type { CardKind, LocalAccess, RunCallbacks, SandboxRef } from "../types.ts";
 
@@ -263,15 +263,8 @@ export function localTool(
   signal: AbortSignal,
 ) {
   return async (args: Record<string, unknown>): Promise<ToolText> => {
-    const action = def.action(args);
-    if (typeof action === "string") return reply(`Invalid input: ${action}`, true);
-    try {
-      const r = describeResult(action, await local.act(action, { signal, requestApproval }));
-      return reply(r.text, !r.ok);
-    } catch (err) {
-      // As the loop does: Claude reads the failure as the tool's result, and can tell the user.
-      console.error(`${def.name} failed`, err);
-      return reply(`Error: ${err instanceof Error ? err.message : String(err)}`, true);
-    }
+    // As the loop does: Claude reads a failure as the tool's result, and can tell the user.
+    const r = await callLocalTool(def, args, local, requestApproval, signal);
+    return reply(r.text, !r.ok);
   };
 }
