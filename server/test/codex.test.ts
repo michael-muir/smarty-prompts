@@ -547,7 +547,7 @@ const LIST_TURN: Script = {
   },
 };
 
-test("codex: a new thread gets the app's tools (the user's computer, other bots), and Codex is told about them", async () => {
+test("codex: a new thread gets the app's tools (the user's computer, other bots, routines), and Codex is told about them", async () => {
   const r = runWith(SCRIPTS.reply);
   await r.done;
   const init = r.server.requests.find((q) => q.method === "initialize")?.params;
@@ -564,6 +564,10 @@ test("codex: a new thread gets the app's tools (the user's computer, other bots)
       "list_bots",
       "read_bot_chat",
       "message_bot",
+      "list_routines",
+      "create_routine",
+      "update_routine",
+      "delete_routine",
     ],
   );
   assert.match(String(tools[0]?.description), /when it's connected/, "a description that names no computer");

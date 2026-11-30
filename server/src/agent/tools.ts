@@ -15,8 +15,9 @@ import {
 import { labelPath } from "../display-path.ts";
 import { describeResult, inputSchema, LOCAL_TOOLS } from "../local/tools.ts";
 import { PEER_TOOLS } from "../peers/tools.ts";
+import { ROUTINE_TOOLS } from "../routines/tools.ts";
 import { redact } from "../secrets.ts";
-import type { LocalAction, LocalMachine, LocalResult, PeerAccess } from "../types.ts";
+import type { LocalAction, LocalMachine, LocalResult, PeerAccess, RoutineAccess, RunCallbacks } from "../types.ts";
 import {
   CARD_KINDS,
   type CardAnswer,
@@ -45,6 +46,8 @@ export interface ToolContext {
   local?(action: LocalAction): Promise<LocalResult>;
   /** The user's other bots (#131). */
   peers?: PeerAccess;
+  /** The bot's routines (#33), with the run's approval cards: each change asks the user. */
+  routines?: { access: RoutineAccess; requestApproval: RunCallbacks["requestApproval"] };
 }
 
 /** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
@@ -55,6 +58,8 @@ export interface RunShape {
   local?: LocalMachine;
   /** The run can reach the user's other bots (#131). */
   peers?: boolean;
+  /** The run can change the bot's routines (#33). */
+  routines?: boolean;
 }
 
 export interface ToolResult {
@@ -549,6 +554,27 @@ export const peerTools: Tool[] = PEER_TOOLS.map((def) => ({
   },
 }));
 
+/**
+ * The routine tools (#33). "Read-only" to the loop: each change asks the user on its own card, which says what the
+ * routine will do, so the loop's card would ask twice.
+ */
+export const routineTools: Tool[] = ROUTINE_TOOLS.map((def) => ({
+  spec: { name: def.name, description: def.description(undefined), inputSchema: inputSchema(def) },
+  readOnly: true,
+  available: (run) => run.routines === true,
+  summarize: (input) => def.summary(input),
+  async run(input, ctx) {
+    const r = ctx.routines
+      ? await def.call(
+          input,
+          { routines: ctx.routines.access, requestApproval: ctx.routines.requestApproval },
+          ctx.signal,
+        )
+      : { ok: false, text: "Routines aren't available in this run." };
+    return { ok: r.ok, output: r.text };
+  },
+}));
+
 /** The bot tools never ask; a call that somehow did is refused. */
 const noApproval = async () => ({ allow: false as const, reason: "This tool can't ask for approval." });
 
@@ -556,6 +582,7 @@ export function defaultTools(): Tool[] {
   return [
     ...localTools,
     ...peerTools,
+    ...routineTools,
     readFileTool,
     listFilesTool,
     searchFilesTool,

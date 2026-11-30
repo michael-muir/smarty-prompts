@@ -168,7 +168,7 @@ test("peers: the bot tools are offered with peers, the computer tools with a com
     ["list_bots", "read_bot_chat", "message_bot"],
   );
   assert.deepEqual(offeredTools({}), []);
-  assert.equal(HOSTED_TOOLS.length, 8);
+  assert.equal(HOSTED_TOOLS.length, 12, "the computer, bot and routine tools");
 });
 
 test("peers: the tools check their inputs before asking the gateway", async () => {

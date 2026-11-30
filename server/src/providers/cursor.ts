@@ -44,7 +44,14 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import { type HostedTool, hostedToolNamed, inputSchema, offeredTools, type ToolAccess } from "../hosted-tools.ts";
+import {
+  type HostedTool,
+  hostedAccess,
+  hostedToolNamed,
+  inputSchema,
+  offeredTools,
+  type ToolAccess,
+} from "../hosted-tools.ts";
 import { containerRoute, httpRoute, type McpRoute } from "../local/mcp-route.ts";
 import { LOCAL_SERVER } from "../local/tools.ts";
 import type {
@@ -742,9 +749,5 @@ export function outcomeOf(stopReason: string, sessionId: string | undefined): Ru
 
 /** What this run's hosted tools reach (#114, #131). */
 function toolAccess(req: RunRequest, cb: RunCallbacks): ToolAccess {
-  return {
-    ...(req.local ? { local: req.local } : {}),
-    ...(req.peers ? { peers: req.peers } : {}),
-    requestApproval: cb.requestApproval,
-  };
+  return hostedAccess(req, cb.requestApproval);
 }

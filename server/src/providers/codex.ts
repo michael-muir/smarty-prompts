@@ -25,7 +25,7 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import { callHostedTool, HOSTED_TOOLS, hostedToolNamed, inputSchema } from "../hosted-tools.ts";
+import { callHostedTool, HOSTED_TOOLS, hostedAccess, hostedToolNamed, inputSchema } from "../hosted-tools.ts";
 import type {
   AgentProvider,
   LocalMachine,
@@ -318,11 +318,7 @@ export class CodexProvider implements AgentProvider {
           const r = await callHostedTool(
             str(params.tool),
             isRecord(params.arguments) ? params.arguments : {},
-            {
-              ...(req.local ? { local: req.local } : {}),
-              ...(req.peers ? { peers: req.peers } : {}),
-              requestApproval: cb.requestApproval,
-            },
+            hostedAccess(req, cb.requestApproval),
             req.signal,
           );
           return { contentItems: [{ type: "inputText", text: r.text }], success: r.ok };

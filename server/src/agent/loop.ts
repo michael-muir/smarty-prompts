@@ -233,6 +233,7 @@ export class LoopProvider implements AgentProvider {
         ...(req.secrets ? { secrets: req.secrets } : {}),
         ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
         ...(req.peers ? { peers: req.peers } : {}),
+        ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
       });
       cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
       return result(r.output, !r.ok);
@@ -256,6 +257,7 @@ const runShape = (req: RunRequest): RunShape => ({
   inContainer: req.sandbox !== undefined,
   ...(req.local ? { local: req.local.machine } : {}),
   ...(req.peers ? { peers: true } : {}),
+  ...(req.routines ? { routines: true } : {}),
 });
 
 function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {

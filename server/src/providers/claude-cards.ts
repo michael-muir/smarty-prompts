@@ -18,7 +18,7 @@ import {
 import { type HostedTool, offeredTools, type ToolAccess } from "../hosted-tools.ts";
 import { callLocalTool, type LocalToolDef } from "../local/tools.ts";
 import { redact } from "../secrets.ts";
-import type { CardKind, LocalAccess, PeerAccess, RunCallbacks, SandboxRef } from "../types.ts";
+import type { CardKind, LocalAccess, PeerAccess, RoutineAccess, RunCallbacks, SandboxRef } from "../types.ts";
 
 export const CARD_SERVER = "smarty";
 /** The names Claude Code gives the tools. Showing a card changes nothing, so these two are allowed without asking. */
@@ -150,6 +150,8 @@ export interface AppToolsOptions {
   local?: LocalAccess;
   /** The user's other bots (#131). */
   peers?: PeerAccess;
+  /** The bot's routines (#33). */
+  routines?: RoutineAccess;
   requestApproval?: RunCallbacks["requestApproval"];
 }
 
@@ -167,6 +169,7 @@ export function appTools({
   secrets,
   local,
   peers,
+  routines,
   requestApproval,
 }: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
@@ -219,7 +222,12 @@ export function appTools({
   // (or a rule allows), and a bot that gets a message asks the user itself.
   const hostedNames: string[] = [];
   if (requestApproval) {
-    const access: ToolAccess = { ...(local ? { local } : {}), ...(peers ? { peers } : {}), requestApproval };
+    const access: ToolAccess = {
+      ...(local ? { local } : {}),
+      ...(peers ? { peers } : {}),
+      ...(routines ? { routines } : {}),
+      requestApproval,
+    };
     for (const def of offeredTools(access)) {
       tools.push(
         tool(def.name, def.description(local?.machine), zodShape(def.params), hostedTool(def, access, signal)),
