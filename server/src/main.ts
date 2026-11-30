@@ -1,5 +1,5 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { BotRegistry } from "./bots.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts";
@@ -13,6 +13,7 @@ import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
+import { chooseSecretBackend, FileKeyStore, FileSecretStore, probeKeychain, SecretFile } from "./secret-file.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { ComputerStatus } from "./types.ts";
@@ -25,7 +26,11 @@ const port = Number(process.env.PORT || 8787);
 
 const bots = new BotRegistry(dataDir);
 const store = new TranscriptStore(dataDir);
-const credentials = new Credentials(new KeychainKeyStore());
+// Keys and bot secrets: the OS keychain, or an encrypted file on a Linux machine without one (#118).
+const secretBackend = chooseSecretBackend(process.env, process.platform, probeKeychain);
+const secretFile = secretBackend.backend === "file" ? new SecretFile(join(dataDir, "secrets")) : undefined;
+if (secretFile) console.log(`Keys and bot secrets: an encrypted file in the data folder (${secretBackend.why})`);
+const credentials = new Credentials(secretFile ? new FileKeyStore(secretFile) : new KeychainKeyStore());
 
 // Each bot's computer: its own container when Docker or Podman is there and running, else a plain folder.
 const cli = new ContainerCli();
@@ -60,7 +65,13 @@ console.log(
 );
 const providers = defaultProviders(dataDir, credentials);
 const modelLists = new ModelLists(providers);
-const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(new KeychainSecretStore()));
+const gateway = new Gateway(
+  bots,
+  store,
+  providers,
+  computers,
+  new BotSecrets(secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore()),
+);
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const server = createHttpServer({
