@@ -134,11 +134,15 @@ function sideOf(entry: TranscriptEntry): Side | null {
   }
 }
 
-/** Bubbles and status rows on the same side join into one group; cards and notices stand alone. */
+/**
+ * Bubbles and status rows on the same side join into one group; cards and notices stand alone, and so does a message
+ * from another bot (issue 131), which isn't the user's.
+ */
 function joins(entry: TranscriptEntry | "thinking"): boolean {
   if (entry === "thinking") return true;
-  const kind = entry.body.kind;
-  return kind === "assistant_text" || kind === "user_message" || kind === "status";
+  const b = entry.body;
+  if (b.kind === "user_message") return b.from === undefined;
+  return b.kind === "assistant_text" || b.kind === "status";
 }
 
 /** True while the latest run is going and nothing in it is visibly happening yet (streaming, running, asking). */
