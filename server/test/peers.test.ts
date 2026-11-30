@@ -387,3 +387,24 @@ test("peers: stopping the sender stops its wait, not the receiver's run", async 
     t.cleanup();
   }
 });
+
+test("peers: a busy bot with no message of its own (a resumed run) reads as carrying on", () => {
+  const text = statusList([bot("nova", "Nova")], "x", undefined, () => ({ running: true }), 0);
+  assert.match(text, /Nova \(id "nova"; fake\): working \(carrying on with its last task\)$/);
+});
+
+test("peers: a message from another bot can't be rolled back to", async () => {
+  const t = setup();
+  try {
+    t.provider.scripts.set("nova", async (req) => {
+      await peersOf(req).message("starry", "hello", { wait: true, signal: req.signal });
+      return { status: "finished" };
+    });
+    await (await t.gateway.sendMessage("nova", "say hi to Starry")).done;
+    const fromNova = t.store.list("starry").find((e) => e.body.kind === "user_message");
+    assert.ok(fromNova);
+    assert.throws(() => t.gateway.rollBack("starry", fromNova.id), /Only a message you sent/);
+  } finally {
+    t.cleanup();
+  }
+});

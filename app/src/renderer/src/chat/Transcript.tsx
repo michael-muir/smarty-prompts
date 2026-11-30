@@ -91,7 +91,10 @@ export function Transcript({
     const lastEntry = entries.at(-1);
     const last =
       pending.at(-1)?.nonce ??
-      (lastEntry?.body.kind === "user_message" ? (lastEntry.body.clientNonce ?? lastEntry.id) : undefined);
+      // Not a message from another bot (issue 131): that isn't the user's, and mustn't pull them away from what they read.
+      (lastEntry?.body.kind === "user_message" && !lastEntry.body.from
+        ? (lastEntry.body.clientNonce ?? lastEntry.id)
+        : undefined);
     if (last !== undefined && last !== lastSent.current) {
       lastSent.current = last;
       following.current = true;

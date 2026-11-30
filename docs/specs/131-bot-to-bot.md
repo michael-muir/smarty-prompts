@@ -156,6 +156,15 @@ The review's new "peers" screen shows Nova's message with "From Nova" and Nova's
 
 ## Risks and open questions
 
+- **No card for messaging a bot.** CLAUDE.md asks for an approval card or a standing grant for anything outside the
+  bot's workspace. Messaging another bot is treated as a standing grant: it stays among the user's own bots in the
+  app, everything it causes shows in that bot's chat, and the receiver's own cards still guard anything that acts
+  outside its workspace.
+- **Resuming resets the chain.** A resumed run (#22) and a thread reply start at hop 0. Both need the user (the
+  Resume button, a message), so they're a new chain, not a continued one.
+- **Cursor in a container** now starts its relay on every run, for the bot tools. When the relay can't start, the run
+  goes on without the tools after up to 20 s. The bot image always has Python (checked by `verify-image`).
+
 - Codex threads started before this change don't get the tools until the conversation starts fresh.
 - Two bots could keep messaging each other while each is idle, one hop at a time. The chain limit stops a chain started
   from one message, and each new chain needs the user.

@@ -538,7 +538,8 @@ export class Gateway {
   rollBack(botId: string, entryId: string): { text: string } {
     const bot = this.idleBot(botId);
     const target = this.store.get(botId, entryId);
-    if (target?.body.kind !== "user_message" || target.hidden) {
+    // Not a message another bot sent (#131): rolling back would put its words in the user's composer as theirs.
+    if (target?.body.kind !== "user_message" || target.body.from || target.hidden) {
       throw new BotRuleError("Only a message you sent can be rolled back to.");
     }
     const { threadId } = target;

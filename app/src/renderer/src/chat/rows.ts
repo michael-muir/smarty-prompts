@@ -190,7 +190,8 @@ function actionsFor(entry: TranscriptEntry, thread: string | undefined): RowActi
   const kind = entry.body.kind;
   if (kind !== "user_message" && kind !== "assistant_text") return undefined;
   if (thread !== undefined && entry.id === thread) return undefined;
-  const mine = kind === "user_message";
+  // A message from another bot (issue 131) is in the user's column but isn't theirs to roll back.
+  const mine = kind === "user_message" && entry.body.from === undefined;
   return { react: true, thread: thread === undefined, copy: true, rollBack: mine, rate: !mine };
 }
 

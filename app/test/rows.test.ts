@@ -80,6 +80,8 @@ test("rows: a message from another bot (#131) stands alone, not grouped with the
     "user_message:single:group",
     "user_message:single:group",
   ]);
+  const actions = rows.flatMap((r) => (r.type === "entry" && r.actions ? [r.actions.rollBack] : []));
+  assert.deepEqual(actions, [true, false, true], "a bot's message isn't the user's to roll back");
 });
 
 test("rows: notices and errors sit in the center; running, finished and failed runs are hidden", () => {

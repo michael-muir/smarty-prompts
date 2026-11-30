@@ -50,7 +50,9 @@ export function statusList(
     ].filter(Boolean);
     const ai = bot.model ? `${bot.provider}, ${modelLabel(bot.model)}` : bot.provider;
     const doing = s.running
-      ? `working on: "${clip(s.workingOn ?? "", 160)}"`
+      ? s.workingOn
+        ? `working on: "${clip(s.workingOn, 160)}"`
+        : "working (carrying on with its last task)"
       : `idle${s.lastRun ? `; its last task ${LAST_RUN[s.lastRun]}` : ""}`;
     const active = s.lastActive !== undefined ? `; last active ${ago(s.lastActive, now)}` : "";
     return `- ${bot.name} (id "${bot.id}"; ${ai}${who.length ? `; ${who.join(", ")}` : ""}): ${doing}${active}`;
