@@ -4,13 +4,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UpdateController, type UpdateDeps } from "../src/main/update-controller.ts";
 import { offReason } from "../src/main/update-plan.ts";
-import { sidebarUpdate, type UpdateStatus, updateButton, updateText } from "../src/shared/updates.ts";
+import {
+  restartWarning,
+  sidebarUpdate,
+  type UpdateStatus,
+  updateButton,
+  updatePill,
+  updateText,
+} from "../src/shared/updates.ts";
 
 const MIN = 60_000;
 
 test("updates: the status line, button and sidebar label for each state", () => {
   const now = 100 * MIN;
-  const cases: [UpdateStatus, string, string | undefined, string | undefined][] = [
+  const cases: [UpdateStatus, string, string | undefined, ReturnType<typeof sidebarUpdate>][] = [
     [{ state: "off", why: "dev" }, "Updates are off in development builds.", undefined, undefined],
     [
       { state: "off", why: "package" },
@@ -26,19 +33,19 @@ test("updates: the status line, button and sidebar label for each state", () => 
       { state: "downloading", version: "0.2.0", percent: 41.7 },
       "Downloading version 0.2.0 (41%)…",
       undefined,
-      undefined,
+      { label: "Downloading update 0.2.0: 41%", percent: 41 },
     ],
     [
       { state: "ready", version: "0.2.0" },
       "Version 0.2.0 is ready. Restart to install it.",
       "restart",
-      "Update ready: version 0.2.0",
+      { label: "Update ready: version 0.2.0" },
     ],
     [
       { state: "available", version: "0.2.0", url: "https://github.com/x" },
       "Version 0.2.0 is out.",
       "download",
-      "New version out: 0.2.0",
+      { label: "New version out: 0.2.0" },
     ],
     [
       { state: "failed", checkedAt: now },
@@ -50,7 +57,7 @@ test("updates: the status line, button and sidebar label for each state", () => 
   for (const [status, text, button, sidebar] of cases) {
     assert.equal(updateText(status, now), text, status.state);
     assert.equal(updateButton(status), button, status.state);
-    assert.equal(sidebarUpdate(status), sidebar, status.state);
+    assert.deepEqual(sidebarUpdate(status), sidebar, status.state);
   }
   assert.equal(
     updateText({ state: "downloading", version: "1", percent: Number.NaN }, now),
@@ -199,4 +206,50 @@ test("updates: a release already found (macOS) stays on show through a check, ev
   assert.equal(h.checks(), 1);
   assert.deepEqual(h.statuses, [found]);
   assert.deepEqual(h.c.status, found);
+});
+
+test("updates: the pill shows progress, then Restart; hiding one step of one version hides only that (issue 136)", () => {
+  const none = new Set<string>();
+  const downloading: UpdateStatus = { state: "downloading", version: "0.2.0", percent: 41.7 };
+  const ready: UpdateStatus = { state: "ready", version: "0.2.0" };
+  assert.deepEqual(updatePill(downloading, none), { key: "downloading:0.2.0", text: "Updating", percent: 41 });
+  assert.deepEqual(updatePill(ready, none), {
+    key: "ready:0.2.0",
+    text: "Update ready",
+    action: { kind: "restart", label: "Restart" },
+  });
+  assert.deepEqual(updatePill({ state: "available", version: "0.2.0", url: "https://github.com/r" }, none)?.action, {
+    kind: "download",
+    label: "Download",
+  });
+  for (const s of [{ state: "idle" }, { state: "checking" }, { state: "current", checkedAt: 0 }] as UpdateStatus[]) {
+    assert.equal(updatePill(s, none), undefined, s.state);
+  }
+  const hid = new Set(["downloading:0.2.0"]);
+  assert.equal(updatePill(downloading, hid), undefined);
+  assert.ok(updatePill(ready, hid), "hiding the download still shows Update ready once");
+  assert.equal(updatePill(ready, new Set(["ready:0.2.0"])), undefined);
+  assert.ok(updatePill({ ...downloading, version: "0.3.0" }, hid), "a new version shows again");
+});
+
+test("updates: Restart asks first only while bots are working", () => {
+  assert.equal(restartWarning([]), undefined);
+  assert.equal(restartWarning(["Nova"]), "Nova is still working. Restarting stops it; it can resume afterwards.");
+  assert.equal(
+    restartWarning(["Nova", "Pixel"]),
+    "Nova and Pixel are still working. Restarting stops them; they can resume afterwards.",
+  );
+  assert.equal(
+    restartWarning(["Nova", "Pixel", "Comet"]),
+    "3 bots are still working. Restarting stops them; they can resume afterwards.",
+  );
+});
+
+test("updates: install says whether it started, and a second Restart doesn't start another", () => {
+  const h = harness();
+  assert.equal(h.c.install(), false, "nothing to install");
+  h.c.event({ kind: "downloaded", version: "0.2.0" });
+  assert.equal(h.c.install(), true);
+  assert.equal(h.c.install(), true);
+  assert.equal(h.installed.length, 1);
 });

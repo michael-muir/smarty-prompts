@@ -172,7 +172,7 @@ function registerFixtures(): void {
     const open = checkStreamOpen(raw);
     if (!open) return;
     const send = (payload: unknown) => event.sender.send(CHANNELS.streamEvent, open.id, payload);
-    if (open.topic === "activity") send({ kind: "activity", bots: REVIEW_ACTIVITY });
+    if (open.topic === "activity") send({ kind: "activity", bots: scene.activity ?? REVIEW_ACTIVITY });
     else for (const entry of scene.entries) send({ kind: "entry", entry });
     send({ kind: "state", state: "live" });
   });

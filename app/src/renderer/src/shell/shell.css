@@ -949,3 +949,113 @@
     columns: 1;
   }
 }
+
+/* The update pill (issue 136): a zero-height row above the composer, so the pill floats just over it. */
+.update-pill-row {
+  position: relative;
+  height: 0;
+  margin-right: var(--space-4);
+}
+
+.update-pill {
+  position: absolute;
+  left: 0;
+  bottom: var(--space-2);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2-5);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  white-space: nowrap;
+}
+
+/* A native progress bar, drawn as a thin track and fill. */
+.update-pill-bar {
+  appearance: none;
+  width: var(--size-update-bar);
+  height: var(--space-0-5);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-strong);
+  overflow: hidden;
+}
+
+.update-pill-bar::-webkit-progress-bar {
+  background: var(--color-surface-strong);
+}
+
+.update-pill-bar::-webkit-progress-value {
+  background: var(--color-accent);
+  border-radius: var(--radius-full);
+  transition: width var(--duration-base) var(--ease-out);
+}
+
+.update-pill-action {
+  padding: var(--space-0-5) var(--space-2-5);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-contrast);
+  color: var(--color-on-contrast);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.update-pill-hide {
+  display: grid;
+  place-items: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.update-pill-hide:hover {
+  background: var(--color-fill-hover);
+  color: var(--color-text);
+}
+
+.update-pill-hide .icon {
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+/* The sidebar update button's download ring: the track, then the share downloaded. */
+.update-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.update-ring-track {
+  stroke: var(--color-surface-strong);
+}
+
+.update-ring-fill {
+  stroke: var(--color-accent);
+  transition: stroke-dashoffset var(--duration-base) var(--ease-out);
+}
+
+.sidebar-icon-button.update-button {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-pill-bar::-webkit-progress-value,
+  .update-ring-fill {
+    transition: none;
+  }
+}

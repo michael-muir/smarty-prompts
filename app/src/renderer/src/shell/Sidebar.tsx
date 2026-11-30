@@ -16,6 +16,10 @@ import {
   workingButton,
 } from "./sidebar-state.ts";
 
+/** The update ring's radius in its 28-unit box, and its length. */
+const RING_R = 12.5;
+const RING_LENGTH = 2 * Math.PI * RING_R;
+
 /** Menu actions that open a confirmation instead of acting at once. */
 const OPENS_DIALOG: ReadonlySet<MenuAction> = new Set(["delete", "start-fresh"]);
 
@@ -41,8 +45,8 @@ export function Sidebar({
   connection: { state: "pending" | "ok" | "failed"; text: string };
   onSelect(botId: string): void;
   onOpenSettings(): void;
-  /** The update button's label when there's an update to act on (issue 134); undefined hides it. */
-  update: string | undefined;
+  /** The update button while one downloads (with its ring) or is ready (issues 134, 136); undefined hides it. */
+  update: { label: string; percent?: number } | undefined;
   onOpenUpdates(): void;
   /** Opens Create New Bot. */
   onNewBot(): void;
@@ -151,10 +155,26 @@ export function Sidebar({
           <button
             type="button"
             className="sidebar-icon-button update-button"
-            aria-label={update}
-            title={update}
+            aria-label={update.label}
+            title={update.label}
             onClick={onOpenUpdates}
           >
+            {update.percent !== undefined && (
+              <svg className="update-ring" viewBox="0 0 28 28" aria-hidden="true">
+                <circle className="update-ring-track" cx="14" cy="14" r={RING_R} fill="none" strokeWidth="2" />
+                <circle
+                  className="update-ring-fill"
+                  cx="14"
+                  cy="14"
+                  r={RING_R}
+                  fill="none"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_LENGTH}
+                  strokeDashoffset={RING_LENGTH * (1 - update.percent / 100)}
+                />
+              </svg>
+            )}
             <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
               {UPDATE_ICON}
             </svg>
