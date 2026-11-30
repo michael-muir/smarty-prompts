@@ -45,8 +45,11 @@ The work lands in two pull requests: the gateway (scheduler, webhooks, API, bot 
 in the same secret store as bot secrets (the OS keychain, or the encrypted file on Linux without one), under
 `routine-webhook:<routineId>`.
 
-- **Name:** 1–60 characters. **Prompt** (what to do): 1–4,000 characters.
-- **Schedule:** optional. A routine without one runs only from its webhook or Run now.
+- **Name:** 1–60 characters, different from the bot's other routines (ignoring case). **Prompt** (what to do):
+  1–4,000 characters.
+- **Something starts it:** a schedule, a webhook or both. A routine with neither is refused, as is a change that
+  would leave it with neither.
+- **Schedule:** optional when it has a webhook. Run now works on any routine.
 - **Webhook:** on or off. Turning it on makes a new token, so the old URL stops working. Turning it off deletes
   the token.
 - A bot's routines go when the bot is deleted, with their tokens.
@@ -60,7 +63,8 @@ week 0 and 7 are Sunday. When day of month and day of week are both restricted, 
 - `parseSchedule(text)` gives a schedule or a plain error ("The hour must be 0 to 23").
 - `nextRun(schedule, after)`: the first time after `after`, or undefined when there's none in the next 5 years
   (`0 0 31 2 *`).
-- **No more often than every 5 minutes:** a schedule whose next 50 times have two closer than 5 minutes is refused.
+- **No more often than every 5 minutes:** a schedule with two minutes closer than 5 apart in an hour it runs (or
+  across consecutive hours it runs) is refused.
   Each run costs model time, and a bot can create routines.
 - `describeSchedule` says it in words for the common shapes: "Every hour at :30", "Every day at 9:00",
   "Weekdays at 9:00", "Mondays at 9:00", "Mondays and Thursdays at 18:30", "On the 1st of each month at 9:00",
