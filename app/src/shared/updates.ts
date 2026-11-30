@@ -87,6 +87,7 @@ export interface UpdatePill {
    * there's something to do; a new version shows again.
    */
   key: string;
+  /** Announced when it changes; the percentage is shown after it but not announced, which would chatter. */
   text: string;
   percent?: number;
   action?: { kind: "restart" | "download"; label: string };
@@ -102,7 +103,7 @@ function pillFor(status: UpdateStatus): UpdatePill | undefined {
   switch (status.state) {
     case "downloading": {
       const percent = Math.floor(clampPercent(status.percent));
-      return { key: `downloading:${status.version}`, text: `Updating · ${percent}%`, percent };
+      return { key: `downloading:${status.version}`, text: "Updating", percent };
     }
     case "ready":
       return {

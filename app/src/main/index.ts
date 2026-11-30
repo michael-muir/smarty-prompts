@@ -247,7 +247,7 @@ registerIpc({
   updates: {
     status: () => updates?.status ?? { state: "idle" },
     check: async () => updates?.check(),
-    install: () => updates?.install(),
+    install: () => updates?.install() ?? false,
   },
   isOwnPage,
   onReady: (botCount) => {

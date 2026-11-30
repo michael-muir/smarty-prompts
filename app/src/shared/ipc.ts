@@ -174,7 +174,8 @@ export interface DesktopApi {
     /** Runs a check; its progress comes through onStatus. */
     check(): Promise<void>;
     /** Restarts to install a downloaded update, or opens the release page on macOS. */
-    install(): Promise<void>;
+    /** False when there's no update to install any more. */
+    install(): Promise<boolean>;
     onStatus(listener: (status: UpdateStatus) => void): () => void;
   };
   /** The window going into full screen or out of it. Returns a function that stops listening. */

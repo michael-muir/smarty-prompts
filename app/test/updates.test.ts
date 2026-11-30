@@ -212,7 +212,7 @@ test("updates: the pill shows progress, then Restart; hiding one step of one ver
   const none = new Set<string>();
   const downloading: UpdateStatus = { state: "downloading", version: "0.2.0", percent: 41.7 };
   const ready: UpdateStatus = { state: "ready", version: "0.2.0" };
-  assert.deepEqual(updatePill(downloading, none), { key: "downloading:0.2.0", text: "Updating · 41%", percent: 41 });
+  assert.deepEqual(updatePill(downloading, none), { key: "downloading:0.2.0", text: "Updating", percent: 41 });
   assert.deepEqual(updatePill(ready, none), {
     key: "ready:0.2.0",
     text: "Update ready",
@@ -243,4 +243,13 @@ test("updates: Restart asks first only while bots are working", () => {
     restartWarning(["Nova", "Pixel", "Comet"]),
     "3 bots are still working. Restarting stops them; they can resume afterwards.",
   );
+});
+
+test("updates: install says whether it started, and a second Restart doesn't start another", () => {
+  const h = harness();
+  assert.equal(h.c.install(), false, "nothing to install");
+  h.c.event({ kind: "downloaded", version: "0.2.0" });
+  assert.equal(h.c.install(), true);
+  assert.equal(h.c.install(), true);
+  assert.equal(h.installed.length, 1);
 });

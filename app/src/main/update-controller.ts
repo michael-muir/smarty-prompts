@@ -33,6 +33,7 @@ export class UpdateController {
   #status: UpdateStatus;
   #stopTimer: (() => void) | undefined;
   #announced: string | undefined;
+  #installing = false;
   readonly #deps: UpdateDeps;
   readonly #everyMs: number;
 
@@ -72,9 +73,19 @@ export class UpdateController {
     }
   }
 
-  /** Restart to install, or open the release page; nothing otherwise. */
-  install(): void {
-    if (this.#status.state === "ready" || this.#status.state === "available") this.#deps.install(this.#status);
+  /**
+   * Restart to install, or open the release page. False when there's nothing to install (the status moved on), so
+   * the app can say so. A second Restart while the first is under way does nothing more.
+   */
+  install(): boolean {
+    const s = this.#status;
+    if (s.state !== "ready" && s.state !== "available") return false;
+    if (s.state === "ready") {
+      if (this.#installing) return true;
+      this.#installing = true;
+    }
+    this.#deps.install(s);
+    return true;
   }
 
   event(e: UpdaterEvent): void {

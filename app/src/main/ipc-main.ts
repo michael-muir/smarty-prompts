@@ -95,7 +95,8 @@ export interface IpcDeps {
   updates: {
     status(): UpdateStatus;
     check(): Promise<void>;
-    install(): void;
+    /** False when there's no update to install. */
+    install(): boolean;
   };
   /** Only frames showing the app's own page may use the API. */
   isOwnPage(url: string): boolean;
@@ -141,7 +142,7 @@ export function registerIpc(deps: IpcDeps): void {
 
   ipcMain.handle(CHANNELS.updatesInstall, (event) => {
     if (!trusted(event)) throw new Error("Refused: not the app's page");
-    deps.updates.install();
+    return deps.updates.install();
   });
 
   ipcMain.handle(CHANNELS.call, async (event, name: unknown, args: unknown): Promise<CallResult<unknown>> => {

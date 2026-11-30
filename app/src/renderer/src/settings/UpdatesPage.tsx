@@ -29,8 +29,8 @@ export function UpdatesPage({
   version: string | null | undefined;
   status: UpdateStatus;
   onChange(patch: Partial<AppSettings>): void;
-  /** Restart to Update: the app asks first if bots are working (issue 136). */
-  onRestart(): void;
+  /** Restart to Update: the app asks first if bots are working (issue 136). Rejects with a message to show. */
+  onRestart(): Promise<void>;
 }) {
   const [error, setError] = useState<string>();
   // "Checked 5 min ago" moves on while the page is open.
@@ -48,7 +48,7 @@ export function UpdatesPage({
   const act = () => {
     setError(undefined);
     if (button === "restart") {
-      onRestart();
+      onRestart().catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
       return;
     }
     const run = button === "check" ? window.desktop.updates.check() : window.desktop.updates.install();

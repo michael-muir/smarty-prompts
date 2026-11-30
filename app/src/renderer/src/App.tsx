@@ -151,26 +151,49 @@ export function App() {
 
   const shownPill = updatePill(updateStatus, hiddenPills);
 
-  /** Installs a downloaded update, or (macOS) opens its download. */
+  /** An install under way: a double click mustn't start a second. */
+  const installing = useRef(false);
+
+  /** Installs a downloaded update, or (macOS) opens its download. Rejects with a message to show. */
   const installUpdate = useCallback(async () => {
+    if (installing.current) return;
+    installing.current = true;
+    let started: boolean;
     try {
-      await window.desktop.updates.install();
+      started = await window.desktop.updates.install();
     } catch (err) {
       console.warn("Couldn't start the update:", err);
       throw new Error("Couldn't start the update. Try again in a moment.");
+    } finally {
+      installing.current = false;
     }
+    if (!started) throw new Error("That update isn't ready any more. Check for updates in Settings.");
   }, []);
 
-  /** Restart to Update, from the pill or Settings: asks first while bots are working, since a restart stops them. */
-  const restartToUpdate = useCallback(() => {
+  /** Where focus was when the restart confirmation opened, to give it back on Cancel. */
+  const beforeRestart = useRef<Element | null>(null);
+
+  /**
+   * Restart to Update, from the pill or Settings: asks first while bots are working, since a restart stops them.
+   * Rejects (with a message) only when it tried to install at once and couldn't; the caller shows it where it is.
+   */
+  const restartToUpdate = useCallback(async () => {
     const working = bots.filter((b) => activityNow.current.some((a) => a.botId === b.id && a.running));
     const text = restartWarning(working.map((b) => b.name));
-    if (!text) {
-      installUpdate().catch((err: unknown) => setError(message(err)));
-      return;
-    }
+    if (!text) return installUpdate();
+    beforeRestart.current = document.activeElement;
     setRestarting({ text, busy: false });
   }, [bots, installUpdate]);
+
+  // The update moved on (a new check, a failure) while the confirmation was open: there's nothing to restart for.
+  useEffect(() => {
+    if (updateStatus.state !== "ready") setRestarting(undefined);
+  }, [updateStatus]);
+
+  /** A failure from the pill's button, shown above the chat until the update status changes. */
+  const [pillError, setPillError] = useState<string>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears on each new status, by design.
+  useEffect(() => setPillError(undefined), [updateStatus]);
 
   useEffect(() => {
     window.desktop.settings.get().then(
@@ -367,7 +390,8 @@ export function App() {
     return [...top, ...rest];
   }, [bots]);
   const onboarding = settingsLoaded && !settings.onboarded;
-  const anyDialog = paletteOpen || shortcutsOpen || creating || !!deleting || !!freshening || !!settingsOpen;
+  const anyDialog =
+    paletteOpen || shortcutsOpen || creating || !!deleting || !!freshening || !!settingsOpen || !!restarting;
 
   // The app's keyboard shortcuts (#23): one listener, only while no dialog is open (a dialog keeps its keys).
   useEffect(() => {
@@ -485,7 +509,7 @@ export function App() {
             {connection.error}
           </p>
         )}
-        {[error, activityError, renameError, botError].map(
+        {[error, activityError, renameError, botError, pillError].map(
           (text) =>
             text && (
               <p key={text} className="banner" role="alert">
@@ -508,8 +532,8 @@ export function App() {
                 <UpdatePill
                   pill={shownPill}
                   onAction={() => {
-                    if (shownPill.action?.kind === "restart") restartToUpdate();
-                    else installUpdate().catch((err: unknown) => setError(message(err)));
+                    const run = shownPill.action?.kind === "restart" ? restartToUpdate() : installUpdate();
+                    run.catch((err: unknown) => setPillError(message(err)));
                   }}
                   onHide={() => setHiddenPills((keys) => new Set([...keys, shownPill.key]))}
                 />
@@ -634,7 +658,12 @@ export function App() {
               setRestarting((r) => r && { ...r, busy: false, error: message(err) }),
             );
           }}
-          onCancel={() => setRestarting(undefined)}
+          onCancel={() => {
+            setRestarting(undefined);
+            // Back to what opened it (the pill, or Settings' button), so Settings keeps its keyboard handling.
+            const back = beforeRestart.current;
+            if (back instanceof HTMLElement && back.isConnected) back.focus();
+          }}
         />
       )}
     </div>

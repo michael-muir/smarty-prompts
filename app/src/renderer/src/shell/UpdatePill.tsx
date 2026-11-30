@@ -8,13 +8,11 @@ export function UpdatePill({ pill, onAction, onHide }: { pill: Pill; onAction():
       <div className="update-pill">
         {/* Announced when it appears and when it turns to "Update ready", not at every percent. */}
         <span>
-          <span role="status">{pill.percent === undefined ? pill.text : "Updating"}</span>
+          <span role="status">{pill.text}</span>
           {pill.percent !== undefined && <span aria-hidden="true"> · {pill.percent}%</span>}
         </span>
         {pill.percent !== undefined && (
-          <>
-            <progress className="update-pill-bar" max={100} value={pill.percent} aria-hidden="true" />
-          </>
+          <progress className="update-pill-bar" max={100} value={pill.percent} aria-hidden="true" />
         )}
         {pill.action && (
           <button type="button" className="update-pill-action" onClick={onAction}>
