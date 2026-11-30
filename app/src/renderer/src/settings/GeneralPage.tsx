@@ -1,6 +1,7 @@
-// Settings › General: appearance and typing, and the one system option that needs a restart.
+// Settings › General: appearance and typing, the one system option that needs a restart, and the app's version.
 import type { AppSettings, ThemeSetting } from "../../../shared/settings.ts";
 import { Row, Section, Select, Switch } from "./controls.tsx";
+import { versionText } from "./settings-state.ts";
 
 const THEMES = [
   { value: "system", label: "Follow System" },
@@ -10,9 +11,12 @@ const THEMES = [
 
 export function GeneralPage({
   settings,
+  version,
   onChange,
 }: {
   settings: AppSettings;
+  /** Undefined while it's still being read. */
+  version: string | undefined;
   onChange(patch: Partial<AppSettings>): void;
 }) {
   const sendKey = navigator.platform.startsWith("Mac") ? "⌘+Enter" : "Ctrl+Enter";
@@ -53,6 +57,11 @@ export function GeneralPage({
             checked={settings.hardwareAcceleration}
             onChange={(hardwareAcceleration) => onChange({ hardwareAcceleration })}
           />
+        </Row>
+      </Section>
+      <Section title="About">
+        <Row label="Version">
+          <span className="settings-value">{versionText(version)}</span>
         </Row>
       </Section>
     </>

@@ -107,3 +107,15 @@ On Windows:
    check: the installer replaces `resources/server` on quit, and the gateway's own processes must be gone by then. After merging, tag `v0.1.0-rc.1`, publish its
    draft, install it, then tag `rc.2`. The installed rc.1 should download rc.2 and install it on quit (Windows,
    AppImage); on macOS it should show the notice.
+
+### Self-update check (2026-11-29, Windows, owner's machine)
+
+rc.1 was installed, then the rc.2 release was published.
+
+- The running rc.1 downloaded rc.2 within a minute of the release, into `%LOCALAPPDATA%\smarty-prompts-app-updater\pending`.
+- Windows' notification records hold the notice "SmartyPrompts update ready. Version 0.1.0-rc.2 installs the next time
+  you quit SmartyPrompts." twice. The owner didn't see the banner; it went to the notification centre.
+- The owner quit during a bot's answer. The installer replaced the app at 20:53, and Windows now lists
+  "SmartyPrompts 0.1.0-rc.2".
+- The owner reopened it, and the chat left mid-answer was still there.
+- There was no way to see the version in the app; #129 adds it to Settings.

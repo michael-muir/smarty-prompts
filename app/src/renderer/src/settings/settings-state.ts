@@ -5,6 +5,9 @@ import type { ComputerStatus, ProviderId, ProviderSummary } from "../../../../..
 /** Local servers whose address can be changed (OpenAI-compatible, on this machine or the network). */
 const SERVERS: readonly ProviderId[] = ["ollama", "lmstudio"];
 
+/** The version row's text: the number, or a placeholder while it's still being read. */
+export const versionText = (version: string | undefined): string => version || "…";
+
 export const takesServerAddress = (id: ProviderId): boolean => SERVERS.includes(id);
 
 /** Listed but not usable yet: not local, no key to add, and not set up (Codex, Cursor for now). */

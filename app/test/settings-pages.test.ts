@@ -17,6 +17,7 @@ import {
   providerHint,
   signinNote,
   takesServerAddress,
+  versionText,
 } from "../src/renderer/src/settings/settings-state.ts";
 
 const p = (over: Partial<ProviderSummary>): ProviderSummary => ({
@@ -81,4 +82,10 @@ test("computer page: the sleep choices map to the gateway's setting and back", (
   assert.equal(sleepMinutes("240"), 240);
   assert.equal(computerLabel({ mode: "container", runtime: "podman" }), "Containers (Podman)");
   assert.match(computerDescription({ mode: "folder", reason: "no Docker or Podman found" }) ?? "", /Install Docker/);
+});
+
+test("settings: the version row shows the number, or a placeholder until it's read", () => {
+  assert.equal(versionText("0.1.0-rc.2"), "0.1.0-rc.2");
+  assert.equal(versionText(undefined), "…");
+  assert.equal(versionText(""), "…");
 });

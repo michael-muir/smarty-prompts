@@ -39,6 +39,8 @@ export const CHANNELS = {
   streamClose: "stream:close",
   streamEvent: "stream:event",
   ready: "app:ready",
+  /** The running app's version (#129). */
+  version: "app:version",
   settingsGet: "settings:get",
   settingsSet: "settings:set",
   /** main → renderer: the settings changed (in any window). */
@@ -144,6 +146,8 @@ export type ConnectionInfo = { ok: true; url: string; spawned: boolean } | { ok:
 export interface DesktopApi {
   call<K extends CallName>(name: K, ...args: Calls[K]["args"]): Promise<CallResult<Calls[K]["result"]>>;
   connection(): Promise<ConnectionInfo>;
+  /** The running app's version, as in package.json ("0.1.0-rc.2"). */
+  version(): Promise<string>;
   /** Streams a bot's transcript from after `since`. Returns a function that stops it. */
   subscribe(botId: string, since: number, onEvent: (event: StreamEvent) => void): () => void;
   /** Streams which bots are running: a snapshot now and on every change. Returns a function that stops it. */

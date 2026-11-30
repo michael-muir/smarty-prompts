@@ -1,5 +1,5 @@
 // Captures the core screens at the reference size and writes a side-by-side report. Not the app's entry point.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme } from "electron";
@@ -102,12 +102,25 @@ function answer(name: string, args: readonly unknown[]): unknown {
   return undefined;
 }
 
+// Electron runs this file on its own, not the app folder, so app.getVersion() would be Electron's: read the app's.
+const reviewVersion = (() => {
+  const pkg: unknown = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  return typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string"
+    ? pkg.version
+    : "unknown";
+})();
+
 function registerFixtures(): void {
   const trusted = (url: string | undefined) => url !== undefined && isOwnPage(url);
 
   ipcMain.handle(CHANNELS.connection, (event) => {
     if (!trusted(event.senderFrame?.url)) throw new Error("Refused: not the app's page");
     return { ok: true, url: "review://local", spawned: false };
+  });
+
+  ipcMain.handle(CHANNELS.version, (event) => {
+    if (!trusted(event.senderFrame?.url)) throw new Error("Refused: not the app's page");
+    return reviewVersion;
   });
 
   ipcMain.handle(CHANNELS.call, (event, name: unknown, args: unknown) => {
