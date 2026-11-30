@@ -104,7 +104,18 @@ backend choice for each env, platform and probe outcome.
 
 ## Manual check
 
-(filled in after the build)
+Run on CI (`verify-linux`, run 46329491773, ubuntu-latest), since the owner has no Linux desktop:
+
+- **Keys with GNOME Keyring:** "chosen: keychain (the Secret Service)", then "keys and secrets: saved, read and
+  removed".
+- **Keys with no keyring:** "chosen: file (no Secret Service (… Failed to connect to socket /nonexistent/bus …))",
+  then saved, read and removed, with the values checked absent from `store.json`. An earlier run of this check found
+  the keyring library's silent fallback to the memory-only kernel keyring (see Design).
+- **Wayland:** "smoke: ok 1 bots" under headless Weston, with no `DISPLAY`.
+- **Visual review:** 14 screens captured on Linux (`review-linux` artifact). Chat, sidebar and composer looked at
+  next to the Windows captures: same layout, type and colors.
+
+Windows (here): `keyring-check.ts keychain` saved, read and removed a key and a secret in Credential Manager.
 
 ## Risks and open questions
 
