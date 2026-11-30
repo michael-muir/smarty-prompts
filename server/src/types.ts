@@ -26,9 +26,9 @@ export const isProviderId = (v: unknown): v is ProviderId => PROVIDER_IDS.includ
 export type EntryBody =
   /**
    * clientNonce: echoed from the sender, so a client can match its pending copy to this entry. `from`: sent by
-   * another bot (#131), not the user.
+   * another bot (#131), not the user. `routine`: started by one of the bot's routines (#33), not typed by the user.
    */
-  | { kind: "user_message"; text: string; clientNonce?: string; from?: MessageSender }
+  | { kind: "user_message"; text: string; clientNonce?: string; from?: MessageSender; routine?: RoutineMark }
   | { kind: "assistant_text"; text: string; streaming: boolean }
   | { kind: "status"; label: string; tool: string; state: "running" | "done" | "failed" }
   | {
@@ -334,6 +334,8 @@ export interface RunRequest {
   local?: LocalAccess;
   /** The user's other bots (#131): what they're doing, their chats, and messaging them. */
   peers?: PeerAccess;
+  /** This bot's own routines (#33): listing, creating, changing and deleting them, each change after a card. */
+  routines?: RoutineAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -568,4 +570,71 @@ export interface PeerAccess {
     text: string,
     opts: { wait: boolean; signal: AbortSignal },
   ): Promise<{ ok: boolean; text: string }>;
+}
+
+// Routines (#33): a bot does a job on a schedule, or when a script on this computer calls its webhook.
+
+/** What started a routine's run. */
+export type RoutineTrigger = "schedule" | "webhook" | "manual";
+
+/** On a message a routine started: which routine, what started it, and whether it ran later than its time. */
+export interface RoutineMark {
+  id: string;
+  name: string;
+  trigger: RoutineTrigger;
+  late?: true;
+}
+
+export interface Routine {
+  id: string;
+  botId: string;
+  name: string;
+  /** What the bot is asked to do each time. */
+  prompt: string;
+  /** Five-field cron in the computer's local time. None: it runs only from its webhook or Run now. */
+  schedule?: string;
+  /** Has a webhook; its token is in the secret store, never here. */
+  webhook: boolean;
+  paused: boolean;
+  createdAt: number;
+  /** The latest scheduled time dealt with: times at or before it never fire (no backfill, missed times run once). */
+  lastDueAt: number;
+  lastRun?: { at: number; trigger: RoutineTrigger; runId: string; late?: true };
+}
+
+/** A routine as the API shows it: its schedule in words, when it next runs, and its webhook's URL (never to a model). */
+export interface PublicRoutine extends Omit<Routine, "lastDueAt"> {
+  scheduleText?: string;
+  nextRunAt?: number;
+  webhookUrl?: string;
+}
+
+export interface NewRoutine {
+  name: string;
+  prompt: string;
+  schedule?: string;
+  webhook?: boolean;
+}
+
+/** A change to a routine; `schedule: null` removes the schedule. */
+export interface RoutineChange {
+  name?: string;
+  prompt?: string;
+  schedule?: string | null;
+  webhook?: boolean;
+  paused?: boolean;
+}
+
+/** How a routine tool asks the user before it changes anything. */
+export interface RoutineToolOpts {
+  signal: AbortSignal;
+  requestApproval: RunCallbacks["requestApproval"];
+}
+
+/** A run's view of its own bot's routines (#33). Answers are text for the model; none throws for a mistake. */
+export interface RoutineAccess {
+  list(): string;
+  create(input: NewRoutine, opts: RoutineToolOpts): Promise<{ ok: boolean; text: string }>;
+  update(ref: string, change: RoutineChange, opts: RoutineToolOpts): Promise<{ ok: boolean; text: string }>;
+  remove(ref: string, opts: RoutineToolOpts): Promise<{ ok: boolean; text: string }>;
 }

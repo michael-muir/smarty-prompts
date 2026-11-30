@@ -5,14 +5,16 @@ import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts";
 import { ContainerCli } from "./container/runtime.ts";
 import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
-import { Gateway } from "./gateway.ts";
-import { createHttpServer } from "./http.ts";
+import { BotBusyError, Gateway } from "./gateway.ts";
+import { createHttpServer, createWebhookServer, listenForWebhooks } from "./http.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
 import { LocalExecutor } from "./local/executor.ts";
 import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
+import { RoutineScheduler } from "./routines/scheduler.ts";
+import { RoutineStore } from "./routines/store.ts";
 import {
   chooseSecretBackend,
   FileKeyStore,
@@ -77,13 +79,26 @@ console.log(
 );
 const providers = defaultProviders(dataDir, credentials);
 const modelLists = new ModelLists(providers);
-const gateway = new Gateway(
-  bots,
-  store,
-  providers,
-  computers,
-  new BotSecrets(secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore()),
-);
+const secretStore = secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore();
+const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(secretStore));
+// Routines (#33): their webhook tokens go in the same store as bot secrets.
+const routines = new RoutineStore(dataDir, secretStore);
+gateway.useRoutines(routines);
+const scheduler = new RoutineScheduler({
+  store: routines,
+  run: (routine, trigger, opts) => {
+    try {
+      const { done } = gateway.runRoutine(routine, trigger, opts);
+      done.catch((err: unknown) => console.error(`Routine ${routine.id}'s run failed:`, err));
+      return "started";
+    } catch (err) {
+      if (err instanceof BotBusyError) return "busy";
+      throw err;
+    }
+  },
+});
+const webhooks = createWebhookServer({ routines, gateway });
+let webhookPort: number | undefined;
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const server = createHttpServer({
@@ -97,6 +112,8 @@ const server = createHttpServer({
   computers,
   computerSettings,
   local,
+  routines,
+  webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -117,6 +134,17 @@ server.listen(port, "127.0.0.1", () => {
   modelLists.warm(["codex", "cursor"]);
   sleep?.start();
   local.start();
+  // Routines start once their webhooks listen (or can't): a run they start may be one a webhook would also start.
+  listenForWebhooks(webhooks, routines)
+    .then((p) => {
+      webhookPort = p;
+    })
+    .catch((err: unknown) => console.error("Routine webhooks are off:", err))
+    .finally(() => {
+      // Quitting meanwhile: nothing starts, and a listener that came up after the close goes.
+      if (shuttingDown) webhooks.close();
+      else scheduler.start();
+    });
 });
 
 // Stop cleanly: interrupted runs are recorded as interrupted, and no transcript write is cut off. The desktop app
@@ -127,6 +155,10 @@ function shutdown(reason: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`Shutting down (${reason})`);
+  // Nothing new starts: no routine, no webhook.
+  scheduler.stop();
+  webhooks.close();
+  webhooks.closeAllConnections();
   server.close();
   server.closeAllConnections();
   const forced = setTimeout(() => {

@@ -111,6 +111,7 @@ export class ClaudeProvider implements AgentProvider {
       secrets: req.secrets ?? (() => ({})),
       ...(req.local ? { local: req.local } : {}),
       ...(req.peers ? { peers: req.peers } : {}),
+      ...(req.routines ? { routines: req.routines } : {}),
       requestApproval: cb.requestApproval,
     });
     const where: Where = { workspaceDir: req.workspaceDir, ...(req.sandbox ? { sandbox: req.sandbox } : {}) };

@@ -33,6 +33,14 @@
 //   POST  /bots/:id/entries/:entryId/feedback  {vote}      -> 200 {feedback}; vote "up", "down" or null; bot replies
 //   POST  /bots/:id/approvals/:entryId   {allow, reason?}
 //
+// Routines (#33). The webhooks themselves are on a listener of their own (createWebhookServer, below).
+//   GET   /routines                      every bot's routines
+//   GET   /bots/:id/routines             one bot's routines
+//   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?} -> 201 with the routine; 400 with why not
+//   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?}
+//   DELETE /bots/:id/routines/:rid                      -> 204
+//   POST  /bots/:id/routines/:rid/run                   -> 202 {runId}; 409 while the bot is busy
+//
 // The local executor (#30): the helper on the user's computer pulls requests and sends results.
 //   GET   /local/status                  {online, machine?: {name, platform, shell}}
 //   POST  /local/hello                   {machineId, name, platform, shell, localRoot, capabilities} -> {session}
@@ -61,7 +69,9 @@ import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
+import { RoutineError, type RoutineStore } from "./routines/store.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
+import { SecretStoreUnavailableError } from "./secrets.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type AvatarColor,
@@ -79,6 +89,7 @@ import {
   MAX_BOT_NAME,
   type ProviderSummary,
   type PublicBot,
+  type RoutineChange,
   type TranscriptEntry,
 } from "./types.ts";
 import { summarizeUsage, USAGE_PERIODS } from "./usage.ts";
@@ -125,6 +136,9 @@ export interface HttpDeps {
   computerSettings?: ComputerSettingsStore;
   /** Requests for the user's own computer, and its helper's answers (#30). */
   local?: LocalExecutor;
+  /** Routines (#33), and where their webhooks listen ("http://127.0.0.1:<port>") once they do. */
+  routines?: RoutineStore;
+  webhookBase?: () => string | undefined;
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -192,6 +206,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       { days, now: new Date() },
     );
     return send(res, 200, summary);
+  }
+  if (parts[0] === "routines" && parts.length === 1 && method === "GET") {
+    const routines = d.routines;
+    const base = d.webhookBase?.();
+    return send(res, 200, routines ? routines.list().map((r) => routines.view(r, base)) : []);
   }
   if (parts[0] !== "bots") return send(res, 404, { error: "Not found" });
   if (parts.length === 1 && method === "GET") return send(res, 200, d.bots.list().map(publicBot));
@@ -265,6 +284,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       throw err;
     }
   }
+
+  if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method);
 
   switch (`${method} ${parts.slice(2).join("/") || ""}`) {
     case "POST computer/touch":
@@ -619,6 +640,157 @@ async function botComputer(
   return found ? { kind: "container", state, desktop: desktopOf(found) } : { kind: "container", state };
 }
 
+/** A bot's routines (#33): `rest` is what follows /bots/:id/routines. */
+async function handleRoutines(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  bot: Bot,
+  rest: string[],
+  method: string,
+): Promise<void> {
+  const routines = d.routines;
+  if (!routines) return send(res, 404, { error: "This gateway doesn't run routines." });
+  const base = d.webhookBase?.();
+  if (rest.length === 0 && method === "GET") {
+    return send(
+      res,
+      200,
+      routines.list(bot.id).map((r) => routines.view(r, base)),
+    );
+  }
+  try {
+    if (rest.length === 0 && method === "POST") {
+      const b = await readJson(req);
+      if (b.schedule !== undefined && typeof b.schedule !== "string") {
+        return send(res, 400, { error: "schedule must be text" });
+      }
+      if (b.webhook !== undefined && typeof b.webhook !== "boolean") {
+        return send(res, 400, { error: "webhook must be true or false" });
+      }
+      const created = routines.create(bot.id, {
+        name: typeof b.name === "string" ? b.name : "",
+        prompt: typeof b.prompt === "string" ? b.prompt : "",
+        ...(typeof b.schedule === "string" ? { schedule: b.schedule } : {}),
+        ...(b.webhook === true ? { webhook: true } : {}),
+      });
+      return send(res, 201, routines.view(created, base));
+    }
+    const routine = rest[0] ? routines.get(rest[0]) : undefined;
+    if (!routine || routine.botId !== bot.id) return send(res, 404, { error: "Unknown routine" });
+    if (rest.length === 1 && method === "PATCH") {
+      const change = readRoutineChange(await readJson(req));
+      if (typeof change === "string") return send(res, 400, { error: change });
+      return send(res, 200, routines.view(routines.update(routine.id, change), base));
+    }
+    if (rest.length === 1 && method === "DELETE") {
+      routines.remove(routine.id);
+      res.writeHead(204).end();
+      return;
+    }
+    if (rest.length === 2 && rest[1] === "run" && method === "POST") {
+      const { runId, done } = d.gateway.runRoutine(routine, "manual");
+      done.catch((err: unknown) => console.error(`Routine ${routine.id}'s run failed:`, err));
+      return send(res, 202, { runId });
+    }
+  } catch (err) {
+    if (err instanceof RoutineError) return send(res, 400, { error: err.message });
+    if (err instanceof BotBusyError) return send(res, 409, { error: err.message });
+    if (err instanceof SecretStoreUnavailableError) return send(res, 503, { error: err.message });
+    throw err;
+  }
+  return send(res, 404, { error: "Not found" });
+}
+
+/** A posted routine change, checked: the change, or what's wrong with it. */
+function readRoutineChange(b: Record<string, unknown>): RoutineChange | string {
+  const change: RoutineChange = {};
+  for (const key of ["name", "prompt"] as const) {
+    const v = b[key];
+    if (v === undefined) continue;
+    if (typeof v !== "string") return `${key} must be text`;
+    change[key] = v;
+  }
+  const schedule = b.schedule;
+  if (schedule !== undefined) {
+    if (schedule !== null && typeof schedule !== "string") return "schedule must be text, or null to remove it";
+    change.schedule = schedule;
+  }
+  for (const key of ["webhook", "paused"] as const) {
+    const v = b[key];
+    if (v === undefined) continue;
+    if (typeof v !== "boolean") return `${key} must be true or false`;
+    change[key] = v;
+  }
+  return change;
+}
+
+/** The most a webhook may send (#33). */
+export const MAX_WEBHOOK_BODY = 64 * 1024;
+
+export interface WebhookDeps {
+  routines: RoutineStore;
+  gateway: Pick<Gateway, "runRoutine">;
+}
+
+/**
+ * The routines' webhooks (#33), on a listener of their own: the gateway's port and token change every launch, and a
+ * webhook's URL mustn't. POST /hooks/<routineId>/<token>: the body (any type, 64 KB at most) is the run's data. The
+ * token is never logged; a wrong one and an unknown routine get the same 404.
+ */
+export function createWebhookServer(d: WebhookDeps): Server {
+  return createServer((req, res) => {
+    handleWebhook(req, res, d).catch((err) => {
+      console.error("A webhook failed:", err);
+      if (!res.headersSent) send(res, 500, { error: "Internal error" });
+      else res.end();
+    });
+  });
+}
+
+async function handleWebhook(req: IncomingMessage, res: ServerResponse, d: WebhookDeps): Promise<void> {
+  const parts = new URL(req.url ?? "/", "http://localhost").pathname.split("/").filter(Boolean);
+  const [hooks, id, token] = parts;
+  if (hooks !== "hooks" || parts.length !== 3 || !id || !token) return send(res, 404, { error: "Not found" });
+  if (req.method !== "POST") {
+    res.setHeader("allow", "POST");
+    return send(res, 405, { error: "Send a POST." });
+  }
+  const routine = d.routines.get(id);
+  if (!routine || !d.routines.tokenMatches(id, token)) {
+    console.warn("Webhook: no routine with that id and token");
+    return send(res, 404, { error: "Not found" });
+  }
+  const refuse = (why: string) => {
+    console.log(`Webhook for routine ${id}: refused (${why})`);
+    res.setHeader("retry-after", "60");
+    return send(res, 409, { error: why });
+  };
+  if (routine.paused) return refuse("This routine is paused.");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_WEBHOOK_BODY) {
+      console.log(`Webhook for routine ${id}: refused (over 64 KB)`);
+      res.setHeader("connection", "close");
+      return send(res, 413, { error: "Send at most 64 KB." });
+    }
+    chunks.push(chunk as Buffer);
+  }
+  const payload = Buffer.concat(chunks).toString("utf8");
+  try {
+    const { runId, done } = d.gateway.runRoutine(routine, "webhook", payload.trim() ? { payload } : {});
+    done.catch((err: unknown) => console.error(`Routine ${id}'s run failed:`, err));
+    console.log(`Webhook for routine ${id}: started run ${runId}`);
+    return send(res, 202, { runId });
+  } catch (err) {
+    if (err instanceof BotBusyError) return refuse("The bot is busy; try again in a minute.");
+    if (err instanceof BotNotFoundError) return send(res, 404, { error: "Not found" });
+    throw err;
+  }
+}
+
 /** A helper's results carry a command's output: more than other bodies. */
 const MAX_LOCAL_BODY = 8_000_000;
 
@@ -737,4 +909,45 @@ function isFrame(v: unknown): v is LocalFrame {
     default:
       return false;
   }
+}
+
+/**
+ * Starts the webhooks' listener (#33) on 127.0.0.1 and the port it had last time, so their URLs stay the same. When
+ * another program has taken that port, a new one is picked and kept: the app shows the new URLs. Undefined when it
+ * can't listen at all (webhooks are off; everything else works).
+ */
+export async function listenForWebhooks(
+  server: Server,
+  routines: Pick<RoutineStore, "webhookPort" | "setWebhookPort">,
+): Promise<number | undefined> {
+  const listen = (wanted: number) =>
+    new Promise<number>((resolve, reject) => {
+      const failed = (err: Error) => reject(err);
+      server.once("error", failed);
+      server.listen(wanted, "127.0.0.1", () => {
+        server.off("error", failed);
+        const address = server.address();
+        resolve(typeof address === "object" && address ? address.port : wanted);
+      });
+    });
+  const saved = routines.webhookPort();
+  let port: number;
+  try {
+    port = await listen(saved ?? 0);
+  } catch (err) {
+    if (saved === undefined) {
+      console.error("Routine webhooks are off: couldn't listen.", err);
+      return undefined;
+    }
+    console.warn(`Routine webhooks: port ${saved} is taken; picking another, so their URLs change.`);
+    try {
+      port = await listen(0);
+    } catch (again) {
+      console.error("Routine webhooks are off: couldn't listen.", again);
+      return undefined;
+    }
+  }
+  routines.setWebhookPort(port);
+  console.log(`Routine webhooks on http://127.0.0.1:${port}`);
+  return port;
 }
