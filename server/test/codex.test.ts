@@ -236,7 +236,12 @@ test("codex: a new run starts a thread in the bot's workspace, untrusted and san
       sandbox: start?.sandbox,
       dev: start?.developerInstructions,
     },
-    { cwd: "/work", approvalPolicy: "untrusted", sandbox: "workspace-write", dev: "Be brief." },
+    {
+      cwd: "/work",
+      approvalPolicy: "untrusted",
+      sandbox: "workspace-write",
+      dev: "Be brief.\n\nThe user's computer isn't connected right now, so the computer_* tools won't work.",
+    },
   );
   assert.deepEqual(
     r.events.filter((e) => e.type === "usage" || e.type === "checkpoint"),
@@ -514,4 +519,84 @@ test("codex: a thread this Codex doesn't have (a bot newly in a container) start
   } finally {
     console.warn = warn;
   }
+});
+
+// ---------- Tools for the user's computer (#114)
+
+const machine = { name: "Workstation", platform: "win32", shell: "PowerShell", localRoot: "C:Usersme" };
+
+/** A turn that calls computer_list through Codex's dynamic tools, then replies with what it got. */
+const LIST_TURN: Script = {
+  turn: async (s, t, turn) => {
+    const item = { type: "dynamicToolCall", id: "dyn-1", tool: "computer_list", arguments: { path: "D:/" } };
+    s.notify("item/started", { threadId: t, turnId: turn, item: { ...item, status: "inProgress" } });
+    const answer = (await s.ask("item/tool/call", {
+      threadId: t,
+      turnId: turn,
+      callId: "dyn-1",
+      namespace: null,
+      tool: "computer_list",
+      arguments: { path: "D:/" },
+    })) as { success: boolean; contentItems: { text: string }[] };
+    s.notify("item/completed", {
+      threadId: t,
+      turnId: turn,
+      item: { ...item, status: answer.success ? "completed" : "failed", success: answer.success },
+    });
+    await reply(s, t, turn, [answer.contentItems[0]?.text ?? ""]);
+  },
+};
+
+test("codex: a new thread gets the tools for the user's computer, and Codex is told it may use them", async () => {
+  const r = runWith(SCRIPTS.reply);
+  await r.done;
+  const init = r.server.requests.find((q) => q.method === "initialize")?.params;
+  assert.deepEqual(init?.capabilities, { experimentalApi: true });
+  const tools = r.server.requests.find((q) => q.method === "thread/start")?.params.dynamicTools as Json[];
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    ["computer_run", "computer_copy_to_workspace", "computer_save_from_workspace", "computer_list", "computer_open"],
+  );
+  assert.match(String(tools[0]?.description), /when it's connected/, "a description that names no computer");
+
+  const resumed = runWith(SCRIPTS.reply, { sessionId: "thread-7" });
+  await resumed.done;
+  const params = resumed.server.requests.find((q) => q.method === "thread/resume")?.params;
+  assert.equal(params?.dynamicTools, undefined, "a resumed thread keeps the tools it started with");
+});
+
+test("codex: a tool call goes through the run's local access, and shows as a step", async () => {
+  const acts: unknown[] = [];
+  const local = {
+    machine,
+    act: async (action: unknown) => {
+      acts.push(action);
+      return { ok: true as const, result: { path: "D:/", entries: [{ name: "Projects", type: "folder" }] } };
+    },
+  };
+  const r = runWith(LIST_TURN, { local });
+  assert.equal((await r.done).status, "finished");
+  assert.deepEqual(acts, [{ kind: "tool", name: "list", input: { path: "D:/" } }]);
+  const start = r.server.requests.find((q) => q.method === "thread/start")?.params;
+  assert.match(String(start?.developerInstructions), /computer "Workstation": platform win32, shell PowerShell/);
+  const tools = start?.dynamicTools as Json[];
+  assert.doesNotMatch(String(tools[0]?.description), /Workstation/, "the tools name no computer: it may change");
+  assert.deepEqual(
+    r.events.filter((e) => e.type === "tool_start" || e.type === "tool_end"),
+    [
+      { type: "tool_start", toolUseId: "dyn-1", tool: "computer_list", summary: "Listing D:/ on your computer" },
+      { type: "tool_end", toolUseId: "dyn-1", ok: true },
+    ],
+  );
+  const text = r.events.filter((e) => e.type === "text").map((e) => (e.type === "text" ? e.text : ""));
+  assert.match(text.join(""), /Projects\//);
+});
+
+test("codex: without the user's computer connected, a tool call says so", async () => {
+  const r = runWith(LIST_TURN);
+  assert.equal((await r.done).status, "finished");
+  const end = r.events.find((e) => e.type === "tool_end");
+  assert.deepEqual(end, { type: "tool_end", toolUseId: "dyn-1", ok: false });
+  const text = r.events.filter((e) => e.type === "text").map((e) => (e.type === "text" ? e.text : ""));
+  assert.match(text.join(""), /isn't connected/);
 });

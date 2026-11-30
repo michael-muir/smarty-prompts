@@ -765,6 +765,9 @@ export class Gateway {
     };
 
     let outcome: RunOutcome;
+    // A card still open when the run ends expires with it: a provider can end a turn while a call waits on the user
+    // (Codex can), and a late "Allow" must not act for a run that's over.
+    const runOver = new AbortController();
     try {
       const computer = await this.computers.ensure(bot.id, controller.signal);
       // Only a bot running Codex or Cursor holds a copy of that sign-in (#102).
@@ -800,7 +803,7 @@ export class Gateway {
           requestApproval: async (req, signal) => {
             // Start waiting before the card is posted: a listener may answer it the moment it appears.
             const cardId = randomUUID();
-            const cancelled = anySignal(signal, controller.signal);
+            const cancelled = AbortSignal.any([signal, controller.signal, runOver.signal]);
             const answer = this.approvals.wait(cardId, cancelled);
             let card: TranscriptEntry;
             try {
@@ -827,7 +830,7 @@ export class Gateway {
           },
           requestChoice: async (req, signal) => {
             const cardId = randomUUID();
-            const cancelled = anySignal(signal, controller.signal);
+            const cancelled = AbortSignal.any([signal, controller.signal, runOver.signal]);
             const answer = this.choices.wait(cardId, cancelled);
             try {
               append({ kind: "choice", ...req, state: "pending" }, cardId);
@@ -849,7 +852,7 @@ export class Gateway {
             // Behind the tools' own check: a card the user's app can't show would wait forever.
             if (!cardKinds.includes(card.kind)) throw new Error(`This app can't show ${card.kind} cards.`);
             const cardId = randomUUID();
-            const cancelled = anySignal(signal, controller.signal);
+            const cancelled = AbortSignal.any([signal, controller.signal, runOver.signal]);
             const answer = this.cards.wait(cardId, cancelled);
             try {
               append({ kind: "card", card, state: "pending" }, cardId);
@@ -874,6 +877,7 @@ export class Gateway {
         ? { status: "interrupted" }
         : { status: "failed", error: err instanceof Error ? err.message : String(err) };
     }
+    runOver.abort();
     // Used until now: its idle time for sleep (#29) starts at the run's end.
     this.computers.used?.(bot.id);
 
@@ -931,10 +935,6 @@ export function costBase(entries: readonly TranscriptEntry[], sessionId: string,
 /** The main conversation's session, as stored on the bot. */
 function mainSession(bot: Bot): ConversationSession {
   return { sessionId: bot.sessionId, sessionProvider: bot.sessionProvider, sessionAt: bot.sessionAt };
-}
-
-function anySignal(a: AbortSignal, b: AbortSignal): AbortSignal {
-  return AbortSignal.any([a, b]);
 }
 
 /** A bot change: its settings, or `main: true` to make it the main bot. */

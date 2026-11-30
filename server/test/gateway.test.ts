@@ -379,3 +379,29 @@ test("changing a bot's provider drops its model, unless the same change sets one
     t.cleanup();
   }
 });
+
+test("a card still open when its run ends expires, and the late answer is a refusal", async () => {
+  const t = setup();
+  try {
+    let late: Promise<unknown> | undefined;
+    // Like Codex ending a turn while one of its calls still waits on the user.
+    t.providers.set("fake", {
+      id: "fake",
+      run: async (req, cb) => {
+        late = cb.requestApproval(
+          { tool: "your computer", summary: "Run on Workstation: hostname", input: {} },
+          req.signal,
+        );
+        await new Promise((r) => setTimeout(r, 20));
+        return { status: "finished" };
+      },
+    });
+    const { done } = await t.gateway.sendMessage("nova", "hi");
+    await done;
+    assert.deepEqual(await late, { allow: false, reason: "The run was stopped." });
+    const card = ofKind(t.store.list("nova"), "approval")[0];
+    assert.equal(card?.state, "expired");
+  } finally {
+    t.cleanup();
+  }
+});

@@ -6,6 +6,8 @@
 //   session/update agent_message_chunk                 -> text_delta, then text when a tool call or the turn ends it
 //   session/update tool_call, tool_call_update         -> tool_start, tool_end
 //   session/request_permission (with allow-once)       -> approval cards; Cursor's questions are skipped
+//   mcpServers: our "smartyprompts" server (#114)       -> the tools for the user's computer, through LocalGate; its
+//                                                          calls skip Cursor's card (the gate asks instead)
 //   session/prompt stopReason                          -> the outcome
 //   each finished or stopped turn                      -> checkpoint: how many messages the turn log holds
 // Cursor has no session/fork, so the provider keeps a text log of each session's turns. A fork (resumeAt) opens a new
@@ -42,6 +44,15 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
+import { containerRoute, httpRoute, type McpRoute } from "../local/mcp-route.ts";
+import {
+  callLocalTool,
+  inputSchema,
+  LOCAL_SERVER,
+  LOCAL_TOOLS,
+  type LocalToolDef,
+  localToolNamed,
+} from "../local/tools.ts";
 import type {
   AgentProvider,
   ApprovalDecision,
@@ -91,6 +102,54 @@ const TOOL_NAMES: Record<string, string> = {
   search: "Grep",
 };
 const toolName = (kind: string): string => (Object.hasOwn(TOOL_NAMES, kind) ? TOOL_NAMES[kind] : kind) || "Tool";
+
+type ToolResult = Promise<{ ok: boolean; text: string }>;
+
+/**
+ * Our tool calls that already ran when Cursor asked permission for them, waiting for the MCP call that collects the
+ * result: the one with the same inputs, or else the oldest of that tool. Never run twice for inputs Cursor wrote
+ * differently the second time ("30" for 30, a default filled in). A call Cursor never makes leaves its result unread.
+ */
+export class RanAhead {
+  private readonly waiting: { name: string; key: string; result: ToolResult }[] = [];
+
+  add(name: string, args: Record<string, unknown>, result: ToolResult): void {
+    this.waiting.push({ name, key: RanAhead.key(name, args), result });
+  }
+
+  take(name: string, args: Record<string, unknown>): ToolResult | undefined {
+    const key = RanAhead.key(name, args);
+    let i = this.waiting.findIndex((w) => w.key === key);
+    if (i < 0) i = this.waiting.findIndex((w) => w.name === name);
+    if (i < 0) return undefined;
+    return this.waiting.splice(i, 1)[0]?.result;
+  }
+
+  /** The same inputs in any order make the same key. */
+  private static key(name: string, args: Record<string, unknown>): string {
+    const sorted = Object.keys(args)
+      .sort()
+      .map((k) => [k, args[k]]);
+    return JSON.stringify([name, sorted]);
+  }
+}
+
+/**
+ * A call of one of our tools for the user's computer, as Cursor describes it: its rawInput names the MCP server and
+ * tool ({providerIdentifier, toolName, args}), and its permission title reads "smartyprompts-<tool>: <tool>".
+ */
+export function ourToolCall(
+  input: Json | undefined,
+  title = "",
+): { def: LocalToolDef; args: Record<string, unknown> } | undefined {
+  if (input && input.providerIdentifier === LOCAL_SERVER) {
+    const def = localToolNamed(str(input.toolName));
+    if (def) return { def, args: isRecord(input.args) ? input.args : {} };
+  }
+  const m = /^smartyprompts-(\w+): (\w+)$/.exec(title);
+  const def = m && m[1] === m[2] ? localToolNamed(m[1] ?? "") : undefined;
+  return def ? { def, args: {} } : undefined;
+}
 
 /**
  * The environment for a bot's Cursor: the user's env without keys, with a home of its own so their MCP servers,
@@ -323,6 +382,8 @@ export class CursorProvider implements AgentProvider {
     const endedTools = new Set<string>(); // a repeated final update doesn't make a second step
     const thinking = new Set<string>(); // "think" calls are Cursor's reasoning, not steps
     const calls = new Map<string, { kind: string; title: string; input?: Json }>(); // what each call's tool_call said
+    let route: McpRoute | undefined; // the tools for the user's computer, for this run (#114)
+    const ranAhead = new RanAhead(); // our tool calls already run at Cursor's permission request
     let finish: (outcome: RunOutcome) => void = () => {};
     const ended = new Promise<RunOutcome>((resolve) => {
       finish = resolve;
@@ -347,15 +408,26 @@ export class CursorProvider implements AgentProvider {
       for (const id of openTools) emit({ type: "tool_end", toolUseId: id, ok: false });
       openTools.clear();
     };
-    const toolStart = (id: string, kind: string, title: string) => {
+    type Call = { kind: string; title: string; input?: Json };
+    const toolStart = (id: string, call: Call) => {
       if (openTools.has(id) || endedTools.has(id)) return;
       endBlock();
       openTools.add(id);
-      emit({ type: "tool_start", toolUseId: id, tool: toolName(kind), summary: title || toolName(kind) });
+      const ours = ourToolCall(call.input);
+      emit(
+        ours
+          ? { type: "tool_start", toolUseId: id, tool: ours.def.name, summary: ours.def.summary(ours.args) }
+          : {
+              type: "tool_start",
+              toolUseId: id,
+              tool: toolName(call.kind),
+              summary: call.title || toolName(call.kind),
+            },
+      );
     };
-    const toolEnd = (id: string, kind: string, title: string, ok: boolean) => {
+    const toolEnd = (id: string, call: Call, ok: boolean) => {
       if (endedTools.has(id)) return;
-      toolStart(id, kind, title);
+      toolStart(id, call);
       openTools.delete(id);
       endedTools.add(id);
       emit({ type: "tool_end", toolUseId: id, ok });
@@ -410,8 +482,10 @@ export class CursorProvider implements AgentProvider {
           if (call.kind === "think") thinking.add(id);
           if (thinking.has(id)) return;
           const status = str(update.status);
-          if (status === "completed" || status === "failed") toolEnd(id, call.kind, call.title, status === "completed");
-          else if (kind === "tool_call") toolStart(id, call.kind, call.title);
+          // An MCP call first says only "MCP: tool"; which tool it is comes in the next update.
+          const unnamed = call.input === undefined && call.title.startsWith("MCP");
+          if (status === "completed" || status === "failed") toolEnd(id, call, status === "completed");
+          else if (!unnamed && (kind === "tool_call" || known)) toolStart(id, call);
         }
       },
       async (method, params) => {
@@ -425,6 +499,20 @@ export class CursorProvider implements AgentProvider {
         if (req.signal.aborted) return CANCELLED;
         const call = isRecord(params.toolCall) ? params.toolCall : {};
         const known = calls.get(str(call.toolCallId));
+        // Our own tools ask through LocalGate (the user's rules or its card): Cursor's card would ask twice. The call
+        // runs now, while Cursor waits as long as it takes: its MCP client gives up on a call after about a minute,
+        // too soon for a card or a long command. The MCP call that follows gets the result (ranAhead).
+        const input = isRecord(call.rawInput) && Object.keys(call.rawInput).length ? call.rawInput : known?.input;
+        const ours = route ? ourToolCall(input, str(call.title)) : undefined;
+        if (ours) {
+          if (input && isRecord(input.args)) {
+            const result = callLocalTool(ours.def, ours.args, req.local, cb.requestApproval, req.signal);
+            ranAhead.add(ours.def.name, ours.args, result);
+            await result;
+            if (req.signal.aborted) return CANCELLED;
+          }
+          return selected("allow-once");
+        }
         const tool = toolName(str(call.kind) || known?.kind || "");
         const decision: ApprovalDecision = await cb.requestApproval(
           {
@@ -476,7 +564,20 @@ export class CursorProvider implements AgentProvider {
         } else if (req.sessionId) {
           history = this.turns().load(req.sessionId);
         }
-        const where = { cwd: req.sandbox ? req.sandbox.home : req.workspaceDir, mcpServers: [] };
+        if (req.local) {
+          const opened = await this.openRoute(req, cb, ranAhead);
+          // The run may have ended while the relay started (Cursor exited, or Stop's grace ran out): close it here,
+          // since the run's own cleanup has already been.
+          if (over) {
+            opened?.close();
+            throw new Error("Stopped.");
+          }
+          route = opened;
+        }
+        const where = {
+          cwd: req.sandbox ? req.sandbox.home : req.workspaceDir,
+          mcpServers: route ? [route.server] : [],
+        };
         let loaded = false;
         if (req.sessionId && !forking) {
           try {
@@ -525,12 +626,42 @@ export class CursorProvider implements AgentProvider {
       over = true;
       req.signal.removeEventListener("abort", onAbort);
       clearTimeout(graceTimer);
+      route?.close();
       conn.close();
       // A refresh is written back only once Cursor has exited: never a half-written file.
       if (req.sandbox?.signinDir) {
         await exited(conn);
         syncSigninOut(req.sandbox.signinDir, "cursor", this.hostSignin);
       }
+    }
+  }
+
+  /**
+   * The MCP server with the tools for the user's computer, for this run only (#114). Without it the run goes on, just
+   * without those tools: they're an extra, not what the user asked for.
+   */
+  private async openRoute(req: RunRequest, cb: RunCallbacks, ranAhead: RanAhead): Promise<McpRoute | undefined> {
+    const local = req.local;
+    if (!local) return undefined;
+    const tools = {
+      list: () =>
+        LOCAL_TOOLS.map((def) => ({
+          name: def.name,
+          description: def.description(local.machine),
+          inputSchema: inputSchema(def),
+        })),
+      call: async (name: string, args: Record<string, unknown>) => {
+        const def = localToolNamed(name);
+        if (!def) return { ok: false, text: `There's no tool called "${name.slice(0, 60)}".` };
+        return ranAhead.take(name, args) ?? callLocalTool(def, args, local, cb.requestApproval, req.signal);
+      },
+    };
+    try {
+      return req.sandbox ? await containerRoute(req.sandbox, tools, req.signal) : await httpRoute(tools);
+    } catch (err) {
+      if (req.signal.aborted) throw err;
+      console.warn(`cursor: the tools for the user's computer aren't available this run (${(err as Error).message})`);
+      return undefined;
     }
   }
 

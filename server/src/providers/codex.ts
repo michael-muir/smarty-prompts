@@ -5,6 +5,7 @@
 //   item/agentMessage/delta, item/completed agentMessage   -> text_delta, text
 //   item/started|completed commandExecution, fileChange    -> tool_start, tool_end
 //   item/commandExecution|fileChange/requestApproval       -> approval cards
+//   item/tool/call (our dynamic tools, #114)               -> the tools for the user's computer, through LocalGate
 //   thread/tokenUsage/updated                              -> usage
 //   turn/completed                                         -> checkpoint (the turn id) and the outcome
 //
@@ -24,7 +25,16 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
+import { callLocalTool, inputSchema, LOCAL_TOOLS, localToolNamed } from "../local/tools.ts";
+import type {
+  AgentProvider,
+  LocalMachine,
+  ProviderInfo,
+  RunCallbacks,
+  RunOutcome,
+  RunRequest,
+  SandboxRef,
+} from "../types.ts";
 import { exited, findExecutable, type Json, type LineConnection, launchSpec, Rpc, spawnLines } from "./stdio-rpc.ts";
 
 /** A connection to one `codex app-server` process. Tests replace it with a scripted server. */
@@ -67,6 +77,31 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
     "notify=[]",
     ...mcpNames.flatMap((n) => ["-c", `mcp_servers.${n}.enabled=false`]),
   ];
+}
+
+/**
+ * The tools for the user's computer as Codex dynamic tools (#114). Codex fixes a thread's tools when it starts and
+ * keeps them on resume, so every thread gets them, connected or not: a call while the computer isn't connected says
+ * so. Their descriptions name no computer (the one connected later may differ); each run's instructions say which
+ * one is connected (localNote). Their calls come back over the app-server's own pipe, so they work in the bot's
+ * container too.
+ */
+export function codexDynamicTools(): Json[] {
+  return LOCAL_TOOLS.map((def) => ({
+    type: "function",
+    name: def.name,
+    description: def.description(undefined),
+    inputSchema: inputSchema(def),
+  }));
+}
+
+/** This run's word on the user's computer, for the instructions Codex gets with every start and resume. */
+export function localNote(machine: LocalMachine | undefined): string {
+  if (!machine) return "The user's computer isn't connected right now, so the computer_* tools won't work.";
+  return (
+    `The computer_* tools act on the user's computer "${machine.name}": platform ${machine.platform}, ` +
+    `shell ${machine.shell}, home folder ${machine.localRoot}.`
+  );
 }
 
 export interface CodexOptions {
@@ -223,6 +258,12 @@ export class CodexProvider implements AgentProvider {
           } else if (type === "fileChange") {
             if (method === "item/started") toolStart(id, "Edit", "Changing files");
             else toolEnd(id, "Edit", "Changing files", str(item.status) === "completed");
+          } else if (type === "dynamicToolCall") {
+            const def = localToolNamed(str(item.tool));
+            const tool = def?.name ?? (str(item.tool) || "tool");
+            const summary = def ? def.summary(isRecord(item.arguments) ? item.arguments : {}) : tool;
+            if (method === "item/started") toolStart(id, tool, summary);
+            else toolEnd(id, tool, summary, str(item.status) === "completed" && item.success !== false);
           }
         } else if (method === "thread/tokenUsage/updated") {
           // A resumed thread first replays its last turn's usage; only this turn's counts.
@@ -273,6 +314,19 @@ export class CodexProvider implements AgentProvider {
           );
           return approvalAnswer(method, decision, req.signal.aborted);
         }
+        if (method === "item/tool/call") {
+          const def = localToolNamed(str(params.tool));
+          const r = def
+            ? await callLocalTool(
+                def,
+                isRecord(params.arguments) ? params.arguments : {},
+                req.local,
+                cb.requestApproval,
+                req.signal,
+              )
+            : { ok: false, text: `There's no tool called "${str(params.tool).slice(0, 60)}".` };
+          return { contentItems: [{ type: "inputText", text: r.text }], success: r.ok };
+        }
         throw new Error(`${method} isn't supported here.`);
       },
     );
@@ -309,9 +363,11 @@ export class CodexProvider implements AgentProvider {
         // In the bot's container, the container is the sandbox: Codex's own (bubblewrap) can't run there. Commands
         // still ask first (untrusted).
         sandbox: req.sandbox ? "danger-full-access" : "workspace-write",
-        developerInstructions: req.instructions,
+        developerInstructions: [req.instructions, localNote(req.local?.machine)].filter(Boolean).join("\n\n"),
         ...(req.model ? { model: req.model } : {}),
       };
+      // Only a new thread takes tools; a resumed or forked one keeps those it started with.
+      const startParams: Json = { ...threadParams, dynamicTools: codexDynamicTools() };
       let opened: Json;
       try {
         opened =
@@ -319,13 +375,13 @@ export class CodexProvider implements AgentProvider {
             ? await rpc.request("thread/fork", { ...threadParams, threadId: req.sessionId, lastTurnId: req.resumeAt })
             : req.sessionId
               ? await rpc.request("thread/resume", { ...threadParams, threadId: req.sessionId })
-              : await rpc.request("thread/start", threadParams);
+              : await rpc.request("thread/start", startParams);
       } catch (err) {
         if (!req.sessionId || req.signal.aborted || rpc.ended !== undefined) throw err;
         // The thread isn't in this Codex home (a bot newly in a container, or back out): a new one, rather than
         // failing every message from now on.
         console.warn(`codex: couldn't open thread ${req.sessionId} (${(err as Error).message}); starting a new one`);
-        opened = await rpc.request("thread/start", threadParams);
+        opened = await rpc.request("thread/start", startParams);
       }
       threadId = isRecord(opened.thread) ? str(opened.thread.id) : "";
       if (!threadId) throw new Error("Codex didn't open a thread.");
@@ -358,7 +414,8 @@ export class CodexProvider implements AgentProvider {
   private async initialize(rpc: Rpc): Promise<void> {
     await rpc.request("initialize", {
       clientInfo: { name: "smartyprompts", title: "SmartyPrompts", version: "0.1.0" },
-      capabilities: null,
+      // Dynamic tools (thread/start dynamicTools, item/tool/call) are part of Codex's experimental API.
+      capabilities: { experimentalApi: true },
     });
     rpc.notify("initialized");
   }

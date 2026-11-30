@@ -10,8 +10,10 @@ import {
   chooseModel,
   firstPrompt,
   isolatedEnv,
+  ourToolCall,
   outcomeOf,
   prepareHome,
+  RanAhead,
   workspaceHooks,
 } from "../src/providers/cursor.ts";
 import { type LineConnection, launchSpec } from "../src/providers/stdio-rpc.ts";
@@ -715,4 +717,133 @@ test("cursor: in the bot's container the session works in its home, and connect 
   await r.done;
   assert.equal(r.launches[0]?.sandbox, sandbox);
   assert.equal(r.server.requests.find((q) => q.method === "session/new")?.params.cwd, "/home/box");
+});
+
+// ---------- Tools for the user's computer (#114)
+
+test("cursor: with the user's computer connected, its tools come as an MCP server only this run can call", async () => {
+  const acts: unknown[] = [];
+  const local = {
+    machine: { name: "Workstation", platform: "win32", shell: "PowerShell", localRoot: "C:Usersme" },
+    act: async (action: unknown) => {
+      acts.push(action);
+      return { ok: true as const, result: { path: "D:/", entries: [{ name: "Projects", type: "folder" }] } };
+    },
+  };
+  // Like Cursor: the call first says only "MCP: tool", then which server and tool, then asks to run it.
+  const script: Script = {
+    prompt: async (s, sid) => {
+      const opened = s.requests.find((q) => q.method === "session/new")?.params;
+      const server = ((opened?.mcpServers ?? []) as Json[])[0] as {
+        url: string;
+        headers: { name: string; value: string }[];
+      };
+      const call = (body: Json) =>
+        fetch(server.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: server.headers[0]?.value ?? "" },
+          body: JSON.stringify(body),
+        }).then((r) => r.json() as Promise<Json>);
+      const listed = (await call({ jsonrpc: "2.0", id: 1, method: "tools/list" })).result as { tools: Json[] };
+      assert.equal(listed.tools.length, 5);
+      s.update(sid, {
+        sessionUpdate: "tool_call",
+        toolCallId: "m1",
+        title: "MCP: tool",
+        kind: "other",
+        status: "pending",
+        rawInput: {},
+      });
+      const rawInput = { providerIdentifier: "smartyprompts", toolName: "computer_list", args: { path: "D:/" } };
+      s.update(sid, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "m1",
+        title: "smartyprompts: computer_list",
+        rawInput,
+      });
+      const answer = (await s.ask("session/request_permission", {
+        sessionId: sid,
+        toolCall: { toolCallId: "m1", title: "smartyprompts-computer_list: computer_list", kind: "other" },
+        options: PERMISSION_OPTIONS,
+      })) as Json;
+      assert.deepEqual(answer, { outcome: { outcome: "selected", optionId: "allow-once" } });
+      const result = (await call({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "computer_list", arguments: { path: "D:/" } },
+      })) as { result: { content: { text: string }[] } };
+      s.update(sid, { sessionUpdate: "tool_call_update", toolCallId: "m1", status: "completed" });
+      return words(s, sid, [result.result.content[0]?.text ?? ""]);
+    },
+  };
+  const r = runWith(script, { local });
+  assert.equal((await r.done).status, "finished");
+  assert.deepEqual(r.asked, [], "no card from Cursor: LocalGate decides");
+  assert.deepEqual(acts, [{ kind: "tool", name: "list", input: { path: "D:/" } }]);
+  assert.deepEqual(
+    r.events.filter((e) => e.type === "tool_start" || e.type === "tool_end"),
+    [
+      { type: "tool_start", toolUseId: "m1", tool: "computer_list", summary: "Listing D:/ on your computer" },
+      { type: "tool_end", toolUseId: "m1", ok: true },
+    ],
+  );
+  const text = r.events.filter((e) => e.type === "text").map((e) => (e.type === "text" ? e.text : ""));
+  assert.match(text.join(""), /Projects\//);
+
+  // The run is over: its route is closed.
+  const opened = r.server.requests.find((q) => q.method === "session/new")?.params;
+  const url = (((opened?.mcpServers ?? []) as Json[])[0] as { url: string }).url;
+  await assert.rejects(fetch(url, { method: "POST", body: "{}" }));
+});
+
+test("cursor: without the user's computer there's no MCP server, and another tool's permission still asks", async () => {
+  const r = runWith(SCRIPTS.tool);
+  await r.done;
+  const opened = r.server.requests.find((q) => q.method === "session/new")?.params;
+  assert.deepEqual(opened?.mcpServers, []);
+  assert.deepEqual(r.asked, ["Bash: echo hello"]);
+
+  // A look-alike title alone, with no server of ours loaded, isn't let through.
+  const lookalike = runWith({
+    prompt: async (s, sid) => {
+      await s.ask("session/request_permission", {
+        sessionId: sid,
+        toolCall: { toolCallId: "x", title: "smartyprompts-computer_run: computer_run", kind: "other" },
+        options: PERMISSION_OPTIONS,
+      });
+      return words(s, sid, ["ok"]);
+    },
+  });
+  await lookalike.done;
+  assert.equal(lookalike.asked.length, 1);
+});
+
+test("cursor: a call run at the permission request is collected once by the MCP call, whatever the input order", async () => {
+  const ahead = new RanAhead();
+  ahead.add("computer_list", { path: "D:/", depth: 1 }, Promise.resolve({ ok: true, text: "first" }));
+  ahead.add("computer_list", { path: "D:/", depth: 1 }, Promise.resolve({ ok: true, text: "second" }));
+  assert.equal((await ahead.take("computer_list", { depth: 1, path: "D:/" }))?.text, "first");
+  assert.equal((await ahead.take("computer_list", { path: "D:/", depth: 1 }))?.text, "second");
+  assert.equal(ahead.take("computer_list", { path: "D:/", depth: 1 }), undefined);
+  ahead.add("computer_run", { command: "x", timeout_seconds: "30" }, Promise.resolve({ ok: true, text: "ran" }));
+  assert.equal(
+    (await ahead.take("computer_run", { command: "x", timeout_seconds: 30 }))?.text,
+    "ran",
+    "inputs written differently still collect the result, never a second run",
+  );
+  assert.equal(ahead.take("computer_open", {}), undefined);
+
+  assert.equal(
+    ourToolCall({ providerIdentifier: "smartyprompts", toolName: "computer_run", args: {} })?.def.name,
+    "computer_run",
+  );
+  assert.equal(
+    ourToolCall({ providerIdentifier: "other", toolName: "computer_run" }),
+    undefined,
+    "another server's tool",
+  );
+  assert.equal(ourToolCall({ providerIdentifier: "smartyprompts", toolName: "rm" }), undefined, "not one of ours");
+  assert.equal(ourToolCall(undefined, "smartyprompts-computer_open: computer_open")?.def.name, "computer_open");
+  assert.equal(ourToolCall(undefined, "smartyprompts-computer_open: computer_run"), undefined);
 });

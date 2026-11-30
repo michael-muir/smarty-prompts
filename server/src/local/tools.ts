@@ -1,7 +1,8 @@
 // The bot's tools for the user's own computer (#112), defined once: what each is called, what it tells the model,
-// its inputs, the local action it asks for, and how the result reads. The built-in loop and Claude's MCP server wrap
-// these. Each goes through LocalGate, so the user's rules or an approval card decide; the tools never ask themselves.
-import type { LocalAction, LocalMachine, LocalResult } from "../types.ts";
+// its inputs, the local action it asks for, and how the result reads. The built-in loop, Claude's MCP server, Codex's
+// dynamic tools and Cursor's MCP server (#114) wrap these. Each goes through LocalGate, so the user's rules or an
+// approval card decide; the tools never ask themselves.
+import type { LocalAccess, LocalAction, LocalMachine, LocalResult, RunCallbacks } from "../types.ts";
 
 export interface LocalParam {
   type: "string" | "integer";
@@ -13,7 +14,8 @@ export interface LocalParam {
 
 export interface LocalToolDef {
   name: string;
-  description(machine: LocalMachine): string;
+  /** Names the computer when it's known; Codex fixes its tools when a thread starts, maybe before it's connected. */
+  description(machine: LocalMachine | undefined): string;
   params: Record<string, LocalParam>;
   /** The action for these inputs, or why they don't make one. */
   action(input: Record<string, unknown>): LocalAction | string;
@@ -22,8 +24,10 @@ export interface LocalToolDef {
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : undefined);
-const where = (m: LocalMachine) =>
-  `the user's computer "${m.name}" (${osName(m.platform)}, ${m.shell}; home folder ${m.localRoot})`;
+const where = (m: LocalMachine | undefined) =>
+  m
+    ? `the user's computer "${m.name}" (${osName(m.platform)}, ${m.shell}; home folder ${m.localRoot})`
+    : "the user's own computer (when it's connected to SmartyPrompts)";
 /** A status row stays one short line, whatever the bot sends. */
 const clip = (v: unknown, max = 80) => {
   const s = String(v ?? "")
@@ -41,9 +45,9 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
   {
     name: "computer_run",
     description: (m) =>
-      `Run a ${m.shell} command on ${where(m)}, not in your own workspace. Use it only when the user wants something ` +
-      `done on their computer. Paths not absolute start at the home folder. ${ASKS} Run one command at a time: ` +
-      "chained commands always need the user's approval.",
+      `Run a ${m?.shell ?? "shell"} command on ${where(m)}, not in your own workspace. Use it only when the user ` +
+      `wants something done on their computer. Paths not absolute start at the home folder. ${ASKS} Run one ` +
+      "command at a time: chained commands always need the user's approval.",
     params: {
       command: { type: "string", description: `The ${"command"} to run.`, required: true },
       cwd: { type: "string", description: "The folder to run it in (default: the home folder)." },
@@ -179,3 +183,34 @@ function listing(result: unknown): string {
   );
   return [`${path ?? ""}:`, ...lines, ...(r.truncated === true ? ["(more not shown)"] : [])].join("\n");
 }
+
+/** The name the MCP server for these tools goes by where an agent CLI loads it (Cursor, #114). */
+export const LOCAL_SERVER = "smartyprompts";
+
+export const localToolNamed = (name: string): LocalToolDef | undefined => LOCAL_TOOLS.find((d) => d.name === name);
+
+/**
+ * One call of a tool, start to finish, for the providers that host the tools themselves (Claude, Codex, Cursor):
+ * its inputs checked, the action through the gate, and what the model reads back. Never throws: a failure is the
+ * tool's result, which the model can tell the user about.
+ */
+export async function callLocalTool(
+  def: LocalToolDef,
+  args: Record<string, unknown>,
+  local: LocalAccess | undefined,
+  requestApproval: RunCallbacks["requestApproval"],
+  signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+  if (!local) return { ok: false, text: NOT_CONNECTED };
+  const action = def.action(args);
+  if (typeof action === "string") return { ok: false, text: `Invalid input: ${action}` };
+  try {
+    return describeResult(action, await local.act(action, { signal, requestApproval }));
+  } catch (err) {
+    console.error(`${def.name} failed`, err);
+    return { ok: false, text: `Error: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+export const NOT_CONNECTED =
+  "The user's computer isn't connected to SmartyPrompts right now. Tell the user; they can connect it in Settings.";
