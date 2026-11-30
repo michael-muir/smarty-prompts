@@ -71,7 +71,10 @@ jobs:
 
       - name: Keys with no keyring
         shell: bash
-        run: env -u DBUS_SESSION_BUS_ADDRESS -u DISPLAY node server/scripts/keyring-check.ts file
+        # The runner has a user D-Bus that would start GNOME Keyring on demand: a bus that isn't there stands in for
+        # a machine with no Secret Service at all.
+        run: |
+          env -u DISPLAY -u XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/bus             node server/scripts/keyring-check.ts file
 
       - name: Launch on Wayland
         shell: bash
