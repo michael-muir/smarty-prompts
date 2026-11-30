@@ -35,6 +35,14 @@ mac:
       arch: [arm64]
   # No identity until #119: build unsigned rather than look for a certificate.
   identity: null
+  # The reasons macOS shows when the local executor (#30) first opens a protected folder for a bot (#117). Without
+  # them the prompt gives none. Screen Recording and Accessibility are never asked for: there are no such tools.
+  extendInfo:
+    NSDesktopFolderUsageDescription: SmartyPrompts opens files on your Desktop only when you allow a bot to.
+    NSDocumentsFolderUsageDescription: SmartyPrompts opens files in your Documents only when you allow a bot to.
+    NSDownloadsFolderUsageDescription: SmartyPrompts opens files in your Downloads only when you allow a bot to.
+    NSRemovableVolumesUsageDescription: SmartyPrompts opens files on removable drives only when you allow a bot to.
+    NSNetworkVolumesUsageDescription: SmartyPrompts opens files on network drives only when you allow a bot to.
 linux:
   category: Utility
   maintainer: SmartyPrompts

@@ -117,6 +117,17 @@ jobs:
           test -d "$BRAND_PACKAGED"
           cd app && node --test test/brand.test.ts
 
+      - name: macOS folder-access reasons in Info.plist
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          plist=app/dist/mac-arm64/SmartyPrompts.app/Contents/Info.plist
+          for key in NSDesktopFolderUsageDescription NSDocumentsFolderUsageDescription \
+            NSDownloadsFolderUsageDescription NSRemovableVolumesUsageDescription NSNetworkVolumesUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Print :$key" "$plist"
+          done
+
       - name: Keep the installers
         if: github.event_name != 'push'
         uses: actions/upload-artifact@v4

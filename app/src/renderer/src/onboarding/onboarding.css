@@ -1,6 +1,15 @@
 /* The first-run flow. Layout from reference/screens/01-launch.png (centred column, wordmark, tagline, links
  * below); every value is a theme token. See docs/specs/14-onboarding.md. */
 
+/* macOS (#117): with no title bar, the page itself moves the window; its controls stay clickable. */
+:root[data-platform="mac"] .onboarding {
+  -webkit-app-region: drag;
+}
+
+:root[data-platform="mac"] .onboarding :is(button, a, input, textarea, select, label, [role="button"], [role="radio"]) {
+  -webkit-app-region: no-drag;
+}
+
 .onboarding {
   position: fixed;
   inset: 0;

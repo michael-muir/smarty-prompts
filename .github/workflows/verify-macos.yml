@@ -1,6 +1,6 @@
-# macOS verify and smoke launch. Minutes cost 10×, so this does not run on every pull request.
+# macOS verify, smoke launch and visual review (#117). Minutes cost 10×, so this does not run on every pull request.
 # It runs on Mondays at 07:15 UTC, from the Run workflow button, and when a pull request changes
-# the workflows or the per-OS platform folder.
+# the workflows, the per-OS platform folder or the renderer's styles.
 name: verify-macos
 
 on:
@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/**"
       - "app/src/main/platform/**"
+      - "app/src/renderer/**/*.css"
   schedule:
     - cron: "15 7 * * 1"
   workflow_dispatch:
@@ -25,3 +26,34 @@ jobs:
     uses: ./.github/workflows/verify-os.yml
     with:
       os: macos-latest
+
+  review:
+    name: macOS review
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            app/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.electron-cache
+          key: electron-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+      - run: npm ci --prefix server
+      - run: npm ci --prefix app
+      # Screenshots of the core screens as macOS renders them (fonts, spacing), to compare with Windows and Linux.
+      - run: npm --prefix app run review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-macos
+          path: review/out
+          if-no-files-found: warn

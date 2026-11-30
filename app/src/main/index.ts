@@ -10,7 +10,7 @@ import { type GatewayHandle, startGateway } from "./gateway-process.ts";
 import { registerIpc } from "./ipc-main.ts";
 import { type HelperSupervisor, superviseHelper } from "./local-helper.ts";
 import { ownPageCheck } from "./own-page.ts";
-import { platformFor } from "./platform/index.ts";
+import { frameOptions, platformFor } from "./platform/index.ts";
 import { runtimeFor } from "./runtime-paths.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
@@ -137,6 +137,8 @@ function createWindow(): BrowserWindow {
     title: "SmartyPrompts",
     // The theme's own background before the page paints, so opening (or resizing) never flashes the other theme.
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
+    // macOS: the buttons over the sidebar rail; the page leaves room for them (#117).
+    ...frameOptions(platform),
     webPreferences: { preload: preloadFile, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   // Out of sight, not removed: the menu carries the Settings shortcut and the edit and view roles. Hidden where its
@@ -144,6 +146,9 @@ function createWindow(): BrowserWindow {
   // on Linux, where a hidden bar's shortcuts may not.
   if (platform.menuBar === "hidden") win.setMenuBarVisibility(false);
   if (platform.menuBar === "auto-hide") win.setAutoHideMenuBar(true);
+  // macOS hides the window's buttons in full screen, so the page drops the room it keeps for them (#117).
+  win.on("enter-full-screen", () => win.webContents.send(CHANNELS.fullScreen, true));
+  win.on("leave-full-screen", () => win.webContents.send(CHANNELS.fullScreen, false));
   win.once("ready-to-show", () => {
     readyWindows.add(win);
     if (!SMOKE) win.show();
