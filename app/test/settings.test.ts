@@ -95,3 +95,12 @@ test("settings: a file saved under the app's old name is brought over once, neve
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("settings: automatic updates (issue 134) are on by default, and turning them off is kept", () => {
+  assert.equal(DEFAULT_SETTINGS.autoUpdate, true);
+  assert.equal(parseSettings({ onboarded: true }).autoUpdate, true, "an older file without the field");
+  assert.equal(parseSettings({ autoUpdate: false }).autoUpdate, false);
+  assert.equal(parseSettings({ autoUpdate: "no" }).autoUpdate, true);
+  assert.deepEqual(checkSettingsPatch({ autoUpdate: false }), { autoUpdate: false });
+  assert.equal(checkSettingsPatch({ autoUpdate: 0 }), undefined);
+});

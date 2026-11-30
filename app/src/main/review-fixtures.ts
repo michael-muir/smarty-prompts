@@ -1,6 +1,7 @@
 // The core screens the visual review captures, and the fixture data the app renders for them.
 import type { ProviderTest } from "../../../server/src/client/gateway-client.ts";
 import type { BotActivity, ProviderSummary, PublicBot, TranscriptEntry } from "../../../server/src/types.ts";
+import type { UpdateStatus } from "../shared/updates.ts";
 
 /** The reference shots in reference/screens are all this size. */
 export const CAPTURE_WIDTH = 1040;
@@ -26,6 +27,8 @@ export interface ReviewScene {
   start: string;
   /** On screen after the steps. This is the frame that is captured. */
   until: string;
+  /** The update status the app is told; "not checked yet" when left out. */
+  update?: UpdateStatus;
 }
 
 const at = 1_700_000_000_000;
@@ -255,6 +258,18 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [{ kind: "settings" }],
     start: chatStart,
     until: ".settings-dialog",
+  },
+  {
+    id: "settings-updates",
+    title: "Settings, Updates",
+    reference: "23-settings-Updates.png",
+    note: "An update has downloaded: the page offers Restart to Update, and the sidebar shows the update button.",
+    onboarded: true,
+    entries: thread,
+    update: { state: "ready", version: "0.2.0" },
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Updates" }],
+    start: chatStart,
+    until: "button.primary.small",
   },
   {
     id: "settings-models",

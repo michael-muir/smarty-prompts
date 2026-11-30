@@ -1,9 +1,10 @@
 // The Settings window: a modal with page navigation on the left. Keeps keyboard focus inside while open, closes on
 // Escape or a click outside, and gives focus back to whatever opened it.
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { UPDATE_ICON } from "./UpdatesPage.tsx";
 import "./settings.css";
 
-export type SettingsPage = "general" | "computer" | "permissions" | "models" | "usage";
+export type SettingsPage = "general" | "computer" | "permissions" | "models" | "usage" | "updates";
 
 const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
   {
@@ -71,6 +72,11 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
         strokeLinecap="round"
       />
     ),
+  },
+  {
+    id: "updates",
+    label: "Updates",
+    icon: UPDATE_ICON,
   },
 ];
 

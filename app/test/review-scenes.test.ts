@@ -18,6 +18,7 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   panel: "30-panel-activity.png",
   "bot-menu": "39-sidebar-ctx.png",
   "settings-general": "23-settings-General.png",
+  "settings-updates": "23-settings-Updates.png",
   "settings-models": null,
   "settings-computer": "23-settings-Computer.png",
   "settings-permissions": "23-settings-Permissions.png",

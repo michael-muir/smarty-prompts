@@ -53,7 +53,7 @@ type UpdateStatus =
     - `error` → failed.
   - A manual check while one is running does nothing. Once an update is ready, it isn't checked again.
   - A failure keeps a ready update ready.
-- `updates.ts` wires it to electron-updater:
+- `updates.ts` wires it to electron-updater (`createUpdates`, replacing `startUpdates`):
   - It now calls `checkForUpdates()` instead of `checkForUpdatesAndNotify()`, and shows its own notice when an
     update is ready. Clicking the notice opens Settings › Updates.
   - On macOS it fetches the latest release as before. A newer one becomes "available", and Download opens the
@@ -93,9 +93,15 @@ type UpdateStatus =
 | With Automatic Updates off, no check on its own; it survives a restart | Controller tests (no check at start or on the timer while off); `settings.test.ts` (`autoUpdate` parses and defaults to on) |
 | Restart installs and reopens | Manual check with a real release |
 
-## Manual check
+## Manual check (2026-11-30, Windows)
 
-(To be filled in.)
+- **Review:** the new "settings-updates" scene is told an update to 0.2.0 has downloaded. It matches the reference's
+  layout: the Automatic Updates switch, then "Version 0.1.0-rc.3" with "Version 0.2.0 is ready. Restart to install it."
+  and a **Restart to Update** button. The sidebar shows the accent cloud icon above New bot.
+- **Smoke launch:** `smoke: ok 2 bots`. A development build's status is "off", so nothing checks.
+- **Still to check with real releases:** the downloading percentage, the ready notice opening Settings › Updates, and
+  Restart installing and reopening the app. The installed rc.3 doesn't have this code, so this needs the next release
+  installed first, then one after it. The owner checks it when those releases are made.
 
 ## Risks and open questions
 

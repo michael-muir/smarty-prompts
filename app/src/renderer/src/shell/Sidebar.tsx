@@ -3,6 +3,7 @@
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { BotActivity, PublicBot } from "../../../../../server/src/types.ts";
 import { botColor } from "../bot-colors.ts";
+import { UPDATE_ICON } from "../settings/UpdatesPage.tsx";
 import { Avatar } from "./Avatar.tsx";
 import { BotMenu } from "./BotMenu.tsx";
 import {
@@ -26,6 +27,8 @@ export function Sidebar({
   connection,
   onSelect,
   onOpenSettings,
+  update,
+  onOpenUpdates,
   onNewBot,
   onMenuAction,
   refocus,
@@ -38,6 +41,9 @@ export function Sidebar({
   connection: { state: "pending" | "ok" | "failed"; text: string };
   onSelect(botId: string): void;
   onOpenSettings(): void;
+  /** The update button's label when there's an update to act on (issue 134); undefined hides it. */
+  update: string | undefined;
+  onOpenUpdates(): void;
   /** Opens Create New Bot. */
   onNewBot(): void;
   /** Resolves once the change is shown, so focus can go back to the (possibly moved) tile. */
@@ -141,6 +147,19 @@ export function Sidebar({
         />
       )}
       <div className="sidebar-bottom">
+        {update && (
+          <button
+            type="button"
+            className="sidebar-icon-button update-button"
+            aria-label={update}
+            title={update}
+            onClick={onOpenUpdates}
+          >
+            <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+              {UPDATE_ICON}
+            </svg>
+          </button>
+        )}
         <button type="button" className="sidebar-icon-button" aria-label="New bot" title="New bot" onClick={onNewBot}>
           <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
             <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />

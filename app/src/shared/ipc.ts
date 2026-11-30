@@ -29,6 +29,7 @@ import {
   type TranscriptEntry,
 } from "../../../server/src/types.ts";
 import type { AppSettings } from "./settings.ts";
+import type { UpdateStatus } from "./updates.ts";
 
 export type { AppSettings } from "./settings.ts";
 
@@ -45,8 +46,14 @@ export const CHANNELS = {
   settingsSet: "settings:set",
   /** main → renderer: the settings changed (in any window). */
   settingsChanged: "settings:changed",
-  /** main → renderer: the menu asked to open Settings. */
+  /** main → renderer: the menu (or the update notice, with "updates") asked to open Settings. */
   settingsOpen: "settings:open",
+  /** Updates (#134): the status, a check, and installing (or opening the release page). */
+  updatesGet: "updates:get",
+  updatesCheck: "updates:check",
+  updatesInstall: "updates:install",
+  /** main → renderer: the update status changed. */
+  updatesStatus: "updates:status",
   /** main → renderer: the window went into full screen (true) or out of it. */
   fullScreen: "window:full-screen",
 } as const;
@@ -159,8 +166,16 @@ export interface DesktopApi {
     /** Saves a change and returns the full settings; rejects if the change isn't valid. */
     set(patch: Partial<AppSettings>): Promise<AppSettings>;
     onChange(listener: (settings: AppSettings) => void): () => void;
-    /** The menu's Settings… item. */
-    onOpen(listener: () => void): () => void;
+    /** The menu's Settings… item, or the update notice (page "updates"). */
+    onOpen(listener: (page?: "updates") => void): () => void;
+  };
+  updates: {
+    get(): Promise<UpdateStatus>;
+    /** Runs a check; its progress comes through onStatus. */
+    check(): Promise<void>;
+    /** Restarts to install a downloaded update, or opens the release page on macOS. */
+    install(): Promise<void>;
+    onStatus(listener: (status: UpdateStatus) => void): () => void;
   };
   /** The window going into full screen or out of it. Returns a function that stops listening. */
   onFullScreen(listener: (fullScreen: boolean) => void): () => void;

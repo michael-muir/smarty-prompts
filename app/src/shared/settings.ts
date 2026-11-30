@@ -12,6 +12,8 @@ export interface AppSettings {
   hardwareAcceleration: boolean;
   /** The first-run flow is done (finished or put off). */
   onboarded: boolean;
+  /** Check for and download updates in the background (#134). Off: only when the user asks. */
+  autoUpdate: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -20,6 +22,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sendWithCtrlEnter: false,
   hardwareAcceleration: true,
   onboarded: false,
+  autoUpdate: true,
 };
 
 const THEMES: readonly ThemeSetting[] = ["system", "light", "dark"];

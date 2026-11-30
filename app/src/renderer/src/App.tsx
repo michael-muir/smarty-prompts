@@ -15,6 +15,7 @@ import type {
 } from "../../../../server/src/types.ts";
 import type { ConnectionInfo } from "../../shared/ipc.ts";
 import { type AppSettings, DEFAULT_SETTINGS } from "../../shared/settings.ts";
+import { sidebarUpdate, type UpdateStatus } from "../../shared/updates.ts";
 import { botColor } from "./bot-colors.ts";
 import { RENDERED_CARD_KINDS } from "./chat/Card.tsx";
 import type { RowContext } from "./chat/ChatRow.tsx";
@@ -28,6 +29,7 @@ import { GeneralPage } from "./settings/GeneralPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
 import { PermissionsPage } from "./settings/PermissionsPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
+import { UpdatesPage } from "./settings/UpdatesPage.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
 import { Avatar } from "./shell/Avatar.tsx";
 import { ConfirmDialog, DeleteBotDialog } from "./shell/BotMenu.tsx";
@@ -47,6 +49,7 @@ const colorOf = (bot: PublicBot) => botColor(bot.avatar.color);
 export function App() {
   const [connection, setConnection] = useState<ConnectionInfo>();
   const [version, setVersion] = useState<string | null>();
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: "idle" });
   const [bots, setBots] = useState<PublicBot[]>([]);
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -118,6 +121,21 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    let live = true;
+    const stop = window.desktop.updates.onStatus(setUpdateStatus);
+    window.desktop.updates.get().then(
+      (s) => {
+        if (live) setUpdateStatus(s);
+      },
+      (err: unknown) => console.warn("Couldn't read the update status:", err),
+    );
+    return () => {
+      live = false;
+      stop();
+    };
+  }, []);
+
+  useEffect(() => {
     window.desktop.settings.get().then(
       (s) => {
         setSettings(s);
@@ -127,7 +145,9 @@ export function App() {
       (err: unknown) => console.warn("Couldn't read settings:", err),
     );
     const stopChange = window.desktop.settings.onChange(setSettings);
-    const stopOpen = window.desktop.settings.onOpen(() => setSettingsOpen((open) => open ?? { page: "general" }));
+    const stopOpen = window.desktop.settings.onOpen((page) =>
+      setSettingsOpen((open) => (page ? { page } : (open ?? { page: "general" }))),
+    );
     return () => {
       stopChange();
       stopOpen();
@@ -415,6 +435,8 @@ export function App() {
         connection={connectionInfo}
         onSelect={select}
         onOpenSettings={() => setSettingsOpen({ page: "general" })}
+        update={sidebarUpdate(updateStatus)}
+        onOpenUpdates={() => setSettingsOpen({ page: "updates" })}
         onNewBot={() => setCreating(true)}
         onMenuAction={menuAction}
         refocus={refocus}
@@ -529,6 +551,13 @@ export function App() {
             <PermissionsPage />
           ) : settingsOpen.page === "usage" ? (
             <UsagePage bots={bots} />
+          ) : settingsOpen.page === "updates" ? (
+            <UpdatesPage
+              settings={settings}
+              version={version}
+              status={updateStatus}
+              onChange={(patch) => void changeSettings(patch)}
+            />
           ) : (
             <ModelsPage
               bots={bots}
