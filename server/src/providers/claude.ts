@@ -19,7 +19,7 @@ import { childEnv } from "../child-env.ts";
 import { BOX_HOME } from "../container/computers.ts";
 import { labelPath } from "../display-path.ts";
 import { NotConfiguredError } from "../errors.ts";
-import { LOCAL_TOOLS } from "../local/tools.ts";
+import { HOSTED_TOOLS } from "../hosted-tools.ts";
 import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
 import {
   appTools,
@@ -109,7 +109,9 @@ export class ClaudeProvider implements AgentProvider {
       workspaceDir: req.workspaceDir,
       ...(req.sandbox ? { sandbox: req.sandbox } : {}),
       secrets: req.secrets ?? (() => ({})),
-      ...(req.local ? { local: req.local, requestApproval: cb.requestApproval } : {}),
+      ...(req.local ? { local: req.local } : {}),
+      ...(req.peers ? { peers: req.peers } : {}),
+      requestApproval: cb.requestApproval,
     });
     const where: Where = { workspaceDir: req.workspaceDir, ...(req.sandbox ? { sandbox: req.sandbox } : {}) };
     // In the bot's container Claude Code keeps its sessions in the workspace; on the host, in the user's ~/.claude.
@@ -456,8 +458,8 @@ export function summarizeTool(tool: string, input: Record<string, unknown>, at: 
     }
     default: {
       // The app's tools for the user's computer (#112) label themselves.
-      const local = LOCAL_TOOLS.find((d) => tool === `mcp__${CARD_SERVER}__${d.name}`);
-      return local ? short(local.summary(input), 80) : `Using ${tool}`;
+      const hosted = HOSTED_TOOLS.find((d) => tool === `mcp__${CARD_SERVER}__${d.name}`);
+      return hosted ? short(hosted.summary(input), 80) : `Using ${tool}`;
     }
   }
 }

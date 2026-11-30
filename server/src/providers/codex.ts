@@ -25,7 +25,7 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import { callLocalTool, inputSchema, LOCAL_TOOLS, localToolNamed } from "../local/tools.ts";
+import { callHostedTool, HOSTED_TOOLS, hostedToolNamed, inputSchema } from "../hosted-tools.ts";
 import type {
   AgentProvider,
   LocalMachine,
@@ -87,7 +87,7 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
  * container too.
  */
 export function codexDynamicTools(): Json[] {
-  return LOCAL_TOOLS.map((def) => ({
+  return HOSTED_TOOLS.map((def) => ({
     type: "function",
     name: def.name,
     description: def.description(undefined),
@@ -259,7 +259,7 @@ export class CodexProvider implements AgentProvider {
             if (method === "item/started") toolStart(id, "Edit", "Changing files");
             else toolEnd(id, "Edit", "Changing files", str(item.status) === "completed");
           } else if (type === "dynamicToolCall") {
-            const def = localToolNamed(str(item.tool));
+            const def = hostedToolNamed(str(item.tool));
             const tool = def?.name ?? (str(item.tool) || "tool");
             const summary = def ? def.summary(isRecord(item.arguments) ? item.arguments : {}) : tool;
             if (method === "item/started") toolStart(id, tool, summary);
@@ -315,16 +315,16 @@ export class CodexProvider implements AgentProvider {
           return approvalAnswer(method, decision, req.signal.aborted);
         }
         if (method === "item/tool/call") {
-          const def = localToolNamed(str(params.tool));
-          const r = def
-            ? await callLocalTool(
-                def,
-                isRecord(params.arguments) ? params.arguments : {},
-                req.local,
-                cb.requestApproval,
-                req.signal,
-              )
-            : { ok: false, text: `There's no tool called "${str(params.tool).slice(0, 60)}".` };
+          const r = await callHostedTool(
+            str(params.tool),
+            isRecord(params.arguments) ? params.arguments : {},
+            {
+              ...(req.local ? { local: req.local } : {}),
+              ...(req.peers ? { peers: req.peers } : {}),
+              requestApproval: cb.requestApproval,
+            },
+            req.signal,
+          );
           return { contentItems: [{ type: "inputText", text: r.text }], success: r.ok };
         }
         throw new Error(`${method} isn't supported here.`);

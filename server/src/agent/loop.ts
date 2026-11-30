@@ -232,6 +232,7 @@ export class LoopProvider implements AgentProvider {
         ...(card ? { card: (c: CardRequest) => card(c, req.signal) } : {}),
         ...(req.secrets ? { secrets: req.secrets } : {}),
         ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
+        ...(req.peers ? { peers: req.peers } : {}),
       });
       cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
       return result(r.output, !r.ok);
@@ -254,6 +255,7 @@ const runShape = (req: RunRequest): RunShape => ({
   ...(req.cardKinds ? { cardKinds: req.cardKinds } : {}),
   inContainer: req.sandbox !== undefined,
   ...(req.local ? { local: req.local.machine } : {}),
+  ...(req.peers ? { peers: true } : {}),
 });
 
 function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {

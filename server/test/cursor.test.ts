@@ -819,6 +819,59 @@ test("cursor: without the user's computer there's no MCP server, and another too
   assert.equal(lookalike.asked.length, 1);
 });
 
+test("cursor: the bot tools (#131) come as the same MCP server, without a computer, and run at the permission", async () => {
+  const reads: unknown[] = [];
+  const peers = {
+    list: () => "",
+    read: (bot: string, turns: number) => (
+      reads.push([bot, turns]), { ok: true, text: "Starry is writing the report" }
+    ),
+    message: async () => ({ ok: true, text: "" }),
+  };
+  const script: Script = {
+    prompt: async (s, sid) => {
+      const opened = s.requests.find((q) => q.method === "session/new")?.params;
+      const server = ((opened?.mcpServers ?? []) as Json[])[0] as {
+        url: string;
+        headers: { name: string; value: string }[];
+      };
+      const call = (body: Json) =>
+        fetch(server.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: server.headers[0]?.value ?? "" },
+          body: JSON.stringify(body),
+        }).then((r) => r.json() as Promise<Json>);
+      const listed = (await call({ jsonrpc: "2.0", id: 1, method: "tools/list" })).result as { tools: Json[] };
+      assert.deepEqual(
+        listed.tools.map((t) => t.name),
+        ["list_bots", "read_bot_chat", "message_bot"],
+      );
+      const rawInput = { providerIdentifier: "smartyprompts", toolName: "read_bot_chat", args: { bot: "Starry" } };
+      s.update(sid, { sessionUpdate: "tool_call", toolCallId: "m2", title: "MCP: tool", kind: "other", rawInput });
+      const answer = (await s.ask("session/request_permission", {
+        sessionId: sid,
+        toolCall: { toolCallId: "m2", title: "smartyprompts-read_bot_chat: read_bot_chat", kind: "other", rawInput },
+        options: PERMISSION_OPTIONS,
+      })) as Json;
+      assert.deepEqual(answer, { outcome: { outcome: "selected", optionId: "allow-once" } });
+      const result = (await call({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "read_bot_chat", arguments: { bot: "Starry" } },
+      })) as { result: { content: { text: string }[] } };
+      s.update(sid, { sessionUpdate: "tool_call_update", toolCallId: "m2", status: "completed" });
+      return words(s, sid, [result.result.content[0]?.text ?? ""]);
+    },
+  };
+  const r = runWith(script, { peers });
+  assert.equal((await r.done).status, "finished");
+  assert.deepEqual(r.asked, [], "no card: reading another bot's chat stays in the app");
+  assert.deepEqual(reads, [["Starry", 5]], "run once, at the permission request");
+  const text = r.events.filter((e) => e.type === "text").map((e) => (e.type === "text" ? e.text : ""));
+  assert.match(text.join(""), /writing the report/);
+});
+
 test("cursor: a call run at the permission request is collected once by the MCP call, whatever the input order", async () => {
   const ahead = new RanAhead();
   ahead.add("computer_list", { path: "D:/", depth: 1 }, Promise.resolve({ ok: true, text: "first" }));

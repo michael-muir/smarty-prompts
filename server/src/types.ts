@@ -24,8 +24,11 @@ export type ProviderId = (typeof PROVIDER_IDS)[number];
 export const isProviderId = (v: unknown): v is ProviderId => PROVIDER_IDS.includes(v as ProviderId);
 
 export type EntryBody =
-  /** clientNonce: echoed from the sender, so a client can match its pending copy to this entry. */
-  | { kind: "user_message"; text: string; clientNonce?: string }
+  /**
+   * clientNonce: echoed from the sender, so a client can match its pending copy to this entry. `from`: sent by
+   * another bot (#131), not the user.
+   */
+  | { kind: "user_message"; text: string; clientNonce?: string; from?: MessageSender }
   | { kind: "assistant_text"; text: string; streaming: boolean }
   | { kind: "status"; label: string; tool: string; state: "running" | "done" | "failed" }
   | {
@@ -329,6 +332,8 @@ export interface RunRequest {
   sandbox?: SandboxRef;
   /** The user's own computer, when it's connected (#112): tools for it go through the user's rules and cards. */
   local?: LocalAccess;
+  /** The user's other bots (#131): what they're doing, their chats, and messaging them. */
+  peers?: PeerAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -539,4 +544,28 @@ export interface LocalAccess {
     action: LocalAction,
     opts: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
   ): Promise<LocalResult>;
+}
+
+/** The bot that sent a message to another (#131), as it was when it sent it. */
+export interface MessageSender {
+  botId: string;
+  name: string;
+  avatar: Avatar;
+}
+
+/**
+ * A run's view of the user's other bots (#131), for the bot tools. Each answer is text for the model; none throws
+ * for something the bot did wrong (an unknown bot, a busy one), which comes back with `ok: false`.
+ */
+export interface PeerAccess {
+  /** Every bot and what it's doing. */
+  list(): string;
+  /** A bot's latest turns of its main chat. */
+  read(bot: string, turns: number): { ok: boolean; text: string };
+  /** Sends a message to a bot, which starts working on it; with `wait`, gives back its reply. */
+  message(
+    bot: string,
+    text: string,
+    opts: { wait: boolean; signal: AbortSignal },
+  ): Promise<{ ok: boolean; text: string }>;
 }

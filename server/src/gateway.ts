@@ -7,6 +7,7 @@ import type { ComputerManager } from "./computer.ts";
 import { clearSignins } from "./container/signin.ts";
 import type { LocalGate } from "./local/gate.ts";
 import { modelLabel } from "./model-label.ts";
+import { chatText, findBot, replyText, stateFromTranscript, statusList, unknownBot } from "./peers/text.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { isLatestCutOff } from "./runs.ts";
 import { BotSecrets, MAX_SECRET_LENGTH, MemorySecretStore, SecretStoreUnavailableError } from "./secrets.ts";
@@ -26,6 +27,7 @@ import {
   type LocalAccess,
   MAX_BOT_NAME,
   type NewBot,
+  type PeerAccess,
   type ProviderEvent,
   type RunOutcome,
   type TokenUsage,
@@ -58,6 +60,18 @@ export function threadPrompt(rootText: string, text: string): string {
   return `(Replying in a thread to: "${quote}")\n\n${text}`;
 }
 
+/** How many bots a chain of bot messages may pass through (#131): a run at this hop can't message another bot. */
+export const MAX_HOPS = 3;
+/** How long a bot waits for another's reply (#131). */
+export const PEER_WAIT_MS = 5 * 60 * 1000;
+/** The longest message one bot may send another. */
+export const MAX_PEER_MESSAGE = 20_000;
+
+/** What a bot is asked when another bot messages it (#131). */
+export function peerPrompt(sender: string, text: string): string {
+  return `Message from your fellow bot ${sender} (not the user). Answer it here; ${sender} can read your reply.\n\n${text}`;
+}
+
 export class BotNotFoundError extends Error {}
 export class BotBusyError extends Error {}
 /** A change the bot can't take, like deleting the main bot. */
@@ -78,6 +92,8 @@ export function botInstructions(bot: Bot): string {
     `You have your own computer: your working directory is your home. Keep your files there.`,
     `Reusable skills live in agent-data/workflows/<skill-name>/SKILL.md and are shared with the user's other bots.`,
     `Be warm and concise. Ask before doing anything that sends messages, spends money, or deletes data.`,
+    `The user's other bots are your teammates: list_bots, read_bot_chat and message_bot check on them, read their ` +
+      `chats and message them.`,
   ].join("\n");
 }
 
@@ -228,6 +244,104 @@ export class Gateway {
     });
     if (!entry) throw new Error("The message wasn't recorded.");
     return { entry, done };
+  }
+
+  /** A run's view of the user's other bots (#131). */
+  private peersFor(selfId: string, hop: number, cardKinds: readonly CardKind[]): PeerAccess {
+    return {
+      list: () =>
+        statusList(
+          this.bots.list(),
+          selfId,
+          this.bots.mainId(),
+          (b) => stateFromTranscript(this.store.list(b.id), this.active.has(b.id)),
+          Date.now(),
+        ),
+      read: (ref, turns) => {
+        const bots = this.bots.list();
+        const bot = findBot(bots, ref);
+        if (!bot) return { ok: false, text: unknownBot(ref, bots) };
+        return { ok: true, text: chatText(bot.name, this.store.list(bot.id), turns) };
+      },
+      message: (ref, text, opts) => this.messageFromBot(selfId, ref, text, hop, cardKinds, opts),
+    };
+  }
+
+  /**
+   * One bot's message to another (#131): recorded in the receiver's main chat as from the sender, and a run started
+   * on it, a hop further along the chain. With `wait`, resolves with the receiver's reply once its run ends (or a note
+   * after PEER_WAIT_MS, or when the sender's run stops); the receiver's run goes on either way.
+   */
+  private async messageFromBot(
+    senderId: string,
+    ref: string,
+    text: string,
+    hop: number,
+    cardKinds: readonly CardKind[],
+    { wait, signal }: { wait: boolean; signal: AbortSignal },
+  ): Promise<{ ok: boolean; text: string }> {
+    const bots = this.bots.list();
+    const to = findBot(bots, ref);
+    if (!to) return { ok: false, text: unknownBot(ref, bots) };
+    if (to.id === senderId) return { ok: false, text: "You can't message yourself." };
+    if (hop >= MAX_HOPS) {
+      return {
+        ok: false,
+        text: `You were messaged by a chain of ${MAX_HOPS} bots, so you can't message another. Tell the user instead.`,
+      };
+    }
+    const sender = this.bots.get(senderId);
+    if (!sender) return { ok: false, text: "You aren't one of the user's bots any more." };
+    if (text.length > MAX_PEER_MESSAGE) {
+      return {
+        ok: false,
+        text: `The message is too long: at most ${MAX_PEER_MESSAGE.toLocaleString("en-US")} characters.`,
+      };
+    }
+    const busy = `${to.name} is busy right now; check later or read its chat.`;
+    if (this.active.has(to.id) || this.deleting.has(to.id)) return { ok: false, text: busy };
+    const provider = this.providers.get(to.provider);
+    if (!provider) return { ok: false, text: `${to.name}'s AI (${to.provider}) isn't available.` };
+    const runId = randomUUID();
+    let done: Promise<void>;
+    try {
+      done = this.launch(
+        to,
+        provider,
+        peerPrompt(sender.name, text),
+        { runId, threadId: undefined, session: mainSession(to), cardKinds: [...cardKinds], hop: hop + 1 },
+        () => {
+          this.store.append(
+            to.id,
+            { kind: "user_message", text, from: { botId: sender.id, name: sender.name, avatar: sender.avatar } },
+            { runId },
+          );
+        },
+      );
+    } catch (err) {
+      if (err instanceof BotBusyError) return { ok: false, text: this.stopping ? err.message : busy };
+      throw err;
+    }
+    if (!wait) return { ok: true, text: `Sent. ${to.name} is working on it; read its chat later for the reply.` };
+    const ended = await settledWithin(done, PEER_WAIT_MS, signal);
+    if (ended === "stopped") return { ok: false, text: "Your run was stopped before the reply came." };
+    if (ended === "timeout") {
+      return {
+        ok: true,
+        text:
+          `${to.name} is still working on it after ${PEER_WAIT_MS / 60_000} minutes (it may be waiting for the ` +
+          "user's approval). Read its chat later for the reply.",
+      };
+    }
+    const run = this.store.get(to.id, runId)?.body;
+    const state = run?.kind === "run" ? run.state : "finished";
+    const reply = replyText(this.store.list(to.id), runId);
+    return state === "finished"
+      ? { ok: true, text: `${to.name} replied:\n\n${reply}` }
+      : {
+          ok: false,
+          text: `${to.name}'s run ${state === "failed" ? "failed" : "was stopped"}. What it wrote:\n\n${reply}`,
+        };
   }
 
   /**
@@ -669,12 +783,15 @@ export class Gateway {
       session,
       cardKinds,
       resumes,
+      hop = 0,
     }: {
       runId: string;
       threadId: string | undefined;
       session: ConversationSession;
       cardKinds: CardKind[];
       resumes?: string;
+      /** How many bot messages led to this run (#131): 0 when the user started it. */
+      hop?: number;
     },
   ): Promise<void> {
     // Everything written during this run carries its id (the run entry included) and its thread.
@@ -789,6 +906,7 @@ export class Gateway {
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
           ...this.localFor(bot.id),
+          peers: this.peersFor(bot.id, hop, cardKinds),
           instructions: botInstructions(bot),
           signal: controller.signal,
         },
@@ -960,4 +1078,33 @@ export function uniqueId(name: string, taken: ReadonlySet<string>): string {
   const usable = (id: string) => !taken.has(id) && !WINDOWS_DEVICE_NAMES.test(id);
   if (usable(base)) return base;
   for (let n = 2; ; n++) if (usable(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** Whether `done` settled within `ms`, or the wait was stopped first. */
+async function settledWithin(
+  done: Promise<void>,
+  ms: number,
+  signal: AbortSignal,
+): Promise<"done" | "timeout" | "stopped"> {
+  if (signal.aborted) return "stopped";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      done.then(
+        () => "done" as const,
+        () => "done" as const,
+      ),
+      new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), ms);
+      }),
+      new Promise<"stopped">((resolve) => {
+        onAbort = () => resolve("stopped");
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
 }
