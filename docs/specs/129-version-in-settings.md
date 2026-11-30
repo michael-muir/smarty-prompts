@@ -19,7 +19,8 @@ Anyone can see which SmartyPrompts version is running, on every system.
   script, where `app.getVersion()` is Electron's, so its fixtures read the app's `package.json` instead.
 - `App.tsx` reads it once at start and passes it to `GeneralPage`. The page ends with an **About** section, whose
   single row "Version" shows the number with `.settings-value` (the same style as the other read-only values).
-- `versionText(version)` in `settings-state.ts`: the number, or "…" while it's still being read.
+- `versionText(version)` in `settings-state.ts`: the number, "…" while it's still being read, or "Unknown" if reading
+  it failed.
 
 ## Test plan
 
@@ -28,7 +29,7 @@ Anyone can see which SmartyPrompts version is running, on every system.
 | Settings › General shows the running version | `settings-pages.test.ts` (`versionText`); the review's General screen; manual check in the app |
 | The version comes through the checked IPC | The manual check: the page reads it through `window.desktop.version()`, which main answers only for its own page |
 
-## Manual check (2026-11-30, Windows)
+## Manual check (2026-11-29, Windows)
 
 - **Review:** Settings › General ends with About › Version "0.1.0-rc.2". The first try showed "45.3.0", Electron's
   version, because the review runs Electron on its own script; its fixtures now read the app's `package.json`.

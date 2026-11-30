@@ -103,12 +103,19 @@ function answer(name: string, args: readonly unknown[]): unknown {
 }
 
 // Electron runs this file on its own, not the app folder, so app.getVersion() would be Electron's: read the app's.
-const reviewVersion = (() => {
-  const pkg: unknown = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  return typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string"
-    ? pkg.version
-    : "unknown";
-})();
+function readReviewVersion(): string {
+  const file = new URL("../../package.json", import.meta.url);
+  try {
+    const pkg: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof pkg === "object" && pkg !== null && "version" in pkg && typeof pkg.version === "string") {
+      return pkg.version;
+    }
+    console.warn(`review: ${file.href} has no version`);
+  } catch (err) {
+    console.warn(`review: couldn't read the app's version from ${file.href}`, err);
+  }
+  return "";
+}
 
 function registerFixtures(): void {
   const trusted = (url: string | undefined) => url !== undefined && isOwnPage(url);
@@ -120,7 +127,7 @@ function registerFixtures(): void {
 
   ipcMain.handle(CHANNELS.version, (event) => {
     if (!trusted(event.senderFrame?.url)) throw new Error("Refused: not the app's page");
-    return reviewVersion;
+    return readReviewVersion();
   });
 
   ipcMain.handle(CHANNELS.call, (event, name: unknown, args: unknown) => {

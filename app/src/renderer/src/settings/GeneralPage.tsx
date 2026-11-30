@@ -15,8 +15,8 @@ export function GeneralPage({
   onChange,
 }: {
   settings: AppSettings;
-  /** Undefined while it's still being read. */
-  version: string | undefined;
+  /** Undefined while it's still being read; null if it couldn't be. */
+  version: string | null | undefined;
   onChange(patch: Partial<AppSettings>): void;
 }) {
   const sendKey = navigator.platform.startsWith("Mac") ? "⌘+Enter" : "Ctrl+Enter";

@@ -84,8 +84,9 @@ test("computer page: the sleep choices map to the gateway's setting and back", (
   assert.match(computerDescription({ mode: "folder", reason: "no Docker or Podman found" }) ?? "", /Install Docker/);
 });
 
-test("settings: the version row shows the number, or a placeholder until it's read", () => {
+test("settings: the version row shows the number, a placeholder until it's read, or Unknown if it can't be", () => {
   assert.equal(versionText("0.1.0-rc.2"), "0.1.0-rc.2");
   assert.equal(versionText(undefined), "…");
-  assert.equal(versionText(""), "…");
+  assert.equal(versionText(null), "Unknown");
+  assert.equal(versionText(""), "Unknown");
 });

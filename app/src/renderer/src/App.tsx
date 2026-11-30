@@ -46,7 +46,7 @@ const colorOf = (bot: PublicBot) => botColor(bot.avatar.color);
 
 export function App() {
   const [connection, setConnection] = useState<ConnectionInfo>();
-  const [version, setVersion] = useState<string>();
+  const [version, setVersion] = useState<string | null>();
   const [bots, setBots] = useState<PublicBot[]>([]);
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [selected, setSelected] = useState<string>();
@@ -111,7 +111,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    window.desktop.version().then(setVersion, (err: unknown) => console.warn("Couldn't read the app's version:", err));
+    window.desktop.version().then(setVersion, (err: unknown) => {
+      console.warn("Couldn't read the app's version:", err);
+      setVersion(null);
+    });
   }, []);
 
   useEffect(() => {

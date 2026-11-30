@@ -5,8 +5,9 @@ import type { ComputerStatus, ProviderId, ProviderSummary } from "../../../../..
 /** Local servers whose address can be changed (OpenAI-compatible, on this machine or the network). */
 const SERVERS: readonly ProviderId[] = ["ollama", "lmstudio"];
 
-/** The version row's text: the number, or a placeholder while it's still being read. */
-export const versionText = (version: string | undefined): string => version || "…";
+/** The version row's text: the number, a placeholder while it's still being read, or "Unknown" if it couldn't be. */
+export const versionText = (version: string | null | undefined): string =>
+  version === undefined ? "…" : version || "Unknown";
 
 export const takesServerAddress = (id: ProviderId): boolean => SERVERS.includes(id);
 
