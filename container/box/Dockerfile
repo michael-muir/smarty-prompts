@@ -1,7 +1,8 @@
 # A bot's computer (#100): a small Debian with the everyday tools its commands need. Its home, /home/box, is the
 # bot's workspace, mounted from the host. It runs a desktop served over VNC (#106).
-# debian:bookworm-20261123 as its multi-arch index, so an arm64 machine (an Apple Silicon Mac, #117) gets arm64.
-FROM docker.io/library/debian@sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75
+# debian:bookworm-20261123-slim as its multi-arch index (the amd64 image pinned before is its amd64 entry), so an
+# arm64 machine (an Apple Silicon Mac, #117) gets arm64.
+FROM docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

@@ -48,5 +48,5 @@ jobs:
             claude --version
             codex --version
             cursor-agent --version
-            python3 -c "import socket; socket.AF_UNIX; print(\"python unix sockets: ok\")"
+            python3 -c "import socket; s = socket.socket(socket.AF_UNIX); s.bind(\"/tmp/ci.sock\"); s.close(); print(\"python unix sockets: ok\")"
           '

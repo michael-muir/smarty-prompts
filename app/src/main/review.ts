@@ -7,6 +7,7 @@ import type { BotPatch } from "../../../server/src/client/gateway-client.ts";
 import { CHANNELS, checkCall, checkStreamOpen } from "../shared/ipc.ts";
 import { type AppSettings, checkSettingsPatch, DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { ownPageCheck } from "./own-page.ts";
+import { frameOptions, platformFor } from "./platform/index.ts";
 import {
   CAPTURE_HEIGHT,
   CAPTURE_WIDTH,
@@ -303,6 +304,8 @@ async function main(): Promise<number> {
     show: false,
     backgroundColor: windowBackground(theme === "dark"),
     autoHideMenuBar: true,
+    // The app window's own frame, so macOS's screenshots show the page as it really is there (#117).
+    ...frameOptions(platformFor()),
     webPreferences: { preload: preloadFile, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   win.once("ready-to-show", () => win.showInactive());

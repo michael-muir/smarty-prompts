@@ -45,6 +45,8 @@ export const CHANNELS = {
   settingsChanged: "settings:changed",
   /** main → renderer: the menu asked to open Settings. */
   settingsOpen: "settings:open",
+  /** main → renderer: the window went into full screen (true) or out of it. */
+  fullScreen: "window:full-screen",
 } as const;
 
 /** Every gateway call the renderer may make, by name. */
@@ -156,6 +158,8 @@ export interface DesktopApi {
     /** The menu's Settings… item. */
     onOpen(listener: () => void): () => void;
   };
+  /** The window going into full screen or out of it. Returns a function that stops listening. */
+  onFullScreen(listener: (fullScreen: boolean) => void): () => void;
 }
 
 const isString = (v: unknown): v is string => typeof v === "string";

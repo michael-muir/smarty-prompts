@@ -41,6 +41,11 @@ const api: DesktopApi = {
       return () => ipcRenderer.removeListener(CHANNELS.settingsOpen, relay);
     },
   },
+  onFullScreen(listener) {
+    const relay = (_event: IpcRendererEvent, fullScreen: unknown) => listener(fullScreen === true);
+    ipcRenderer.on(CHANNELS.fullScreen, relay);
+    return () => ipcRenderer.removeListener(CHANNELS.fullScreen, relay);
+  },
 };
 
 contextBridge.exposeInMainWorld("desktop", api);

@@ -23,12 +23,22 @@
   padding-top: var(--space-2-5);
 }
 
-/* macOS (#117): no title bar. The window's buttons sit over the top of the rail, so its first button moves below them,
- * and the rail's top row and the chat header are where the window is dragged; their controls stay clickable. */
+/* macOS (#117): no title bar. The window's buttons sit over the top of the rail, so its first button moves below them
+ * (not in full screen, where they're gone), and the rail's top row and the chat header are where the window is
+ * dragged; their controls stay clickable. The top row stays put while the bots scroll, so none slides under the
+ * buttons. */
 :root[data-platform="mac"] .sidebar-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  align-self: stretch;
+  background: var(--color-sidebar);
+  -webkit-app-region: drag;
+}
+
+:root[data-platform="mac"]:not([data-fullscreen]) .sidebar-top {
   height: calc(var(--size-control) + var(--space-2-5) + var(--size-titlebar));
   padding-top: calc(var(--space-2-5) + var(--size-titlebar));
-  -webkit-app-region: drag;
 }
 
 :root[data-platform="mac"] .chat-header {
@@ -36,6 +46,23 @@
 }
 
 :root[data-platform="mac"] :is(.sidebar-top, .chat-header) :is(button, a, input, [role="button"], .chat-title) {
+  -webkit-app-region: no-drag;
+}
+
+/* A drag region wins over anything painted on top of it unless that says otherwise: overlays and menus that can
+ * cover the rail's top or the header stay clickable. */
+:root[data-platform="mac"]
+  :is(
+    .dialog-scrim,
+    .palette-scrim,
+    .settings-scrim,
+    .computer-view,
+    .bot-menu,
+    .reaction-picker,
+    [role="dialog"],
+    [role="menu"],
+    [role="listbox"]
+  ) {
   -webkit-app-region: no-drag;
 }
 
