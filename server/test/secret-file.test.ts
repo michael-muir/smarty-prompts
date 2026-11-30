@@ -1,7 +1,7 @@
 // Keys and secrets without a keychain (#118): the encrypted file keeps values across restarts, never in plain text,
 // readable only by the user, and a damaged file is an error rather than an empty store; and which backend is chosen.
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -119,17 +119,15 @@ test("secret file: two processes saving their first key share one key file", () 
   assert.equal(new SecretFile(dir).get("keys", "xai"), "x-bbbbbb");
 });
 
-test("secret file: a failed save changes nothing, in memory or on disk", { skip: process.platform === "win32" }, () => {
+test("secret file: a failed save changes nothing, in memory or on disk", () => {
   const dir = fresh();
   const file = new SecretFile(dir);
   file.set("keys", "openai", "k-123456");
-  chmodSync(dir, 0o500); // the folder can't be written
-  try {
-    if (process.getuid?.() === 0) return; // root writes anyway
-    assert.throws(() => file.set("keys", "openai", "k-changed"));
-    assert.throws(() => file.delete("keys", "openai"));
-    assert.equal(file.get("keys", "openai"), "k-123456");
-  } finally {
-    chmodSync(dir, 0o700);
-  }
+  // A folder where the file goes: the save can't land.
+  rmSync(join(dir, "store.json"));
+  mkdirSync(join(dir, "store.json", "in-the-way"), { recursive: true });
+  assert.throws(() => file.set("keys", "openai", "k-changed"));
+  assert.throws(() => file.delete("keys", "openai"));
+  assert.equal(file.get("keys", "openai"), "k-123456");
+  assert.deepEqual(readdirSync(dir).sort(), ["store.json", "store.key"], "no temp file left behind");
 });
