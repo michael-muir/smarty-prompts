@@ -27,8 +27,11 @@ export const CATALOG: readonly CatalogEntry[] = [
 
 export const catalogEntry = (id: string): CatalogEntry | undefined => CATALOG.find((c) => c.id === id);
 
-/** The longest tool name the AIs take. */
-const MAX_TOOL_NAME = 64;
+/**
+ * The longest name a connector tool gets: the AIs take 64 characters, and Claude sees ours as
+ * "mcp__smarty__<name>" (13 more).
+ */
+const MAX_TOOL_NAME = 64 - "mcp__smarty__".length;
 
 /** A connector's name as the first part of its tools' names: lower case, a-z 0-9 _. */
 export function slugOf(name: string): string {
@@ -54,7 +57,7 @@ export function slugs(connectors: readonly { id: string; name: string }[]): Map<
   return out;
 }
 
-/** A tool's name in runs: `<slug>__<tool>`, safe characters only, 64 at most. */
+/** A tool's name in runs: `<slug>__<tool>`, safe characters only, MAX_TOOL_NAME at most. */
 export function runToolName(slug: string, tool: string): string {
   const safe = tool.replace(/[^A-Za-z0-9_-]/g, "_");
   return `${slug}__${safe}`.slice(0, MAX_TOOL_NAME);

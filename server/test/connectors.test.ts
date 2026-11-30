@@ -94,6 +94,9 @@ test("connectors: saved with their secret values in the secret store, never in t
     // "" keeps a saved value; a name left out goes.
     again.update(cmd.id, { env: { NOTES_TOKEN: "" } });
     assert.deepEqual(again.env(cmd), { NOTES_TOKEN: "s3cret-value" });
+    // A refused change leaves every saved value where it was.
+    assert.throws(() => again.update(cmd.id, { env: { NEW_ONE: "" } }), /Give NEW_ONE a value/);
+    assert.deepEqual(again.env(again.get(cmd.id) ?? cmd), { NOTES_TOKEN: "s3cret-value" });
     again.update(cmd.id, { env: {} });
     assert.deepEqual(again.env(again.get(cmd.id) ?? cmd), {});
     again.remove(url.id);
@@ -139,7 +142,7 @@ test("connectors: tool names, results and card summaries", () => {
   ]);
   assert.deepEqual([...s.values()], ["linear", "linear2"]);
   assert.equal(runToolName("linear", "create.issue"), "linear__create_issue");
-  assert.equal(runToolName("x", "y".repeat(100)).length, 64);
+  assert.equal(runToolName("x", "y".repeat(100)).length, 51, "with Claude's mcp__smarty__ prefix, 64");
   assert.deepEqual(
     resultText({ content: [{ type: "text", text: "a" }, { type: "image" }, { type: "text", text: "b" }] }),
     {
@@ -221,7 +224,8 @@ test("hub: a command server's tools, through the user's permissions", { timeout:
 
     const echo = await call(access, "notes__echo", { text: "hi" });
     assert.deepEqual([echo.ok, echo.text, echo.asked.length], [true, "echo: hi", 0]);
-    assert.equal((await call(access, "notes__read_env", {})).text, "token=from-the-keychain");
+    // The value reached the server; what comes back has it cut out, like any of the app's secrets.
+    assert.equal((await call(access, "notes__read_env", {})).text, "token=[secret TEST_NOTES_TOKEN]");
     const broken = await call(access, "notes__broken", {});
     assert.deepEqual([broken.ok, broken.text], [false, "the notebook is locked"]);
 
@@ -239,6 +243,11 @@ test("hub: a command server's tools, through the user's permissions", { timeout:
     assert.equal((await call(access, "notes__add_note", { title: "Eggs" })).asked.length, 0);
     const next = await t.hub.prepare("nova", new AbortController().signal);
     assert.ok(!next.access?.tools.some((x) => x.name === "notes__echo"), "a blocked tool isn't offered");
+
+    // Taken from this bot, or removed, mid-run: the run's next call is refused, and nothing starts again.
+    t.store.update(c.id, { bots: ["pixel"] });
+    assert.match((await call(access, "notes__add_note", { title: "x" })).text, /took Notes away/);
+    t.store.update(c.id, { bots: "all" });
 
     // Only the bots it's for.
     t.store.update(c.id, { bots: ["pixel"] });
@@ -306,6 +315,11 @@ test("sign-in: register, authorize with PKCE, come back, keep the tokens in chun
     assert.match(await wrong.text(), /expired/);
 
     // The browser comes back.
+    // A bot's run connects in the background meanwhile: it mustn't spoil the sign-in under way.
+    const meanwhile = await quiet(() => hub.prepare("nova", new AbortController().signal));
+    assert.equal(meanwhile.access, undefined);
+    assert.equal(oauth.registered.length, 1, "no second registration");
+
     const back = await oauth.authorize(started.authorizeUrl);
     const page = await quiet(() => fetch(back));
     assert.equal(page.status, 200);
@@ -453,6 +467,65 @@ test("HTTP: apps are added, listed, changed and removed through the API", { time
     assert.equal(t.secrets.values.size, 0);
   } finally {
     server.close();
+    await t.cleanup();
+  }
+});
+
+test("hub: a connector's secrets never reach the chat, logs or model through its errors", {
+  timeout: 60_000,
+}, async () => {
+  const t = hubSetup();
+  try {
+    t.store.create({
+      name: "Leaky",
+      transport: {
+        kind: "command",
+        command: process.execPath,
+        args: ["-e", "console.error('auth failed for token ' + process.env.LEAKY_TOKEN); process.exit(1)"],
+      },
+      env: { LEAKY_TOKEN: "ghp_supersecret123" },
+    });
+    const r = await quiet(() => t.hub.prepare("nova", new AbortController().signal, 20_000));
+    const why = r.missing[0]?.why ?? "";
+    assert.match(why, /auth failed for token \[secret LEAKY_TOKEN\]/);
+    assert.ok(!why.includes("ghp_supersecret123"));
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("hub: a removed app's tool is refused mid-run and its server isn't started again", {
+  timeout: 60_000,
+}, async () => {
+  const t = hubSetup();
+  try {
+    const c = t.store.create({
+      name: "Notes",
+      transport: { kind: "command", command: process.execPath, args: [SERVER] },
+    });
+    const { access } = await t.hub.prepare("nova", new AbortController().signal, 30_000);
+    assert.ok(access);
+    await t.hub.forget(c.id);
+    t.store.remove(c.id);
+    assert.match((await call(access, "notes__echo", { text: "x" })).text, /removed Notes/);
+    assert.equal(t.hub.view(c).status, "off", "nothing connected again");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("hub: turning an app off while it connects leaves it off", { timeout: 60_000 }, async () => {
+  const t = hubSetup();
+  try {
+    const c = t.store.create({
+      name: "Notes",
+      transport: { kind: "command", command: process.execPath, args: [SERVER] },
+    });
+    const connecting = t.hub.ensure(c);
+    await t.hub.close(c.id);
+    await connecting;
+    assert.equal(t.hub.view(c).status, "off");
+  } finally {
     await t.cleanup();
   }
 });

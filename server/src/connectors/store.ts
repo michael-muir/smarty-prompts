@@ -146,29 +146,30 @@ export class ConnectorStore {
       else next.permissions[tool] = p;
     }
     // New environment or headers: the names given are the set from now on; "" keeps a saved value.
-    const replace = (given: Record<string, string>, kind: "env" | "header", saved: string[]) => {
+    // Everything is checked before the secret store is touched, so a refused change leaves what was saved.
+    const plan = (given: Record<string, string>, kind: "env" | "header", saved: string[]) => {
       const values = checkValues(given, kind, true);
-      const account = kind === "env" ? envAccount : headerAccount;
-      for (const name of saved) if (!(name in values)) this.secrets.delete(account(id, name));
       for (const [name, value] of Object.entries(values)) {
-        if (value === "") {
-          if (!saved.includes(name)) throw new ConnectorError(`Give ${name} a value.`);
-        } else this.secrets.set(account(id, name), value);
+        if (value === "" && !saved.includes(name)) throw new ConnectorError(`Give ${name} a value.`);
       }
+      return { values, saved, account: kind === "env" ? envAccount : headerAccount };
+    };
+    const apply = ({ values, saved, account }: ReturnType<typeof plan>) => {
+      for (const name of saved) if (!(name in values)) this.secrets.delete(account(id, name));
+      for (const [name, value] of Object.entries(values)) if (value !== "") this.secrets.set(account(id, name), value);
       return Object.keys(values);
     };
-    if (change.env !== undefined) {
-      if (next.transport.kind !== "command")
-        throw new ConnectorError("Environment variables are for apps started by a command.");
-      next.transport = { ...next.transport, envNames: replace(change.env, "env", next.transport.envNames) };
+    const t = next.transport;
+    if (change.env !== undefined && t.kind !== "command") {
+      throw new ConnectorError("Environment variables are for apps started by a command.");
     }
-    if (change.headers !== undefined) {
-      if (next.transport.kind !== "url") throw new ConnectorError("Headers are for apps reached by a URL.");
-      next.transport = {
-        ...next.transport,
-        headerNames: replace(change.headers, "header", next.transport.headerNames),
-      };
-    }
+    if (change.headers !== undefined && t.kind !== "url")
+      throw new ConnectorError("Headers are for apps reached by a URL.");
+    const envPlan = change.env !== undefined && t.kind === "command" ? plan(change.env, "env", t.envNames) : undefined;
+    const headerPlan =
+      change.headers !== undefined && t.kind === "url" ? plan(change.headers, "header", t.headerNames) : undefined;
+    if (envPlan && t.kind === "command") next.transport = { ...t, envNames: apply(envPlan) };
+    if (headerPlan && t.kind === "url") next.transport = { ...t, headerNames: apply(headerPlan) };
     this.connectors.set(id, next);
     this.save();
     return next;

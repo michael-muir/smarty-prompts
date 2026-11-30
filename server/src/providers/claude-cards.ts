@@ -263,7 +263,6 @@ export function appTools({
   };
 }
 
-/** A hosted tool's inputs as zod, for the SDK. */
 /**
  * A connected app's tool schema (#34) as the zod shape Claude's tool helper takes. One zod can't read gets no
  * parameters (logged): Claude can still call it, without arguments.
@@ -279,6 +278,7 @@ function jsonShape(name: string, schema: Record<string, unknown>): z.ZodRawShape
   return {};
 }
 
+/** A hosted tool's inputs as zod, for the SDK. */
 function zodShape(params: HostedTool["params"]) {
   return Object.fromEntries(
     Object.entries(params).map(([name, p]) => {

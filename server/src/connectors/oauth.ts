@@ -27,14 +27,23 @@ export class ConnectorAuth implements OAuthClientProvider {
   authorizeUrl: URL | undefined;
   private readonly stateValue = randomBytes(24).toString("base64url");
 
-  constructor(store: ConnectorStore, id: string, redirect: string) {
+  private readonly interactive: boolean;
+
+  /**
+   * `interactive`: a sign-in the user started. Otherwise (a connect in the background) the provider refreshes tokens
+   * but saves no registration or PKCE verifier and opens nothing, so it can't spoil a sign-in under way.
+   */
+  constructor(store: ConnectorStore, id: string, redirect: string, interactive = false) {
     this.store = store;
     this.id = id;
     this.redirect = redirect;
+    this.interactive = interactive;
     // A registration made for another redirect (the callback port moved) can't be used: register again.
     const client = store.oauth(id, "client") as { redirect_uris?: unknown } | undefined;
     const uris = client?.redirect_uris;
-    if (client && (!Array.isArray(uris) || !uris.includes(redirect))) store.dropOAuth(id, ["client", "verifier"]);
+    if (interactive && client && (!Array.isArray(uris) || !uris.includes(redirect))) {
+      store.dropOAuth(id, ["client", "verifier"]);
+    }
   }
 
   get redirectUrl(): string {
@@ -60,6 +69,7 @@ export class ConnectorAuth implements OAuthClientProvider {
   }
 
   saveClientInformation(info: OAuthClientInformationMixed): void {
+    if (!this.interactive) return;
     this.store.setOAuth(this.id, "client", info);
   }
 
@@ -72,10 +82,11 @@ export class ConnectorAuth implements OAuthClientProvider {
   }
 
   redirectToAuthorization(url: URL): void {
-    this.authorizeUrl = url;
+    if (this.interactive) this.authorizeUrl = url;
   }
 
   saveCodeVerifier(verifier: string): void {
+    if (!this.interactive) return;
     this.store.setOAuth(this.id, "verifier", verifier);
   }
 
@@ -94,6 +105,11 @@ export class ConnectorAuth implements OAuthClientProvider {
   }
 
   invalidateCredentials(scope: "all" | "client" | "tokens" | "verifier" | "discovery"): void {
+    // In the background, only tokens that no longer work go: a sign-in under way keeps its registration and verifier.
+    if (!this.interactive) {
+      if (scope === "all" || scope === "tokens") this.store.dropOAuth(this.id, ["tokens"]);
+      return;
+    }
     if (scope === "all") this.store.dropOAuth(this.id);
     else this.store.dropOAuth(this.id, [scope === "client" ? "client" : scope]);
   }

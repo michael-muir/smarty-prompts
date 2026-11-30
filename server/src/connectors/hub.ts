@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { childEnv } from "../child-env.ts";
+import { redact } from "../secrets.ts";
 import type {
   Connector,
   ConnectorAccess,
@@ -41,6 +42,8 @@ interface Live {
   client?: Client;
   transport?: Transport;
   connecting?: Promise<void>;
+  /** Bumped by each connect and close: a connect that finds it changed was overtaken, and undoes itself. */
+  generation: number;
   /** A sign-in under way: the transport whose finishAuth takes the code. */
   signIn?: { auth: ConnectorAuth; transport: StreamableHTTPClientTransport };
 }
@@ -64,7 +67,7 @@ export class ConnectorHub {
   private state(id: string): Live {
     let l = this.live.get(id);
     if (!l) {
-      l = { status: "off", tools: [] };
+      l = { status: "off", tools: [], generation: 0 };
       this.live.set(id, l);
     }
     return l;
@@ -96,25 +99,61 @@ export class ConnectorHub {
     const l = this.state(c.id);
     if (l.status === "ready" && l.client) return Promise.resolve();
     if (l.connecting) return l.connecting;
-    l.connecting = this.connect(c).finally(() => {
-      l.connecting = undefined;
+    const connecting: Promise<void> = this.connect(c).finally(() => {
+      if (l.connecting === connecting) l.connecting = undefined;
     });
-    return l.connecting;
+    l.connecting = connecting;
+    return connecting;
   }
 
-  private auth(c: Connector): ConnectorAuth | undefined {
+  /**
+   * The sign-in provider. Only a sign-in the user started is `interactive`: a connect in the background may refresh
+   * tokens, but never starts an authorization (it would replace the PKCE verifier of a sign-in under way) or
+   * registers the app.
+   */
+  private auth(c: Connector, interactive = false): ConnectorAuth | undefined {
     const base = this.deps.callbackBase();
-    return base ? new ConnectorAuth(this.deps.store, c.id, `${base}${CALLBACK_PATH}`) : undefined;
+    return base ? new ConnectorAuth(this.deps.store, c.id, `${base}${CALLBACK_PATH}`, interactive) : undefined;
+  }
+
+  /** The connector's secret values, for cutting out of anything that's shown, logged or given to a model. */
+  private secretsOf(c: Connector): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(this.deps.store.env(c))) out[k] = v;
+    for (const [k, v] of Object.entries(this.deps.store.headers(c))) out[`header ${k}`] = v;
+    const tokens = this.deps.store.oauth(c.id, "tokens") as
+      | { access_token?: unknown; refresh_token?: unknown }
+      | undefined;
+    if (typeof tokens?.access_token === "string") out["access token"] = tokens.access_token;
+    if (typeof tokens?.refresh_token === "string") out["refresh token"] = tokens.refresh_token;
+    return out;
+  }
+
+  /** Text about a connector with its secrets cut out. */
+  private clean(c: Connector, text: string): string {
+    return redact(text, this.secretsOf(c));
   }
 
   private async connect(c: Connector): Promise<void> {
     const l = this.state(c.id);
-    await this.close(c.id);
+    // This connect's number first: a close from now on (the user turning it off) makes it give up.
+    const generation = ++l.generation;
+    const overtaken = () => l.generation !== generation;
     l.status = "connecting";
     l.error = undefined;
+    const old = l.client;
+    l.client = undefined;
+    l.transport = undefined;
+    await old?.close().catch((err: unknown) => console.warn(`Couldn't close the app ${c.name}:`, err));
+    if (overtaken()) return;
     const client = new Client({ name: "SmartyPrompts", version: this.deps.version ?? "0" });
     try {
       const transport = await this.open(c, client);
+      if (overtaken()) {
+        // Closed, turned off or changed meanwhile: this connection isn't wanted.
+        await client.close().catch(() => {});
+        return;
+      }
       l.client = client;
       l.transport = transport;
       transport.onclose = () => {
@@ -131,9 +170,11 @@ export class ConnectorHub {
         );
       });
       await this.listTools(c.id, client);
+      if (overtaken()) return;
       l.status = "ready";
     } catch (err) {
       await client.close().catch(() => {});
+      if (overtaken()) return;
       l.client = undefined;
       l.transport = undefined;
       if (err instanceof UnauthorizedError || isUnauthorized(err)) {
@@ -141,7 +182,7 @@ export class ConnectorHub {
         l.error = undefined;
       } else {
         l.status = "error";
-        l.error = describe(err);
+        l.error = this.clean(c, describe(err));
         console.warn(`The app ${c.name} couldn't connect:`, l.error);
       }
     }
@@ -176,8 +217,9 @@ export class ConnectorHub {
     }
     const url = new URL(t.url);
     const headers = this.deps.store.headers(c);
+    // Without tokens there's nothing to refresh: no provider, so a 401 just says sign-in is needed.
     const auth = this.auth(c);
-    const opts = { requestInit: { headers }, ...(auth ? { authProvider: auth } : {}) };
+    const opts = { requestInit: { headers }, ...(auth?.signedIn() ? { authProvider: auth } : {}) };
     const http = new StreamableHTTPClientTransport(url, opts);
     try {
       await client.connect(http, { timeout: CONNECT_MS });
@@ -203,10 +245,12 @@ export class ConnectorHub {
     this.state(id).tools = tools;
   }
 
-  /** Stops a connector's server or connection. */
+  /** Stops a connector's server or connection, and any connect under way. */
   async close(id: string): Promise<void> {
     const l = this.live.get(id);
     if (!l) return;
+    l.generation++;
+    l.connecting = undefined;
     const client = l.client;
     l.client = undefined;
     l.transport = undefined;
@@ -236,10 +280,13 @@ export class ConnectorHub {
    */
   async signIn(c: Connector): Promise<{ authorizeUrl: string } | { ready: true }> {
     if (c.transport.kind !== "url") throw new Error("Apps started by a command don't sign in.");
-    const auth = this.auth(c);
+    const auth = this.auth(c, true);
     if (!auth) throw new Error("Signing in isn't ready yet: try again in a moment.");
     await this.close(c.id);
     const l = this.state(c.id);
+    // A sign-in started earlier and not finished: its connection goes.
+    await l.signIn?.transport.close().catch(() => {});
+    l.signIn = undefined;
     const client = new Client({ name: "SmartyPrompts", version: this.deps.version ?? "0" });
     const transport = new StreamableHTTPClientTransport(new URL(c.transport.url), {
       requestInit: { headers: this.deps.store.headers(c) },
@@ -253,8 +300,9 @@ export class ConnectorHub {
       return { ready: true };
     } catch (err) {
       if (!(err instanceof UnauthorizedError) || !auth.authorizeUrl) {
+        await client.close().catch(() => {});
         l.status = "error";
-        l.error = describe(err);
+        l.error = this.clean(c, describe(err));
         throw new Error(`Couldn't start signing in to ${c.name}: ${l.error}`);
       }
     }
@@ -285,9 +333,10 @@ export class ConnectorHub {
     } catch (err) {
       const l = this.state(id);
       l.status = "error";
-      l.error = describe(err);
+      l.error = this.clean(c, describe(err));
       return { ok: false, message: `Couldn't finish signing in to ${c.name}: ${l.error}` };
     }
+    await sign.transport.close().catch(() => {});
     await this.refresh(c);
     const l = this.state(id);
     return l.status === "ready"
@@ -338,11 +387,11 @@ export class ConnectorHub {
                 : (l.error ?? "it isn't connected"),
         });
     }
-    return ready.length > 0 ? { access: this.access(ready), missing } : { missing };
+    return ready.length > 0 ? { access: this.access(botId, ready), missing } : { missing };
   }
 
   /** The tools of these connectors (ready ones) as a run offers them, each call through the user's permission. */
-  private access(ready: Connector[]): ConnectorAccess {
+  private access(botId: string, ready: Connector[]): ConnectorAccess {
     const names = slugs(this.deps.store.list());
     const byName = new Map<string, { c: Connector; tool: McpTool }>();
     const tools: RunConnectorTool[] = [];
@@ -367,21 +416,27 @@ export class ConnectorHub {
       call: (name, args, opts) => {
         const found = byName.get(name);
         if (!found) return Promise.resolve({ ok: false, text: `There's no tool called "${name.slice(0, 80)}".` });
-        return this.call(found.c, found.tool, args, opts);
+        return this.call(botId, found.c, found.tool, args, opts);
       },
     };
   }
 
   private async call(
+    botId: string,
     c: Connector,
     tool: McpTool,
     args: Record<string, unknown>,
     { signal, requestApproval }: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
   ): Promise<{ ok: boolean; text: string }> {
-    // The permission as it is now: the user may have changed it since the run started.
-    const now = this.deps.store.get(c.id) ?? c;
-    const permission = permissionFor(now, tool.name, tool.annotations?.readOnlyHint === true);
+    // The app as it is now: the user may have removed it, turned it off, taken it from this bot or changed the
+    // tool's permission since the run started.
+    const now = this.deps.store.get(c.id);
+    if (!now) return { ok: false, text: `The user removed ${c.name}.` };
     if (!now.enabled) return { ok: false, text: `The user turned ${c.name} off.` };
+    if (now.bots !== "all" && !now.bots.includes(botId)) {
+      return { ok: false, text: `The user took ${c.name} away from you.` };
+    }
+    const permission = permissionFor(now, tool.name, tool.annotations?.readOnlyHint === true);
     if (permission === "block") return { ok: false, text: "The user blocked this tool." };
     if (permission === "ask") {
       const decision = await requestApproval(
@@ -399,11 +454,12 @@ export class ConnectorHub {
         signal,
         timeout: CALL_MS,
       });
-      return resultText(result);
+      const r = resultText(result);
+      return { ok: r.ok, text: this.clean(now, r.text) };
     } catch (err) {
       if (signal.aborted) return { ok: false, text: "Stopped before the app answered." };
       if (isUnauthorized(err)) this.state(c.id).status = "needs-sign-in";
-      return { ok: false, text: `${c.name} answered with an error: ${describe(err)}` };
+      return { ok: false, text: `${c.name} answered with an error: ${this.clean(now, describe(err))}` };
     }
   }
 }

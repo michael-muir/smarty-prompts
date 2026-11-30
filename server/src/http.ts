@@ -925,7 +925,7 @@ export function createWebhookServer(d: WebhookDeps): Server {
 async function handleWebhook(req: IncomingMessage, res: ServerResponse, d: WebhookDeps): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === CALLBACK_PATH && d.connectors) {
-    if (req.method !== "GET") return send(res, 405, { error: "Not found" });
+    if (req.method !== "GET") return send(res, 405, { error: "Use GET." });
     const { store, hub } = d.connectors;
     const q = url.searchParams;
     const r = await hub.finishSignIn(
