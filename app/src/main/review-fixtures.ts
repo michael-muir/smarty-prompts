@@ -4,6 +4,7 @@ import type {
   BotActivity,
   ProviderSummary,
   PublicBot,
+  PublicConnector,
   PublicRoutine,
   TranscriptEntry,
 } from "../../../server/src/types.ts";
@@ -164,6 +165,71 @@ const peers: readonly TranscriptEntry[] = [
   }),
   entry("e7", { kind: "assistant_text", text: "Will do. I'll pass it on as soon as it arrives.", streaming: false }),
   entry("e8", { kind: "run", provider: "ollama", state: "finished" }),
+];
+
+/** Connected apps (issue 34): one signed in and ready, one waiting for sign-in, and a command on this computer. */
+export const REVIEW_CONNECTORS: readonly PublicConnector[] = [
+  {
+    id: "cn-linear",
+    name: "Linear",
+    catalogId: "linear",
+    transport: { kind: "url", url: "https://mcp.linear.app/mcp", headerNames: [] },
+    enabled: true,
+    bots: "all",
+    permissions: { create_issue: "ask" },
+    createdAt: 0,
+    status: "ready",
+    signedIn: true,
+    tools: [
+      {
+        name: "list_issues",
+        description: "List issues, filtered by team, state or assignee.",
+        readOnly: true,
+        permission: "allow",
+      },
+      { name: "get_issue", description: "Read one issue with its comments.", readOnly: true, permission: "allow" },
+      { name: "create_issue", description: "Create an issue in a team.", readOnly: false, permission: "ask" },
+      {
+        name: "update_issue",
+        description: "Change an issue's state, assignee or labels.",
+        readOnly: false,
+        permission: "ask",
+      },
+      { name: "delete_comment", description: "Delete a comment.", readOnly: false, permission: "block" },
+    ],
+  },
+  {
+    id: "cn-notion",
+    name: "Notion",
+    catalogId: "notion",
+    transport: { kind: "url", url: "https://mcp.notion.com/mcp", headerNames: [] },
+    enabled: true,
+    bots: ["smarty"],
+    permissions: {},
+    createdAt: 0,
+    status: "needs-sign-in",
+    signedIn: false,
+    tools: [],
+  },
+  {
+    id: "cn-notes",
+    name: "Local notes",
+    transport: { kind: "command", command: "npx", args: ["-y", "@example/notes-mcp"], envNames: ["NOTES_DIR"] },
+    enabled: true,
+    bots: "all",
+    permissions: {},
+    createdAt: 0,
+    status: "off",
+    signedIn: false,
+    tools: [],
+  },
+];
+
+export const REVIEW_CATALOG = [
+  { id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", description: "Issues, projects and cycles" },
+  { id: "notion", name: "Notion", url: "https://mcp.notion.com/mcp", description: "Pages, databases and search" },
+  { id: "sentry", name: "Sentry", url: "https://mcp.sentry.dev/mcp", description: "Errors, issues and releases" },
+  { id: "stripe", name: "Stripe", url: "https://mcp.stripe.com", description: "Customers, payments and invoices" },
 ];
 
 /** A routine's run in the chat, and the card a bot shows to make one (issue 33). */
@@ -491,6 +557,42 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Routines" }],
     start: chatStart,
     until: ".routine-list",
+  },
+  {
+    id: "settings-apps",
+    title: "Settings, Connected apps",
+    reference: null,
+    note: "Issue 34, our own design: Linear open with its tools' permissions, Notion waiting for sign-in, and the catalog.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Connected apps" },
+      { kind: "wait", selector: ".connector-open" },
+      { kind: "press", selector: ".connector-open" },
+      { kind: "wait", selector: ".connector-tools" },
+    ],
+    start: chatStart,
+    until: ".connector-tools",
+  },
+  {
+    id: "connector-custom",
+    title: "Add a custom app",
+    reference: null,
+    note: "Issue 34: a URL or a command, with headers or environment variables kept in the keychain.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Connected apps" },
+      { kind: "wait", selector: ".connector-open" },
+      { kind: "click", text: "Add" },
+      { kind: "wait", selector: ".connector-dialog" },
+    ],
+    start: chatStart,
+    until: ".connector-dialog",
   },
   {
     id: "local-approval",

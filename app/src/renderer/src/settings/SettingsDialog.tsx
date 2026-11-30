@@ -4,7 +4,15 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
 import { UPDATE_ICON } from "./UpdatesPage.tsx";
 import "./settings.css";
 
-export type SettingsPage = "general" | "computer" | "permissions" | "models" | "routines" | "usage" | "updates";
+export type SettingsPage =
+  | "general"
+  | "computer"
+  | "permissions"
+  | "models"
+  | "apps"
+  | "routines"
+  | "usage"
+  | "updates";
 
 const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
   {
@@ -56,6 +64,20 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
         fill="none"
         stroke="currentColor"
         strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
+    id: "apps",
+    label: "Connected apps",
+    icon: (
+      <path
+        d="M6.5 9.5l3-3M5 7.5L3.5 9a2.1 2.1 0 003 3L8 10.5M11 8.5L12.5 7a2.1 2.1 0 00-3-3L8 5.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
         strokeLinejoin="round"
       />
     ),

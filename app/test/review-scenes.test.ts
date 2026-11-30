@@ -29,6 +29,8 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "routine-editor": null,
   "routine-menu": null,
   "settings-routines": null,
+  "settings-apps": null,
+  "connector-custom": null,
   "local-approval": null,
 };
 

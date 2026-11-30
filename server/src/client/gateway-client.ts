@@ -9,15 +9,19 @@ import type {
   BotComputerStatus,
   CardAnswerIn,
   CardKind,
+  CatalogEntry,
   ComputerSettings,
   ComputerStatus,
+  ConnectorChange,
   Feedback,
   LocalStatus,
   NewBot,
+  NewConnector,
   NewRoutine,
   ProviderId,
   ProviderSummary,
   PublicBot,
+  PublicConnector,
   PublicRoutine,
   RoutineChange,
   TranscriptEntry,
@@ -170,6 +174,40 @@ export class GatewayClient {
   /** Each bot's latest message, and the messages that contain `q` (#23). */
   search(q: string): Promise<SearchResult> {
     return this.request("GET", `/search?q=${enc(q)}`);
+  }
+
+  /** Connected apps (#34): every one, with its status and tools. */
+  listConnectors(): Promise<PublicConnector[]> {
+    return this.request("GET", "/connectors");
+  }
+
+  connectorCatalog(): Promise<CatalogEntry[]> {
+    return this.request("GET", "/connectors/catalog");
+  }
+
+  addConnector(input: NewConnector): Promise<PublicConnector> {
+    return this.request("POST", "/connectors", input);
+  }
+
+  updateConnector(id: string, change: ConnectorChange): Promise<PublicConnector> {
+    return this.request("PATCH", `/connectors/${enc(id)}`, change);
+  }
+
+  async removeConnector(id: string): Promise<void> {
+    await this.request("DELETE", `/connectors/${enc(id)}`);
+  }
+
+  refreshConnector(id: string): Promise<PublicConnector> {
+    return this.request("POST", `/connectors/${enc(id)}/refresh`, {});
+  }
+
+  /** Starts signing in: the URL to open in the browser, or ready when no sign-in was needed. */
+  signInConnector(id: string): Promise<{ authorizeUrl: string } | { ready: true }> {
+    return this.request("POST", `/connectors/${enc(id)}/sign-in`, {});
+  }
+
+  signOutConnector(id: string): Promise<PublicConnector> {
+    return this.request("POST", `/connectors/${enc(id)}/sign-out`, {});
   }
 
   /** One bot's routines (#33), or every bot's without `botId`. */

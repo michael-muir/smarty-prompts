@@ -250,6 +250,7 @@ registerIpc({
     install: () => updates?.install() ?? false,
   },
   isOwnPage,
+  openExternal: (url) => shell.openExternal(url),
   onReady: (botCount) => {
     if (SMOKE) void exitSmoke(0, `smoke: ok ${botCount} bots`);
   },

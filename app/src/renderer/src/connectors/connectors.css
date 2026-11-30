@@ -1,0 +1,216 @@
+/* Connected apps (#34): the list in Settings, an app opened with its tools, and the custom app dialog. */
+
+.settings-note.connectors-intro {
+  margin: 0 0 var(--space-4);
+}
+
+.connector-list,
+.connector-tools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connector-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.connector-item + .connector-item,
+.connector-list > .connector-row + .connector-row {
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
+.connector-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-1) var(--space-1-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.connector-open:hover {
+  background: var(--color-fill-hover);
+}
+
+.connector-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.connector-open .settings-description,
+.connector-text .settings-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-open .settings-description[data-tone="attention"] {
+  color: var(--color-danger-text);
+}
+
+.connector-more {
+  flex-shrink: 0;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+}
+
+.connector-empty {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.connector-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.connector-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.connector-bots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.connector-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.connector-tool {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1-5) 0;
+}
+
+.connector-tool + .connector-tool {
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
+.connector-tool-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+/* ---- The custom app dialog ---- */
+
+.connector-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--size-create-dialog-w), 100%);
+  max-height: 100%;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-modal);
+}
+
+.connector-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+.connector-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.connector-kinds {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.connector-form-label {
+  width: 100%;
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.connector-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--size-control-sm);
+  padding: var(--space-1-5) var(--space-2-5);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-fill);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.connector-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.connector-input:focus {
+  border-color: var(--color-line-focus);
+}
+
+.connector-input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.connector-mono {
+  font-family: var(--font-mono);
+}
+
+.connector-pair {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.connector-add-pair {
+  align-self: flex-start;
+}
+
+.connector-hint,
+.connector-error {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+.connector-error {
+  color: var(--color-danger-text);
+}
