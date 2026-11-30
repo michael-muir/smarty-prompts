@@ -96,6 +96,10 @@ defines:
 
 `RunRequest.peers?: PeerAccess` carries the run's access. The gateway builds it for every run (`peersFor`).
 
+**Gemini:** the tools' input schemas say `additionalProperties: false`, which Gemini rejects, failing the whole
+request. The computer tools had the same latent bug. `declaration()` in `agent/gemini.ts` now leaves that key out at
+every depth, and keeps property names as they are.
+
 ### The app
 
 A message from a bot shows in the receiver's chat on the user's side, with a small "From Pixel" line and the sender's
@@ -126,9 +130,29 @@ peers?: PeerAccess;
 | Every provider | `hosted-tools.test.ts` (offered and named); Claude, Codex and Cursor tests list the bot tools and run one; live check with the built-in loop and Claude, and Codex and Cursor if signed in |
 | The message shows as from the bot | `rows.test.ts`: a message from a bot doesn't group with the user's; review screen |
 
-## Manual check
+## Manual check (2026-11-29, Windows)
 
-TBD
+An isolated gateway (its own `DATA_DIR`, port 8899, plain-folder computers) had four bots, one on each AI:
+SmartyPrompt (Claude), Starry (Codex), Pixel (Gemini, built-in loop) and Comet (Cursor). Each message went over the
+gateway's HTTP API.
+
+1. **Read a chat (Gemini).** Starry was told "the code word is PLUMTREE". Pixel was asked "What is Starry doing?".
+   Its steps were "Checking your bots" and "Reading starry's chat". It answered: "Starry is currently idle. In its last
+   task about a minute ago, it acknowledged a request from you to remember the code word "PLUMTREE"."
+   - The first try failed with Gemini's 400 on `additionalProperties`. Hence the fix above.
+2. **Message and wait (Gemini to Codex).** "Ask Starry to tell you the code word." Pixel's step was "Messaging starry",
+   then it said: "I asked Starry for the code word, and it replied: **PLUMTREE**." Starry's chat shows
+   "From Pixel: What is the code word?" and its reply.
+3. **Codex to Claude.** Starry was asked to ask SmartyPrompt for the capital of Australia. Its steps were "Checking
+   your bots" and "Messaging smarty". It said "SmartyPrompt answered: **Canberra**." SmartyPrompt's chat shows
+   "From Starry: …" and its reply ("Hi Starry! …").
+4. **Claude reading.** SmartyPrompt was asked what Pixel had been doing. Its step was "Reading Pixel's chat". It gave
+   an accurate two-sentence summary, including Pixel's earlier errors and the PLUMTREE exchange.
+5. **Cursor to Codex.** Comet was asked to get the code word from Starry. Its step was "Messaging Starry", and it said
+   "Starry said the code word is **PLUMTREE**." The call ran at Cursor's permission request.
+
+The unit tests cover self-messages, busy bots, the 3-hop limit and stopping the sender: Peers through the gateway.
+The review's new "peers" screen shows Nova's message with "From Nova" and Nova's face.
 
 ## Risks and open questions
 

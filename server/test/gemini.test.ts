@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { GeminiAdapter, toGeminiContents } from "../src/agent/gemini.ts";
+import { declaration, GeminiAdapter, toGeminiContents } from "../src/agent/gemini.ts";
 import { LoopProvider } from "../src/agent/loop.ts";
 import type { ChatMessage, ModelEvent, ModelRequest } from "../src/agent/model.ts";
 import { SessionStore } from "../src/agent/sessions.ts";
@@ -328,4 +328,32 @@ test("a signature on the text answer is kept and sent back with that text", asyn
   await provider.run({ ...req, prompt: "two", sessionId: first.sessionId }, cb);
   const contents = mock.requests.at(-1)?.body?.contents as { role: string; parts: Record<string, unknown>[] }[];
   assert.deepEqual(contents[1], { role: "model", parts: [{ text: "First answer.", thoughtSignature: "text-sig" }] });
+});
+
+test("declarations leave out what Gemini's schema doesn't take, at any depth, and keep property names", () => {
+  const d = declaration({
+    name: "t",
+    description: "d",
+    inputSchema: {
+      type: "object",
+      properties: {
+        additionalProperties: { type: "string", description: "a property that happens to have this name" },
+        nested: { type: "object", properties: { x: { type: "integer" } }, additionalProperties: false },
+      },
+      required: ["nested"],
+      additionalProperties: false,
+    },
+  });
+  assert.deepEqual(d.parameters, {
+    type: "object",
+    properties: {
+      additionalProperties: { type: "string", description: "a property that happens to have this name" },
+      nested: { type: "object", properties: { x: { type: "integer" } } },
+    },
+    required: ["nested"],
+  });
+  assert.equal(
+    declaration({ name: "n", description: "", inputSchema: { type: "object", properties: {} } }).parameters,
+    undefined,
+  );
 });
