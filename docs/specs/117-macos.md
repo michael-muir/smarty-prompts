@@ -89,7 +89,19 @@ CSS: `--size-titlebar: 28px`; `:root[data-platform="mac"]` rules in `shell.css` 
 
 ## Manual check
 
-(filled in after the build)
+Run on CI on 2026-11-30, since the owner has no Mac:
+
+- **arm64 image** (`verify-image`, run 46332231271, `ubuntu-24.04-arm`): the build chose `target="arm64"` and the
+  arm64 downloads passed their checksums; inside, "image architecture: arm64", `claude`, "codex-cli 0.172.0" and
+  `cursor-agent` ran, and Python bound a Unix socket. On amd64: "image architecture: amd64", the same.
+- **Info.plist** (`release`, run 46332231390, macOS package): PlistBuddy read all five reasons from the packaged
+  app, e.g. "SmartyPrompts opens files in your Documents only when you allow a bot to."
+- **macOS launch and review** (`verify-macos`, run 46332231335): "smoke: ok"; 14 screens captured at 1040×760
+  with the hidden-inset frame. In the chat screen the first bot sits 28 px lower than on Windows and Linux (room
+  for the window's buttons), with the rest the same. The first try captured at 1024×674: CI's macOS screen is
+  1024×768, so the review window now allows a size larger than the screen (`enableLargerThanScreen`).
+- **Here (Windows), with the Mac styles forced on:** the first bot moved from y=56 to y=84; the chat header was a
+  drag region and the name pill wasn't.
 
 ## Risks and open questions
 
