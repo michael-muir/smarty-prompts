@@ -15,6 +15,7 @@ import {
   REVIEW_BOTS,
   REVIEW_MODELS,
   REVIEW_PROVIDERS,
+  REVIEW_ROUTINES,
   REVIEW_TEST,
   type ReviewScene,
   type ReviewStep,
@@ -63,6 +64,10 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "react") return [];
   if (name === "search") return { previews: [], messages: [] };
   if (name === "botComputer") return { kind: "folder" };
+  if (name === "listRoutines") {
+    const [botId] = args as [string?];
+    return REVIEW_ROUTINES.filter((r) => botId === undefined || r.botId === botId);
+  }
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };

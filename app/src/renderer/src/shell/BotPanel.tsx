@@ -1,4 +1,4 @@
-// The right-hand bot panel: the open bot's avatar and name (editable), its computer, and its model.
+// The right-hand bot panel: the open bot's avatar and name (editable), its computer, its model and its routines.
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { modelLabel } from "../../../../../server/src/model-label.ts";
 import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../../../server/src/types.ts";
@@ -6,6 +6,7 @@ import { botColor, botShape } from "../bot-colors.ts";
 import { ComputerView } from "../computer/ComputerView.tsx";
 import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.ts";
 import { call } from "../gateway.ts";
+import { BotRoutines } from "../routines/BotRoutines.tsx";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
 
@@ -13,6 +14,7 @@ export const PANEL_ID = "bot-panel";
 
 export function BotPanel({
   bot,
+  running,
   providerLabel,
   onClose,
   onRename,
@@ -20,6 +22,8 @@ export function BotPanel({
   onChangeModel,
 }: {
   bot: PublicBot;
+  /** The bot is working; its routines are read again when that ends (it may have made one in chat). */
+  running: boolean;
   providerLabel: string;
   onClose(): void;
   /** Rejects when the gateway refuses; the field then goes back to the saved name. */
@@ -204,6 +208,8 @@ export function BotPanel({
           <span className="row-value">{bot.model ? modelLabel(bot.model) : "Default"}</span>
         </div>
       </PanelSection>
+
+      <BotRoutines key={bot.id} botId={bot.id} botName={bot.name} running={running} />
     </aside>
   );
 }

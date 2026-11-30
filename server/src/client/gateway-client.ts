@@ -14,9 +14,12 @@ import type {
   Feedback,
   LocalStatus,
   NewBot,
+  NewRoutine,
   ProviderId,
   ProviderSummary,
   PublicBot,
+  PublicRoutine,
+  RoutineChange,
   TranscriptEntry,
 } from "../types.ts";
 import type { UsageSummary } from "../usage.ts";
@@ -167,6 +170,28 @@ export class GatewayClient {
   /** Each bot's latest message, and the messages that contain `q` (#23). */
   search(q: string): Promise<SearchResult> {
     return this.request("GET", `/search?q=${enc(q)}`);
+  }
+
+  /** One bot's routines (#33), or every bot's without `botId`. */
+  listRoutines(botId?: string): Promise<PublicRoutine[]> {
+    return this.request("GET", botId === undefined ? "/routines" : `/bots/${enc(botId)}/routines`);
+  }
+
+  createRoutine(botId: string, input: NewRoutine): Promise<PublicRoutine> {
+    return this.request("POST", `/bots/${enc(botId)}/routines`, input);
+  }
+
+  updateRoutine(botId: string, routineId: string, change: RoutineChange): Promise<PublicRoutine> {
+    return this.request("PATCH", `/bots/${enc(botId)}/routines/${enc(routineId)}`, change);
+  }
+
+  async deleteRoutine(botId: string, routineId: string): Promise<void> {
+    await this.request("DELETE", `/bots/${enc(botId)}/routines/${enc(routineId)}`);
+  }
+
+  /** Run now: starts the routine's run in its bot's chat. */
+  async runRoutine(botId: string, routineId: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/routines/${enc(routineId)}/run`, {});
   }
 
   /** A bot's computer for the panel: a folder, or a container's state and, when awake, its desktop (#106). */

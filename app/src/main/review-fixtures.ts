@@ -1,6 +1,12 @@
 // The core screens the visual review captures, and the fixture data the app renders for them.
 import type { ProviderTest } from "../../../server/src/client/gateway-client.ts";
-import type { BotActivity, ProviderSummary, PublicBot, TranscriptEntry } from "../../../server/src/types.ts";
+import type {
+  BotActivity,
+  ProviderSummary,
+  PublicBot,
+  PublicRoutine,
+  TranscriptEntry,
+} from "../../../server/src/types.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 
 /** The reference shots in reference/screens are all this size. */
@@ -57,6 +63,44 @@ export const REVIEW_ACTIVITY: readonly BotActivity[] = [];
 export const REVIEW_MODELS = ["llama3.2", "llama3.1"];
 
 export const REVIEW_TEST: ProviderTest = { ok: true, models: [...REVIEW_MODELS] };
+
+/** Routines (issue 33): the main bot's two, and one of Nova's. Times are in the week after "now". */
+const day = 86_400_000;
+export const REVIEW_ROUTINES: readonly PublicRoutine[] = [
+  {
+    id: "rt-inbox",
+    botId: "smarty",
+    name: "Morning summary",
+    prompt: "Summarise the new files in my inbox folder and list anything urgent.",
+    schedule: "0 9 * * 1-5",
+    scheduleText: "Weekdays at 9:00",
+    nextRunAt: new Date(Date.now() + day).setHours(9, 0, 0, 0),
+    webhook: false,
+    paused: false,
+    createdAt: 0,
+  },
+  {
+    id: "rt-deploy",
+    botId: "smarty",
+    name: "Check the deploy",
+    prompt: "Check the site's deploy log and tell me if anything failed.",
+    webhook: true,
+    webhookUrl: "http://127.0.0.1:48213/hooks/rt-deploy/q7Vx2mN8cL1pR4tY6uW0zA3bD5eF9gH",
+    paused: false,
+    createdAt: 0,
+  },
+  {
+    id: "rt-backup",
+    botId: "nova",
+    name: "Weekly backup",
+    prompt: "Copy this week's notes to the backup folder.",
+    schedule: "0 18 * * 5",
+    scheduleText: "Fridays at 18:00",
+    webhook: false,
+    paused: true,
+    createdAt: 0,
+  },
+];
 
 function entry(id: string, body: TranscriptEntry["body"]): TranscriptEntry {
   const n = Number(id.slice(1));
@@ -120,6 +164,49 @@ const peers: readonly TranscriptEntry[] = [
   }),
   entry("e7", { kind: "assistant_text", text: "Will do. I'll pass it on as soon as it arrives.", streaming: false }),
   entry("e8", { kind: "run", provider: "ollama", state: "finished" }),
+];
+
+/** A routine's run in the chat, and the card a bot shows to make one (issue 33). */
+const routineChat: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "Every weekday at 9, sum up my inbox folder for me." }),
+  entry("e2", {
+    kind: "approval",
+    tool: "create_routine",
+    summary:
+      'Create the routine "Morning summary"? Weekdays at 9:00: Summarise the new files in my inbox folder and list anything urgent.',
+    input: {},
+    state: "approved",
+  }),
+  entry("e3", {
+    kind: "assistant_text",
+    text: "Done. I'll do it every weekday at 9:00, starting tomorrow.",
+    streaming: false,
+  }),
+  entry("e4", { kind: "run", provider: "ollama", state: "finished" }),
+  entry("e5", {
+    kind: "user_message",
+    text: "Summarise the new files in my inbox folder and list anything urgent.",
+    routine: { id: "rt-inbox", name: "Morning summary", trigger: "schedule", late: true },
+  }),
+  entry("e6", {
+    kind: "assistant_text",
+    text: "Three new files since yesterday. One is urgent: the contract renewal is due Friday.",
+    streaming: false,
+  }),
+  entry("e7", { kind: "run", provider: "ollama", state: "finished" }),
+];
+
+/** A bot asking to create a routine (issue 33). */
+const routineCard: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "When my deploy script finishes, check the log for me." }),
+  entry("e2", {
+    kind: "approval",
+    tool: "create_routine",
+    summary:
+      'Create the routine "Check the deploy"? When its webhook is called: Check the site\'s deploy log and tell me if anything failed.',
+    input: {},
+    state: "pending",
+  }),
 ];
 
 const chatStart = ".name-pill";
@@ -339,6 +426,71 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: 'button[aria-label^="Remove"]',
+  },
+  {
+    id: "routine-chat",
+    title: "A routine's run in the chat",
+    reference: null,
+    note: "Issue 33: the bot made a routine (its card, approved), and later the routine's own message, marked late.",
+    onboarded: true,
+    entries: routineChat,
+    steps: [],
+    start: chatStart,
+    until: ".routine-from",
+  },
+  {
+    id: "routine-card",
+    title: "A bot asks to create a routine",
+    reference: null,
+    note: "Issue 33: the routine tools' card reads as a question, with what the routine will do under it.",
+    onboarded: true,
+    entries: routineCard,
+    steps: [],
+    start: chatStart,
+    until: ".card",
+  },
+  {
+    id: "routine-editor",
+    title: "Routine editor",
+    reference: null,
+    note: "Issue 33, our own design: Add in the panel's Routines section opens the editor.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#bot-panel" },
+      { kind: "press", selector: 'button[aria-label="Add a routine"]' },
+      { kind: "wait", selector: ".routine-dialog" },
+    ],
+    start: chatStart,
+    until: ".routine-dialog",
+  },
+  {
+    id: "routine-menu",
+    title: "Routine menu",
+    reference: null,
+    note: "Issue 33: a routine's menu in the bot panel: Run now, Edit, Pause, Delete.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: ".routine-more" },
+      { kind: "press", selector: ".routine-more" },
+      { kind: "wait", selector: ".bot-menu" },
+    ],
+    start: chatStart,
+    until: ".bot-menu",
+  },
+  {
+    id: "settings-routines",
+    title: "Settings, Routines",
+    reference: null,
+    note: "Issue 33: every bot's routines, grouped by bot.",
+    onboarded: true,
+    entries: [],
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Routines" }],
+    start: chatStart,
+    until: ".routine-list",
   },
   {
     id: "local-approval",
