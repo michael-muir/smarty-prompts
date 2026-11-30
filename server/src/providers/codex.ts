@@ -82,15 +82,26 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
 /**
  * The tools for the user's computer as Codex dynamic tools (#114). Codex fixes a thread's tools when it starts and
  * keeps them on resume, so every thread gets them, connected or not: a call while the computer isn't connected says
- * so. Their calls come back over the app-server's own pipe, so they work in the bot's container too.
+ * so. Their descriptions name no computer (the one connected later may differ); each run's instructions say which
+ * one is connected (localNote). Their calls come back over the app-server's own pipe, so they work in the bot's
+ * container too.
  */
-export function codexDynamicTools(machine: LocalMachine | undefined): Json[] {
+export function codexDynamicTools(): Json[] {
   return LOCAL_TOOLS.map((def) => ({
     type: "function",
     name: def.name,
-    description: def.description(machine),
+    description: def.description(undefined),
     inputSchema: inputSchema(def),
   }));
+}
+
+/** This run's word on the user's computer, for the instructions Codex gets with every start and resume. */
+export function localNote(machine: LocalMachine | undefined): string {
+  if (!machine) return "The user's computer isn't connected right now, so the computer_* tools won't work.";
+  return (
+    `The computer_* tools act on the user's computer "${machine.name}": platform ${machine.platform}, ` +
+    `shell ${machine.shell}, home folder ${machine.localRoot}.`
+  );
 }
 
 export interface CodexOptions {
@@ -252,7 +263,7 @@ export class CodexProvider implements AgentProvider {
             const tool = def?.name ?? (str(item.tool) || "tool");
             const summary = def ? def.summary(isRecord(item.arguments) ? item.arguments : {}) : tool;
             if (method === "item/started") toolStart(id, tool, summary);
-            else toolEnd(id, tool, summary, str(item.status) === "completed" && item.success === true);
+            else toolEnd(id, tool, summary, str(item.status) === "completed" && item.success !== false);
           }
         } else if (method === "thread/tokenUsage/updated") {
           // A resumed thread first replays its last turn's usage; only this turn's counts.
@@ -352,11 +363,11 @@ export class CodexProvider implements AgentProvider {
         // In the bot's container, the container is the sandbox: Codex's own (bubblewrap) can't run there. Commands
         // still ask first (untrusted).
         sandbox: req.sandbox ? "danger-full-access" : "workspace-write",
-        developerInstructions: req.instructions,
+        developerInstructions: [req.instructions, localNote(req.local?.machine)].filter(Boolean).join("\n\n"),
         ...(req.model ? { model: req.model } : {}),
       };
       // Only a new thread takes tools; a resumed or forked one keeps those it started with.
-      const startParams: Json = { ...threadParams, dynamicTools: codexDynamicTools(req.local?.machine) };
+      const startParams: Json = { ...threadParams, dynamicTools: codexDynamicTools() };
       let opened: Json;
       try {
         opened =

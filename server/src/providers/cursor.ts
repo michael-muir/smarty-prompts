@@ -107,22 +107,22 @@ type ToolResult = Promise<{ ok: boolean; text: string }>;
 
 /**
  * Our tool calls that already ran when Cursor asked permission for them, waiting for the MCP call that collects the
- * result: matched by tool and inputs, oldest first. A call Cursor never makes leaves its result unread.
+ * result: the one with the same inputs, or else the oldest of that tool. Never run twice for inputs Cursor wrote
+ * differently the second time ("30" for 30, a default filled in). A call Cursor never makes leaves its result unread.
  */
 export class RanAhead {
-  private readonly waiting = new Map<string, ToolResult[]>();
+  private readonly waiting: { name: string; key: string; result: ToolResult }[] = [];
 
   add(name: string, args: Record<string, unknown>, result: ToolResult): void {
-    const key = RanAhead.key(name, args);
-    this.waiting.set(key, [...(this.waiting.get(key) ?? []), result]);
+    this.waiting.push({ name, key: RanAhead.key(name, args), result });
   }
 
   take(name: string, args: Record<string, unknown>): ToolResult | undefined {
     const key = RanAhead.key(name, args);
-    const [first, ...rest] = this.waiting.get(key) ?? [];
-    if (rest.length) this.waiting.set(key, rest);
-    else this.waiting.delete(key);
-    return first;
+    let i = this.waiting.findIndex((w) => w.key === key);
+    if (i < 0) i = this.waiting.findIndex((w) => w.name === name);
+    if (i < 0) return undefined;
+    return this.waiting.splice(i, 1)[0]?.result;
   }
 
   /** The same inputs in any order make the same key. */
@@ -502,9 +502,10 @@ export class CursorProvider implements AgentProvider {
         // Our own tools ask through LocalGate (the user's rules or its card): Cursor's card would ask twice. The call
         // runs now, while Cursor waits as long as it takes: its MCP client gives up on a call after about a minute,
         // too soon for a card or a long command. The MCP call that follows gets the result (ranAhead).
-        const ours = route ? ourToolCall(known?.input, str(call.title)) : undefined;
+        const input = isRecord(call.rawInput) && Object.keys(call.rawInput).length ? call.rawInput : known?.input;
+        const ours = route ? ourToolCall(input, str(call.title)) : undefined;
         if (ours) {
-          if (known?.input && isRecord(known.input.args)) {
+          if (input && isRecord(input.args)) {
             const result = callLocalTool(ours.def, ours.args, req.local, cb.requestApproval, req.signal);
             ranAhead.add(ours.def.name, ours.args, result);
             await result;
@@ -563,7 +564,16 @@ export class CursorProvider implements AgentProvider {
         } else if (req.sessionId) {
           history = this.turns().load(req.sessionId);
         }
-        if (req.local) route = await this.openRoute(req, cb, ranAhead);
+        if (req.local) {
+          const opened = await this.openRoute(req, cb, ranAhead);
+          // The run may have ended while the relay started (Cursor exited, or Stop's grace ran out): close it here,
+          // since the run's own cleanup has already been.
+          if (over) {
+            opened?.close();
+            throw new Error("Stopped.");
+          }
+          route = opened;
+        }
         const where = {
           cwd: req.sandbox ? req.sandbox.home : req.workspaceDir,
           mcpServers: route ? [route.server] : [],

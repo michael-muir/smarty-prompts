@@ -826,6 +826,12 @@ test("cursor: a call run at the permission request is collected once by the MCP 
   assert.equal((await ahead.take("computer_list", { depth: 1, path: "D:/" }))?.text, "first");
   assert.equal((await ahead.take("computer_list", { path: "D:/", depth: 1 }))?.text, "second");
   assert.equal(ahead.take("computer_list", { path: "D:/", depth: 1 }), undefined);
+  ahead.add("computer_run", { command: "x", timeout_seconds: "30" }, Promise.resolve({ ok: true, text: "ran" }));
+  assert.equal(
+    (await ahead.take("computer_run", { command: "x", timeout_seconds: 30 }))?.text,
+    "ran",
+    "inputs written differently still collect the result, never a second run",
+  );
   assert.equal(ahead.take("computer_open", {}), undefined);
 
   assert.equal(

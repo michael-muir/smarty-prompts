@@ -45,9 +45,9 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
   {
     name: "computer_run",
     description: (m) =>
-      `Run a ${m?.shell ?? "shell"} command on ${where(m)}, not in your own workspace. Use it only when the user wants something ` +
-      `done on their computer. Paths not absolute start at the home folder. ${ASKS} Run one command at a time: ` +
-      "chained commands always need the user's approval.",
+      `Run a ${m?.shell ?? "shell"} command on ${where(m)}, not in your own workspace. Use it only when the user ` +
+      `wants something done on their computer. Paths not absolute start at the home folder. ${ASKS} Run one ` +
+      "command at a time: chained commands always need the user's approval.",
     params: {
       command: { type: "string", description: `The ${"command"} to run.`, required: true },
       cwd: { type: "string", description: "The folder to run it in (default: the home folder)." },

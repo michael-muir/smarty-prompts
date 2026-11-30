@@ -236,7 +236,12 @@ test("codex: a new run starts a thread in the bot's workspace, untrusted and san
       sandbox: start?.sandbox,
       dev: start?.developerInstructions,
     },
-    { cwd: "/work", approvalPolicy: "untrusted", sandbox: "workspace-write", dev: "Be brief." },
+    {
+      cwd: "/work",
+      approvalPolicy: "untrusted",
+      sandbox: "workspace-write",
+      dev: "Be brief.\n\nThe user's computer isn't connected right now, so the computer_* tools won't work.",
+    },
   );
   assert.deepEqual(
     r.events.filter((e) => e.type === "usage" || e.type === "checkpoint"),
@@ -552,7 +557,7 @@ test("codex: a new thread gets the tools for the user's computer, and Codex is t
     tools.map((t) => t.name),
     ["computer_run", "computer_copy_to_workspace", "computer_save_from_workspace", "computer_list", "computer_open"],
   );
-  assert.match(String(tools[0]?.description), /when it's connected/, "no computer yet: a description without one");
+  assert.match(String(tools[0]?.description), /when it's connected/, "a description that names no computer");
 
   const resumed = runWith(SCRIPTS.reply, { sessionId: "thread-7" });
   await resumed.done;
@@ -572,8 +577,10 @@ test("codex: a tool call goes through the run's local access, and shows as a ste
   const r = runWith(LIST_TURN, { local });
   assert.equal((await r.done).status, "finished");
   assert.deepEqual(acts, [{ kind: "tool", name: "list", input: { path: "D:/" } }]);
-  const tools = r.server.requests.find((q) => q.method === "thread/start")?.params.dynamicTools as Json[];
-  assert.match(String(tools[0]?.description), /"Workstation"/);
+  const start = r.server.requests.find((q) => q.method === "thread/start")?.params;
+  assert.match(String(start?.developerInstructions), /computer "Workstation": platform win32, shell PowerShell/);
+  const tools = start?.dynamicTools as Json[];
+  assert.doesNotMatch(String(tools[0]?.description), /Workstation/, "the tools name no computer: it may change");
   assert.deepEqual(
     r.events.filter((e) => e.type === "tool_start" || e.type === "tool_end"),
     [

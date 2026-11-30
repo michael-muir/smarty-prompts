@@ -146,9 +146,16 @@ threading.Thread(target=down, daemon=True).start()
 while True:
     conn, _ = srv.accept()
     f = conn.makefile("rb")
-    if not token or not hmac.compare_digest(f.readline().rstrip(b"\n"), token):
+    # A client that never says its token mustn't hold the bridge.
+    conn.settimeout(5)
+    try:
+        said = f.readline(200).rstrip(b"\n")
+    except OSError:
+        said = b""
+    if not token or not hmac.compare_digest(said, token):
         conn.close()
         continue
+    conn.settimeout(None)
     current[0] = conn
     for line in f:
         write(line)
@@ -183,6 +190,7 @@ export async function containerRoute(ref: SandboxRef, tools: McpTools, signal: A
   const token = randomBytes(32).toString("hex");
   const socket = `/tmp/smartyprompts-mcp-${randomBytes(8).toString("hex")}/s`;
   const conn = sandboxLines(ref, ["python3", "-c", BRIDGE, socket], { [TOKEN_VAR]: token }, "The MCP relay");
+  let closing = false;
   await new Promise<void>((resolve, reject) => {
     let ready = false;
     const fail = (why: string) => {
@@ -196,7 +204,13 @@ export async function containerRoute(ref: SandboxRef, tools: McpTools, signal: A
     const onAbort = () => fail("Stopped.");
     const timer = setTimeout(() => fail("The relay in the bot's container didn't start."), READY_MS);
     signal.addEventListener("abort", onAbort, { once: true });
-    conn.onExit((detail) => fail(`The relay in the bot's container stopped: ${detail || "no reason given"}`));
+    conn.onExit((detail) => {
+      if (ready) {
+        if (!closing) console.warn(`local MCP relay: stopped during the run (${detail || "no reason given"})`);
+        return;
+      }
+      fail(`The relay in the bot's container stopped: ${detail || "no reason given"}`);
+    });
     conn.onLine((line) => {
       if (!ready) {
         if (line !== "READY") return;
@@ -228,6 +242,9 @@ export async function containerRoute(ref: SandboxRef, tools: McpTools, signal: A
       args: ["-c", CLIENT, socket],
       env: [{ name: TOKEN_VAR, value: token }],
     },
-    close: () => conn.close(true),
+    close: () => {
+      closing = true;
+      conn.close(true);
+    },
   };
 }

@@ -29,8 +29,10 @@ the tools are still there after `thread/resume` in a new process. Codex shows no
 - `initialize` now sends `capabilities: { experimentalApi: true }`.
 - Every new thread gets the five tools (`codexDynamicTools`). Codex fixes a thread's tools when it starts, so they're
   declared whether or not the computer is connected then; a call while it isn't connected returns "The user's
-  computer isn't connected…". Their descriptions name the computer when it's connected at the start, and say "the
-  user's own computer (when it's connected to SmartyPrompts)" otherwise.
+  computer isn't connected…". Their descriptions name no computer ("the user's own computer (when it's connected
+  to SmartyPrompts)"), since the one connected later may be another; instead each run's developer instructions,
+  which Codex takes on start and on resume, end with which computer is connected (name, platform, shell, home
+  folder), or that none is (`localNote`).
 - Threads started before this change don't have the tools; "Start fresh" gives a new thread that does.
 - `dynamicToolCall` items become steps with the tool's own summary ("Listing D:/ on your computer").
 
@@ -63,8 +65,13 @@ and `LocalGate` asks (or a rule allows): two cards would ask twice.
 call waiting on the card timed out and Cursor retried). Its permission request has no such limit. So when Cursor
 asks permission for one of our calls, and its update has already said the inputs, the provider runs the call then
 (through `LocalGate`, card and all), and only then answers "allow once". The MCP `tools/call` that follows takes
-that result (`RanAhead`, matched by tool and inputs) instead of running it again. A call with no permission request
-first, or whose inputs weren't known, runs when the MCP call comes. A call is ours when its `rawInput` names
+that result (`RanAhead`) instead of running it again: the one with the same inputs, or else the oldest waiting for
+that tool, so inputs Cursor writes differently the second time never run twice. The inputs come from the permission
+request's own `rawInput`, or the call's earlier update. A call with no permission request first, or whose inputs
+weren't known, runs when the MCP call comes.
+
+If the run ends while the relay is still starting, the relay is closed as soon as it's up. The bridge gives a client
+5 seconds to send its token, so one that connects and says nothing can't hold it. A call is ours when its `rawInput` names
 `providerIdentifier: "smartyprompts"` and one of the five tools, or its permission title reads
 `smartyprompts-<tool>: <tool>`; and only while this run's server is loaded. Anything else asks as before.
 
@@ -81,6 +88,13 @@ If the route can't be opened, the run goes on without the tools (a warning in th
   Inside the container, every process is the bot's own: Cursor and the commands it runs share one user, so a bot's
   command could read Cursor's environment and use the token. That gives it nothing the bot doesn't already have:
   every action still goes through `LocalGate` as that bot.
+
+### Cards outlive no run
+
+Codex can end a turn while one of its dynamic tool calls still waits on the user's card (seen in the live check;
+Codex itself waits on a call as long as it takes, 200 s probed). Until now a card still open when its run ended
+stayed answerable, and a late "Allow" would have run the action for a run that was over. The gateway now expires
+every card (approval, choice, card) still open when its run ends; the waiting call gets "The run was stopped.".
 
 ## Interfaces
 
@@ -139,6 +153,11 @@ computer, then tell me what it printed."
 | Codex | this computer (`BOT_COMPUTER=folder`) | `hostname` → card → Allow once → "It printed: Workstation". |
 | Cursor | this computer (HTTP route) | `hostname`, allowed after 70 s → "It printed Workstation." |
 | Cursor | this computer | `computer_list` → card → Deny → "That got denied on your side…"; no audit entry (nothing ran). |
+
+After the review fixes (new thread, this computer): asked "Which shell does my computer use?" and to list the home
+folder, Codex answered PowerShell from the run's note and listed 107 entries after one card; Cursor listed the same
+107 after one card. In that run Codex also made a second, identical call and ended its turn while that call's card
+was still open, leaving the card answerable after the run. Hence the gateway change below.
 
 The relay's own test (`local MCP relay: …`) needs Python with Unix sockets, so it's skipped on Windows and runs on
 the Linux CI; the container rows above ran the same relay in the real container.
