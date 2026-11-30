@@ -374,6 +374,26 @@
   color: var(--color-danger-text);
 }
 
+/* ---- A message from another bot (issue 131) ---- */
+
+.peer-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  max-width: 100%;
+}
+
+.peer-from {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
 /* ---- Cards (approval) ---- */
 
 .card {

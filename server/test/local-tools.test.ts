@@ -152,6 +152,27 @@ test("local tools for Claude: in the app's MCP server and allowed without Claude
   });
 });
 
+test("bot tools for Claude (#131): in the app's MCP server with or without a computer, allowed without a card", async () => {
+  const signal = new AbortController().signal;
+  const reads: unknown[] = [];
+  const peers = {
+    list: () => "The user's bots (2): …",
+    read: (bot: string, turns: number) => (reads.push([bot, turns]), { ok: true, text: "chat" }),
+    message: async () => ({ ok: true, text: "" }),
+  };
+  const app = appTools({
+    kinds: [],
+    ask: undefined,
+    signal,
+    workspaceDir: ".",
+    secrets: () => ({}),
+    peers,
+    requestApproval: async () => ({ allow: true }),
+  });
+  assert.deepEqual(app?.allowed, ["mcp__smarty__list_bots", "mcp__smarty__read_bot_chat", "mcp__smarty__message_bot"]);
+  assert.equal(summarizeTool("mcp__smarty__message_bot", { bot: "Starry", message: "hi" }, "."), "Messaging Starry");
+});
+
 test("local tools for Claude: the status row says what's happening on the user's computer", () => {
   assert.equal(
     summarizeTool("mcp__smarty__computer_run", { command: "git status" }, "."),

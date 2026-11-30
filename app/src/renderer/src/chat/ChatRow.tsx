@@ -103,7 +103,18 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
   const b = entry.body;
   switch (b.kind) {
     case "user_message":
-      return (
+      // From another of the user's bots (issue 131): it says so, with that bot's face.
+      return b.from ? (
+        <div className="peer-message">
+          <p className="peer-from">
+            <Avatar avatar={b.from.avatar} size="small" />
+            <span>From {b.from.name}</span>
+          </p>
+          <div className="bubble" data-side="user" data-group={group}>
+            <p className="plain">{b.text}</p>
+          </div>
+        </div>
+      ) : (
         <div className="bubble" data-side="user" data-group={group}>
           <p className="plain">{b.text}</p>
         </div>

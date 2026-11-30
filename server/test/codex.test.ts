@@ -547,7 +547,7 @@ const LIST_TURN: Script = {
   },
 };
 
-test("codex: a new thread gets the tools for the user's computer, and Codex is told it may use them", async () => {
+test("codex: a new thread gets the app's tools (the user's computer, other bots), and Codex is told about them", async () => {
   const r = runWith(SCRIPTS.reply);
   await r.done;
   const init = r.server.requests.find((q) => q.method === "initialize")?.params;
@@ -555,7 +555,16 @@ test("codex: a new thread gets the tools for the user's computer, and Codex is t
   const tools = r.server.requests.find((q) => q.method === "thread/start")?.params.dynamicTools as Json[];
   assert.deepEqual(
     tools.map((t) => t.name),
-    ["computer_run", "computer_copy_to_workspace", "computer_save_from_workspace", "computer_list", "computer_open"],
+    [
+      "computer_run",
+      "computer_copy_to_workspace",
+      "computer_save_from_workspace",
+      "computer_list",
+      "computer_open",
+      "list_bots",
+      "read_bot_chat",
+      "message_bot",
+    ],
   );
   assert.match(String(tools[0]?.description), /when it's connected/, "a description that names no computer");
 
@@ -599,4 +608,52 @@ test("codex: without the user's computer connected, a tool call says so", async 
   assert.deepEqual(end, { type: "tool_end", toolUseId: "dyn-1", ok: false });
   const text = r.events.filter((e) => e.type === "text").map((e) => (e.type === "text" ? e.text : ""));
   assert.match(text.join(""), /isn't connected/);
+});
+
+// ---------- Tools for the user's other bots (#131)
+
+test("codex: a bot tool call goes to the run's peers, and shows as a step", async () => {
+  const turn: Script = {
+    turn: async (s, t, turnId) => {
+      const item = { type: "dynamicToolCall", id: "dyn-2", tool: "read_bot_chat", arguments: { bot: "Starry" } };
+      s.notify("item/started", { threadId: t, turnId, item: { ...item, status: "inProgress" } });
+      const answer = (await s.ask("item/tool/call", {
+        threadId: t,
+        turnId,
+        callId: "dyn-2",
+        namespace: null,
+        tool: "read_bot_chat",
+        arguments: { bot: "Starry", turns: 2 },
+      })) as { success: boolean; contentItems: { text: string }[] };
+      s.notify("item/completed", {
+        threadId: t,
+        turnId,
+        item: { ...item, status: answer.success ? "completed" : "failed", success: answer.success },
+      });
+      await reply(s, t, turnId, [answer.contentItems[0]?.text ?? ""]);
+    },
+  };
+  const reads: [string, number][] = [];
+  const peers = {
+    list: () => "",
+    read: (bot: string, turns: number) => {
+      reads.push([bot, turns]);
+      return { ok: true, text: "Starry's chat: writing the report" };
+    },
+    message: async () => ({ ok: true, text: "" }),
+  };
+  const r = runWith(turn, { peers });
+  assert.equal((await r.done).status, "finished");
+  assert.deepEqual(reads, [["Starry", 2]]);
+  assert.deepEqual(
+    r.events.find((e) => e.type === "tool_start"),
+    {
+      type: "tool_start",
+      toolUseId: "dyn-2",
+      tool: "read_bot_chat",
+      summary: "Reading Starry's chat",
+    },
+  );
+  const text = r.events.filter((e) => e.type === "text").map((e) => (e.type === "text" ? e.text : ""));
+  assert.match(text.join(""), /writing the report/);
 });

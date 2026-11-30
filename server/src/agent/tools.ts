@@ -14,8 +14,9 @@ import {
 } from "../cards.ts";
 import { labelPath } from "../display-path.ts";
 import { describeResult, inputSchema, LOCAL_TOOLS } from "../local/tools.ts";
+import { PEER_TOOLS } from "../peers/tools.ts";
 import { redact } from "../secrets.ts";
-import type { LocalAction, LocalMachine, LocalResult } from "../types.ts";
+import type { LocalAction, LocalMachine, LocalResult, PeerAccess } from "../types.ts";
 import {
   CARD_KINDS,
   type CardAnswer,
@@ -42,6 +43,8 @@ export interface ToolContext {
   secrets?(): Readonly<Record<string, string>>;
   /** Acts on the user's own computer (#112), already bound to this run; the user's rules or a card decide. */
   local?(action: LocalAction): Promise<LocalResult>;
+  /** The user's other bots (#131). */
+  peers?: PeerAccess;
 }
 
 /** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
@@ -50,6 +53,8 @@ export interface RunShape {
   inContainer?: boolean;
   /** The user's computer, when it's connected (#112). */
   local?: LocalMachine;
+  /** The run can reach the user's other bots (#131). */
+  peers?: boolean;
 }
 
 export interface ToolResult {
@@ -525,9 +530,32 @@ export const localTools: Tool[] = LOCAL_TOOLS.map((def) => ({
   },
 }));
 
+/**
+ * The tools for the user's other bots (#131). Read-only to the loop: they change nothing here, and a bot that gets a
+ * message asks the user itself before anything that needs approval.
+ */
+export const peerTools: Tool[] = PEER_TOOLS.map((def) => ({
+  spec: { name: def.name, description: def.description(undefined), inputSchema: inputSchema(def) },
+  readOnly: true,
+  available: (run) => run.peers === true,
+  summarize: (input) => def.summary(input),
+  async run(input, ctx) {
+    const r = await def.call(
+      input,
+      { ...(ctx.peers ? { peers: ctx.peers } : {}), requestApproval: noApproval },
+      ctx.signal,
+    );
+    return { ok: r.ok, output: r.text };
+  },
+}));
+
+/** The bot tools never ask; a call that somehow did is refused. */
+const noApproval = async () => ({ allow: false as const, reason: "This tool can't ask for approval." });
+
 export function defaultTools(): Tool[] {
   return [
     ...localTools,
+    ...peerTools,
     readFileTool,
     listFilesTool,
     searchFilesTool,

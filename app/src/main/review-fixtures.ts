@@ -97,6 +97,26 @@ const localApproval: readonly TranscriptEntry[] = [
   }),
 ];
 
+/** Bots talking to each other (issue 131): the user asks one about another, which asks it and passes on the reply. */
+const peers: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "Ask Nova how the trip plan is going." }),
+  entry("e2", { kind: "status", label: "Checking your bots", tool: "list_bots", state: "done" }),
+  entry("e3", { kind: "status", label: "Messaging Nova", tool: "message_bot", state: "done" }),
+  entry("e4", {
+    kind: "assistant_text",
+    text: "Nova says the flights are booked and it's comparing two hotels near the old town. It'll have a pick by tonight.",
+    streaming: false,
+  }),
+  entry("e5", { kind: "run", provider: "ollama", state: "finished" }),
+  entry("e6", {
+    kind: "user_message",
+    text: "Can you send me the hotel shortlist when it's ready?",
+    from: { botId: "nova", name: "Nova", avatar: { shape: "face", color: "purple" } },
+  }),
+  entry("e7", { kind: "assistant_text", text: "Will do. I'll pass it on as soon as it arrives.", streaming: false }),
+  entry("e8", { kind: "run", provider: "ollama", state: "finished" }),
+];
+
 const chatStart = ".name-pill";
 
 export const SCENES: readonly ReviewScene[] = [
@@ -174,6 +194,17 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [],
     start: chatStart,
     until: "[role='log']",
+  },
+  {
+    id: "peers",
+    title: "Bots talking to each other",
+    reference: null,
+    note: "The bot checked on Nova and messaged it; later Nova's own message arrives, marked as from Nova.",
+    onboarded: true,
+    entries: peers,
+    steps: [],
+    start: chatStart,
+    until: ".peer-message",
   },
   {
     id: "choice",

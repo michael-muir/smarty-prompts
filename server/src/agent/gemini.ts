@@ -88,10 +88,27 @@ export function toGeminiContents(messages: ChatMessage[]): Content[] {
 }
 
 /** Gemini rejects an object schema with no properties; leave parameters out for tools that take no input. */
-function declaration(t: ToolSpec) {
+export function declaration(t: ToolSpec) {
   const props = t.inputSchema.properties;
   const empty = !props || (typeof props === "object" && Object.keys(props).length === 0);
-  return { name: t.name, description: t.description, ...(empty ? {} : { parameters: t.inputSchema }) };
+  return { name: t.name, description: t.description, ...(empty ? {} : { parameters: geminiSchema(t.inputSchema) }) };
+}
+
+/** A JSON schema without the keys Gemini's schema doesn't take (it rejects the whole request over one). */
+function geminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(geminiSchema);
+  if (!schema || typeof schema !== "object") return schema;
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([k]) => k !== "additionalProperties")
+      .map(([k, v]) => [k, k === "properties" ? propertiesOf(v) : geminiSchema(v)]),
+  );
+}
+
+/** Property names are the tool's own, never schema keys: only each property's schema is cleaned. */
+function propertiesOf(props: unknown): unknown {
+  if (!props || typeof props !== "object" || Array.isArray(props)) return props;
+  return Object.fromEntries(Object.entries(props).map(([name, v]) => [name, geminiSchema(v)]));
 }
 
 export class GeminiAdapter implements ModelAdapter {

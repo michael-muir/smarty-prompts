@@ -5,7 +5,7 @@
 import type { LocalAccess, LocalAction, LocalMachine, LocalResult, RunCallbacks } from "../types.ts";
 
 export interface LocalParam {
-  type: "string" | "integer";
+  type: "string" | "integer" | "boolean";
   description: string;
   required?: boolean;
   minimum?: number;
@@ -126,7 +126,7 @@ export const LOCAL_TOOLS: readonly LocalToolDef[] = [
 ];
 
 /** A JSON schema for a tool's inputs, for model APIs. */
-export function inputSchema(def: LocalToolDef): Record<string, unknown> {
+export function inputSchema(def: Pick<LocalToolDef, "params">): Record<string, unknown> {
   const properties = Object.fromEntries(
     Object.entries(def.params).map(([k, p]) => [
       k,

@@ -70,6 +70,20 @@ test("rows: a card breaks a group; the next bubble starts a new group on the sam
   ]);
 });
 
+test("rows: a message from another bot (#131) stands alone, not grouped with the user's own", () => {
+  seq = 0;
+  const from = { botId: "pixel", name: "Pixel", avatar: { shape: "star", color: "violet" } };
+  const rows = buildRows([user("hi"), e({ kind: "user_message", text: "From a bot", from }), user("ok")], NOW, "en-US");
+  assert.deepEqual(shape(rows), [
+    "sep",
+    "user_message:single:none",
+    "user_message:single:group",
+    "user_message:single:group",
+  ]);
+  const actions = rows.flatMap((r) => (r.type === "entry" && r.actions ? [r.actions.rollBack] : []));
+  assert.deepEqual(actions, [true, false, true], "a bot's message isn't the user's to roll back");
+});
+
 test("rows: notices and errors sit in the center; running, finished and failed runs are hidden", () => {
   seq = 0;
   const rows = buildRows(

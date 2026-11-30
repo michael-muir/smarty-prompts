@@ -15,9 +15,10 @@ import {
   showCardDescription,
   showCardKinds,
 } from "../cards.ts";
-import { callLocalTool, LOCAL_TOOLS, type LocalToolDef } from "../local/tools.ts";
+import { type HostedTool, offeredTools, type ToolAccess } from "../hosted-tools.ts";
+import { callLocalTool, type LocalToolDef } from "../local/tools.ts";
 import { redact } from "../secrets.ts";
-import type { CardKind, LocalAccess, RunCallbacks, SandboxRef } from "../types.ts";
+import type { CardKind, LocalAccess, PeerAccess, RunCallbacks, SandboxRef } from "../types.ts";
 
 export const CARD_SERVER = "smarty";
 /** The names Claude Code gives the tools. Showing a card changes nothing, so these two are allowed without asking. */
@@ -147,6 +148,8 @@ export interface AppToolsOptions {
   secrets: () => Readonly<Record<string, string>>;
   /** The user's computer (#112), with the run's approval cards: its tools go through the user's rules. */
   local?: LocalAccess;
+  /** The user's other bots (#131). */
+  peers?: PeerAccess;
   requestApproval?: RunCallbacks["requestApproval"];
 }
 
@@ -163,6 +166,7 @@ export function appTools({
   sandbox,
   secrets,
   local,
+  peers,
   requestApproval,
 }: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
@@ -211,19 +215,16 @@ export function appTools({
       ),
     );
   }
-  // The user's computer (#112): allowed here without Claude Code's own card, as LocalGate asks (or a rule allows).
-  const localNames: string[] = [];
-  if (local && requestApproval) {
-    for (const def of LOCAL_TOOLS) {
+  // The user's computer (#112) and other bots (#131): allowed here without Claude Code's own card, as LocalGate asks
+  // (or a rule allows), and a bot that gets a message asks the user itself.
+  const hostedNames: string[] = [];
+  if (requestApproval) {
+    const access: ToolAccess = { ...(local ? { local } : {}), ...(peers ? { peers } : {}), requestApproval };
+    for (const def of offeredTools(access)) {
       tools.push(
-        tool(
-          def.name,
-          def.description(local.machine),
-          zodShape(def.params),
-          localTool(def, local, requestApproval, signal),
-        ),
+        tool(def.name, def.description(local?.machine), zodShape(def.params), hostedTool(def, access, signal)),
       );
-      localNames.push(`mcp__${CARD_SERVER}__${def.name}`);
+      hostedNames.push(`mcp__${CARD_SERVER}__${def.name}`);
     }
   }
   if (tools.length === 0) return undefined;
@@ -232,13 +233,13 @@ export function appTools({
     allowed: [
       ...(cardKinds.length ? [SHOW_CARD_TOOL] : []),
       ...(askSecrets ? [REQUEST_SECRET_TOOL] : []),
-      ...localNames,
+      ...hostedNames,
     ],
   };
 }
 
-/** A local tool's inputs as zod, for the SDK. */
-function zodShape(params: LocalToolDef["params"]) {
+/** A hosted tool's inputs as zod, for the SDK. */
+function zodShape(params: HostedTool["params"]) {
   return Object.fromEntries(
     Object.entries(params).map(([name, p]) => {
       let t: z.ZodTypeAny =
@@ -248,11 +249,21 @@ function zodShape(params: LocalToolDef["params"]) {
               .int()
               .min(p.minimum ?? Number.MIN_SAFE_INTEGER)
               .max(p.maximum ?? Number.MAX_SAFE_INTEGER)
-          : z.string();
+          : p.type === "boolean"
+            ? z.boolean()
+            : z.string();
       t = t.describe(p.description);
       return [name, p.required ? t : t.optional()];
     }),
   );
+}
+
+/** A hosted tool's work (#112, #131), as Claude reads it: a failure is the tool's result, which it can tell the user. */
+export function hostedTool(def: HostedTool, access: ToolAccess, signal: AbortSignal) {
+  return async (args: Record<string, unknown>): Promise<ToolText> => {
+    const r = await def.call(args, access, signal);
+    return reply(r.text, !r.ok);
+  };
 }
 
 /** A local tool's work: the action, through the gate, and what came of it. */

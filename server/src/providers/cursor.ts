@@ -44,15 +44,9 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
+import { type HostedTool, hostedToolNamed, inputSchema, offeredTools, type ToolAccess } from "../hosted-tools.ts";
 import { containerRoute, httpRoute, type McpRoute } from "../local/mcp-route.ts";
-import {
-  callLocalTool,
-  inputSchema,
-  LOCAL_SERVER,
-  LOCAL_TOOLS,
-  type LocalToolDef,
-  localToolNamed,
-} from "../local/tools.ts";
+import { LOCAL_SERVER } from "../local/tools.ts";
 import type {
   AgentProvider,
   ApprovalDecision,
@@ -141,13 +135,13 @@ export class RanAhead {
 export function ourToolCall(
   input: Json | undefined,
   title = "",
-): { def: LocalToolDef; args: Record<string, unknown> } | undefined {
+): { def: HostedTool; args: Record<string, unknown> } | undefined {
   if (input && input.providerIdentifier === LOCAL_SERVER) {
-    const def = localToolNamed(str(input.toolName));
+    const def = hostedToolNamed(str(input.toolName));
     if (def) return { def, args: isRecord(input.args) ? input.args : {} };
   }
   const m = /^smartyprompts-(\w+): (\w+)$/.exec(title);
-  const def = m && m[1] === m[2] ? localToolNamed(m[1] ?? "") : undefined;
+  const def = m && m[1] === m[2] ? hostedToolNamed(m[1] ?? "") : undefined;
   return def ? { def, args: {} } : undefined;
 }
 
@@ -506,7 +500,7 @@ export class CursorProvider implements AgentProvider {
         const ours = route ? ourToolCall(input, str(call.title)) : undefined;
         if (ours) {
           if (input && isRecord(input.args)) {
-            const result = callLocalTool(ours.def, ours.args, req.local, cb.requestApproval, req.signal);
+            const result = ours.def.call(ours.args, toolAccess(req, cb), req.signal);
             ranAhead.add(ours.def.name, ours.args, result);
             await result;
             if (req.signal.aborted) return CANCELLED;
@@ -564,7 +558,7 @@ export class CursorProvider implements AgentProvider {
         } else if (req.sessionId) {
           history = this.turns().load(req.sessionId);
         }
-        if (req.local) {
+        if (offeredTools(toolAccess(req, cb)).length) {
           const opened = await this.openRoute(req, cb, ranAhead);
           // The run may have ended while the relay started (Cursor exited, or Stop's grace ran out): close it here,
           // since the run's own cleanup has already been.
@@ -641,26 +635,29 @@ export class CursorProvider implements AgentProvider {
    * without those tools: they're an extra, not what the user asked for.
    */
   private async openRoute(req: RunRequest, cb: RunCallbacks, ranAhead: RanAhead): Promise<McpRoute | undefined> {
-    const local = req.local;
-    if (!local) return undefined;
+    const access = toolAccess(req, cb);
+    const offered = offeredTools(access);
+    if (!offered.length) return undefined;
     const tools = {
       list: () =>
-        LOCAL_TOOLS.map((def) => ({
+        offered.map((def) => ({
           name: def.name,
-          description: def.description(local.machine),
+          description: def.description(req.local?.machine),
           inputSchema: inputSchema(def),
         })),
       call: async (name: string, args: Record<string, unknown>) => {
-        const def = localToolNamed(name);
+        const def = offered.find((d) => d.name === name);
         if (!def) return { ok: false, text: `There's no tool called "${name.slice(0, 60)}".` };
-        return ranAhead.take(name, args) ?? callLocalTool(def, args, local, cb.requestApproval, req.signal);
+        return ranAhead.take(name, args) ?? def.call(args, access, req.signal);
       },
     };
     try {
       return req.sandbox ? await containerRoute(req.sandbox, tools, req.signal) : await httpRoute(tools);
     } catch (err) {
       if (req.signal.aborted) throw err;
-      console.warn(`cursor: the tools for the user's computer aren't available this run (${(err as Error).message})`);
+      console.warn(
+        `cursor: the app's tools (your computer, your other bots) aren't available this run (${(err as Error).message})`,
+      );
       return undefined;
     }
   }
@@ -741,4 +738,13 @@ export function outcomeOf(stopReason: string, sessionId: string | undefined): Ru
   if (stopReason === "cancelled") return { status: "interrupted", sessionId };
   if (stopReason === "refusal") return { status: "failed", sessionId, error: "The model declined to answer." };
   return { status: "finished", sessionId };
+}
+
+/** What this run's hosted tools reach (#114, #131). */
+function toolAccess(req: RunRequest, cb: RunCallbacks): ToolAccess {
+  return {
+    ...(req.local ? { local: req.local } : {}),
+    ...(req.peers ? { peers: req.peers } : {}),
+    requestApproval: cb.requestApproval,
+  };
 }
