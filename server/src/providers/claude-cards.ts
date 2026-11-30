@@ -15,10 +15,18 @@ import {
   showCardDescription,
   showCardKinds,
 } from "../cards.ts";
-import { type HostedTool, offeredTools, type ToolAccess } from "../hosted-tools.ts";
+import { type HostedTool, runTools, type ToolAccess } from "../hosted-tools.ts";
 import { callLocalTool, type LocalToolDef } from "../local/tools.ts";
 import { redact } from "../secrets.ts";
-import type { CardKind, LocalAccess, PeerAccess, RoutineAccess, RunCallbacks, SandboxRef } from "../types.ts";
+import type {
+  CardKind,
+  ConnectorAccess,
+  LocalAccess,
+  PeerAccess,
+  RoutineAccess,
+  RunCallbacks,
+  SandboxRef,
+} from "../types.ts";
 
 export const CARD_SERVER = "smarty";
 /** The names Claude Code gives the tools. Showing a card changes nothing, so these two are allowed without asking. */
@@ -152,6 +160,8 @@ export interface AppToolsOptions {
   peers?: PeerAccess;
   /** The bot's routines (#33). */
   routines?: RoutineAccess;
+  /** The bot's connected apps (#34). */
+  connectors?: ConnectorAccess;
   requestApproval?: RunCallbacks["requestApproval"];
 }
 
@@ -170,6 +180,7 @@ export function appTools({
   local,
   peers,
   routines,
+  connectors,
   requestApproval,
 }: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
@@ -226,11 +237,17 @@ export function appTools({
       ...(local ? { local } : {}),
       ...(peers ? { peers } : {}),
       ...(routines ? { routines } : {}),
+      ...(connectors ? { connectors } : {}),
       requestApproval,
     };
-    for (const def of offeredTools(access)) {
+    for (const def of runTools(access)) {
       tools.push(
-        tool(def.name, def.description(local?.machine), zodShape(def.params), hostedTool(def, access, signal)),
+        tool(
+          def.name,
+          def.description(local?.machine),
+          def.schema ? jsonShape(def.name, def.schema) : zodShape(def.params),
+          hostedTool(def, access, signal),
+        ),
       );
       hostedNames.push(`mcp__${CARD_SERVER}__${def.name}`);
     }
@@ -247,6 +264,21 @@ export function appTools({
 }
 
 /** A hosted tool's inputs as zod, for the SDK. */
+/**
+ * A connected app's tool schema (#34) as the zod shape Claude's tool helper takes. One zod can't read gets no
+ * parameters (logged): Claude can still call it, without arguments.
+ */
+function jsonShape(name: string, schema: Record<string, unknown>): z.ZodRawShape {
+  try {
+    const t = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
+    if (t instanceof z.ZodObject) return t.shape;
+    console.warn(`The tool ${name}'s input isn't an object; it's offered without parameters.`);
+  } catch (err) {
+    console.warn(`The tool ${name}'s input schema couldn't be read; it's offered without parameters.`, err);
+  }
+  return {};
+}
+
 function zodShape(params: HostedTool["params"]) {
   return Object.fromEntries(
     Object.entries(params).map(([name, p]) => {

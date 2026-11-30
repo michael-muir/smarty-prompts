@@ -25,9 +25,17 @@ import {
   syncSigninOut,
 } from "../container/signin.ts";
 import { NotConfiguredError } from "../errors.ts";
-import { callHostedTool, HOSTED_TOOLS, hostedAccess, hostedToolNamed, inputSchema } from "../hosted-tools.ts";
+import {
+  callHostedTool,
+  connectorHosted,
+  HOSTED_TOOLS,
+  hostedAccess,
+  runToolNamed,
+  schemaOf,
+} from "../hosted-tools.ts";
 import type {
   AgentProvider,
+  ConnectorAccess,
   LocalMachine,
   ProviderInfo,
   RunCallbacks,
@@ -86,12 +94,13 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
  * one is connected (localNote). Their calls come back over the app-server's own pipe, so they work in the bot's
  * container too.
  */
-export function codexDynamicTools(): Json[] {
-  return HOSTED_TOOLS.map((def) => ({
+export function codexDynamicTools(connectors?: ConnectorAccess): Json[] {
+  // A thread keeps the tools it starts with: the bot's connected apps (#34) as they are now.
+  return [...HOSTED_TOOLS, ...(connectors ? connectorHosted(connectors) : [])].map((def) => ({
     type: "function",
     name: def.name,
     description: def.description(undefined),
-    inputSchema: inputSchema(def),
+    inputSchema: schemaOf(def),
   }));
 }
 
@@ -259,7 +268,7 @@ export class CodexProvider implements AgentProvider {
             if (method === "item/started") toolStart(id, "Edit", "Changing files");
             else toolEnd(id, "Edit", "Changing files", str(item.status) === "completed");
           } else if (type === "dynamicToolCall") {
-            const def = hostedToolNamed(str(item.tool));
+            const def = runToolNamed(str(item.tool), hostedAccess(req, cb.requestApproval));
             const tool = def?.name ?? (str(item.tool) || "tool");
             const summary = def ? def.summary(isRecord(item.arguments) ? item.arguments : {}) : tool;
             if (method === "item/started") toolStart(id, tool, summary);
@@ -363,7 +372,7 @@ export class CodexProvider implements AgentProvider {
         ...(req.model ? { model: req.model } : {}),
       };
       // Only a new thread takes tools; a resumed or forked one keeps those it started with.
-      const startParams: Json = { ...threadParams, dynamicTools: codexDynamicTools() };
+      const startParams: Json = { ...threadParams, dynamicTools: codexDynamicTools(req.connectors) };
       let opened: Json;
       try {
         opened =

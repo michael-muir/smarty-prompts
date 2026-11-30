@@ -17,7 +17,15 @@ import { describeResult, inputSchema, LOCAL_TOOLS } from "../local/tools.ts";
 import { PEER_TOOLS } from "../peers/tools.ts";
 import { ROUTINE_TOOLS } from "../routines/tools.ts";
 import { redact } from "../secrets.ts";
-import type { LocalAction, LocalMachine, LocalResult, PeerAccess, RoutineAccess, RunCallbacks } from "../types.ts";
+import type {
+  ConnectorAccess,
+  LocalAction,
+  LocalMachine,
+  LocalResult,
+  PeerAccess,
+  RoutineAccess,
+  RunCallbacks,
+} from "../types.ts";
 import {
   CARD_KINDS,
   type CardAnswer,
@@ -574,6 +582,22 @@ export const routineTools: Tool[] = ROUTINE_TOOLS.map((def) => ({
     return { ok: r.ok, output: r.text };
   },
 }));
+
+/**
+ * A run's connector tools (#34). "Read-only" to the loop: the hub applies the user's permission for each tool,
+ * asking on its own card when it's Ask, so the loop's card would ask twice.
+ */
+export function connectorTools(access: ConnectorAccess, requestApproval: RunCallbacks["requestApproval"]): Tool[] {
+  return access.tools.map((t) => ({
+    spec: { name: t.name, description: t.description, inputSchema: t.inputSchema },
+    readOnly: true,
+    summarize: () => `${t.app}: ${t.tool}`,
+    async run(input, ctx) {
+      const r = await access.call(t.name, input, { signal: ctx.signal, requestApproval });
+      return { ok: r.ok, output: r.text };
+    },
+  }));
+}
 
 /** The bot tools never ask; a call that somehow did is refused. */
 const noApproval = async () => ({ allow: false as const, reason: "This tool can't ask for approval." });

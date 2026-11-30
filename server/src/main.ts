@@ -2,6 +2,8 @@
 import { join, resolve } from "node:path";
 import { BotRegistry } from "./bots.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
+import { ConnectorHub } from "./connectors/hub.ts";
+import { ConnectorStore } from "./connectors/store.ts";
 import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts";
 import { ContainerCli } from "./container/runtime.ts";
 import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
@@ -97,8 +99,17 @@ const scheduler = new RoutineScheduler({
     }
   },
 });
-const webhooks = createWebhookServer({ routines, gateway });
 let webhookPort: number | undefined;
+// Connected apps (#34): their secrets in the same store; sign-ins come back to the webhook listener's stable port.
+const connectorStore = new ConnectorStore(dataDir, secretStore);
+const hub = new ConnectorHub({
+  store: connectorStore,
+  callbackBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
+  ...(process.env.npm_package_version ? { version: process.env.npm_package_version } : {}),
+});
+gateway.useConnectors(hub);
+const connectors = { store: connectorStore, hub };
+const webhooks = createWebhookServer({ routines, gateway, connectors });
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const server = createHttpServer({
@@ -113,6 +124,7 @@ const server = createHttpServer({
   computerSettings,
   local,
   routines,
+  connectors,
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
@@ -169,6 +181,8 @@ function shutdown(reason: string) {
   sleep?.stop();
   local.stop();
   void gateway.shutdown().then(async () => {
+    // Connected apps' servers (commands this gateway started) go with it.
+    await hub.closeAll().catch((err: unknown) => console.warn("Couldn't stop the connected apps", err));
     // Containers keep running between runs; they're stopped with the gateway (a few seconds at most), and started
     // again on the next run. The forced exit stays armed meanwhile.
     await containers?.stopAll().catch((err: unknown) => console.warn("Couldn't stop the bot containers", err));
