@@ -12,8 +12,8 @@ here runs on CI.
 
 - In: keys and bot secrets without a Secret Service; CI checks for the keyring, the fallback, Wayland and the visual
   review on Linux; a Linux support page.
-- Out: a tray icon (the app has none on any OS: closing the window quits, as on Windows; nothing to fall back
-  from); global shortcuts (the app has none, only in-window ones, which work the same on Wayland); screen capture
+- Out: a tray icon (the app has none on any OS: on Linux, as on Windows, closing the window quits; nothing to
+  fall back from); global shortcuts (the app has none, only in-window ones, which work the same on Wayland); screen capture
   (the local executor has no screen tools). The issue's tray and capture items are answered in the support page.
 
 ## Design

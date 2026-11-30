@@ -40,8 +40,8 @@ it with `--ozone-platform=x11` or `--ozone-platform=wayland`.
 
 ## Tray
 
-There's no tray icon, on any system: closing the window quits the app, as it does on Windows. Nothing depends on an
-AppIndicator.
+There's no tray icon, on any system. On Linux, as on Windows, closing the window quits the app (on macOS it stays
+in the Dock, as Mac apps do). Nothing depends on an AppIndicator.
 
 ## What's checked where
 
