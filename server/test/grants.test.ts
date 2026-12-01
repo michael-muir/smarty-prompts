@@ -95,7 +95,7 @@ test("grants: the store adds once, removes, switches off, and reads a damaged fi
     writeFileSync(join(dir, GRANTS_FILE), JSON.stringify({ execution: "ask", rules: [{ id: "x", kind: "exec" }, a] }));
     assert.deepEqual(store.read().rules, [a], "a damaged rule is dropped, the rest kept");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

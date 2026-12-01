@@ -37,7 +37,7 @@ before(async () => {
 });
 after(async () => {
   await emulator.stop();
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test("pause: a run cut off at an approval resumes on its pinned model, answering the waiting call by its id", async () => {

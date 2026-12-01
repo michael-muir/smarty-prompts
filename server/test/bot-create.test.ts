@@ -79,7 +79,7 @@ test("bots: creating a bot gives it a unique id from its name and the main bot's
     assert.throws(() => t.gateway.createBot({ name: "   " }), BotRuleError);
     assert.throws(() => t.gateway.createBot({ name: "x".repeat(41) }), BotRuleError);
   } finally {
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -104,7 +104,7 @@ test("bots: making a bot main moves it first, shows it, and survives a restart",
     // The old main bot is an ordinary bot now.
     assert.equal(t.gateway.updateBot("main", { hidden: true }).hidden, true);
   } finally {
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -157,7 +157,7 @@ test("HTTP: POST /bots creates a bot, and PATCH changes avatars and the main bot
   } finally {
     server.closeAllConnections();
     server.close();
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -178,6 +178,6 @@ test("bots: a refused change doesn't move the main bot, and a deleted bot's id i
     await t.gateway.deleteBot("nova");
     assert.equal(t.gateway.createBot({ name: "Nova" }).id, "nova-2");
   } finally {
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

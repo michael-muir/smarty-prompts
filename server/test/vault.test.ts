@@ -94,7 +94,15 @@ function setup(model: ScriptedModel, provider: ProviderId = "openai") {
   const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir), new BotSecrets(keychain));
   const vault = new VaultStore(dir, keychain);
   gateway.useVault(vault);
-  return { dir, bots, store, gateway, vault, keychain, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    bots,
+    store,
+    gateway,
+    vault,
+    keychain,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 /** Approves every pending approval card until the run ends; returns the cards' summaries. */
@@ -159,7 +167,7 @@ test("vault store: secret fields go to the secret store, and the file holds only
       ["GitHub", "Pat Lee", "Visa ending 4242"],
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -214,7 +222,7 @@ test("vault store: card checks, sites, edits that keep secrets, removal and gran
     assert.ok(![...keychain.values.keys()].some((k) => k.startsWith(`vault:${l.id}`)), "its secrets went too");
     assert.throws(() => vault.remove(l.id), VaultError);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -409,7 +417,7 @@ test("vault: Codex and Cursor runs aren't given the vault; loop and Claude runs 
       assert.equal(seen?.vault !== undefined, id === "claude", id);
       assert.equal(/use_vault_item/.test(seen?.instructions ?? ""), id === "claude", id);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }
 });

@@ -24,7 +24,7 @@ type Json = Record<string, unknown>;
 
 /** The bots' Cursor home for these tests: the turn log lives there. */
 const HOME = mkdtempSync(join(tmpdir(), "cursor-home-test-"));
-after(() => rmSync(HOME, { recursive: true, force: true }));
+after(() => rmSync(HOME, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 interface Script {
   /** What a prompt does: send updates, ask permission (awaiting the answer); resolves with the stop reason. */
@@ -414,7 +414,7 @@ test("cursor: a workspace with hooks Cursor would run refuses to start", async (
     assert.match(outcome.error ?? "", /hooks/);
     assert.deepEqual(r.server.requests, [], "Cursor wasn't started");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -497,7 +497,7 @@ test("cursor: npm's Windows shim starts through the shell with plain arguments o
       assert.equal(spec.shell, false, "only Windows needs a shell for it");
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -639,7 +639,7 @@ test("cursor: on macOS the sign-in is linked, and a refreshed copy is moved back
       "the newer sign-in is the user's",
     );
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -660,7 +660,7 @@ test("cursor: each bot has its own home, where the chosen model is written for C
     chooseModel(home, undefined);
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { other: 1 }, "Cursor's default, other settings kept");
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

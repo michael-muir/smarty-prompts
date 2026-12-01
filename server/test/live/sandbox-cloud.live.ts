@@ -13,7 +13,7 @@ import { type RemoteBackend, RemoteSandboxProvider, SandboxIds } from "../../src
 import { describeSandboxContract } from "../contract/sandbox-contract.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "sandbox-cloud-live-"));
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 const run = Date.now().toString(36);
 
 const vendors: { name: string; env: string; make: (key: string) => RemoteBackend }[] = [

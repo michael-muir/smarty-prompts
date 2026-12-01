@@ -373,7 +373,7 @@ test("local: the audit log rolls at its limit, keeping one old file", () => {
     assert.ok(existsSync(join(dir, "local-audit.1.jsonl")));
     assert.ok(readFileSync(join(dir, "local-audit.jsonl"), "utf8").length <= 300 + 200);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -422,7 +422,7 @@ test("local: a stop while a request is prepared, or before its upload lands, lea
     assert.equal(existsSync(join(dir, "new", "a.txt")), false);
   } finally {
     local.stop();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

@@ -147,7 +147,7 @@ export function describeSandboxContract(name: string, harness: SandboxHarness): 
       } finally {
         await provider.destroy(from, live());
         await provider.destroy(to, live());
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     });
 

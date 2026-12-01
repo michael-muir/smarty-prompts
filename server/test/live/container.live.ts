@@ -110,6 +110,6 @@ test("containers, live: a bot's commands stay in its container", { skip, timeout
   } finally {
     await computers.remove("live-a").catch(() => {});
     await computers.remove("live-b").catch(() => {});
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

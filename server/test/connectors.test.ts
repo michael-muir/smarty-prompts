@@ -103,7 +103,7 @@ test("connectors: saved with their secret values in the secret store, never in t
     again.remove(cmd.id);
     assert.equal(secrets.values.size, 0, "every secret went with them");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -126,7 +126,7 @@ test("connectors: bad input is refused in words", () => {
       /command/,
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -188,7 +188,7 @@ function hubSetup() {
     secrets,
     cleanup: async () => {
       await hub.closeAll();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }
@@ -350,7 +350,7 @@ test("sign-in: register, authorize with PKCE, come back, keep the tokens in chun
     await hub.closeAll();
     listener.close();
     await oauth.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

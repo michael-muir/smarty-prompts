@@ -20,7 +20,7 @@ import {
 } from "../src/container/signin.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "signin-test-"));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+after(() => rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const jwt = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
 const codexAuth = (account: string, sub: string, refresh: string) =>

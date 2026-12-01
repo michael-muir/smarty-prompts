@@ -103,6 +103,6 @@ test("http: /search answers previews and hits, and refuses an overlong query", a
   } finally {
     server.closeAllConnections();
     server.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

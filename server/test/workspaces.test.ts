@@ -11,7 +11,7 @@ import type { SandboxHandle, SandboxProvider } from "../src/sandbox/types.ts";
 import { switchProvider, WorkspaceStore, WorkspaceSync } from "../src/sandbox/workspaces.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "workspaces-test-"));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+after(() => rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 let n = 0;
 const fresh = () => join(TMP, `d${++n}`);
 const live = () => new AbortController().signal;
@@ -55,7 +55,7 @@ function folderProvider(store: WorkspaceStore, root: string, copying: boolean) {
       stopped.push(h.botId);
     },
     async destroy(h) {
-      rmSync(h.workspaceDir, { recursive: true, force: true });
+      rmSync(h.workspaceDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
     exec: () => Promise.reject(new Error("not used")),
   };

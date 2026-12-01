@@ -31,7 +31,7 @@ before(async () => {
 });
 after(async () => {
   await emulator.stop();
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const env = () => ({ OLLAMA_BASE_URL: `${root}/v1`, LMSTUDIO_BASE_URL: `${root}/v1` });

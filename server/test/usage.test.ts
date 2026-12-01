@@ -54,7 +54,7 @@ test("usage: the loop reports each model turn's tokens", async () => {
     );
     assert.deepEqual(usageOf(events), [{ type: "usage", inputTokens: 120, outputTokens: 7 }]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -136,7 +136,14 @@ function setup(providers: ProviderRegistry = new Map<ProviderId, AgentProvider>(
   ]);
   const store = new TranscriptStore(dir);
   const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
-  return { dir, bots, store, gateway, providers, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    bots,
+    store,
+    gateway,
+    providers,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 const runBody = (store: TranscriptStore, botId = "nova") => {

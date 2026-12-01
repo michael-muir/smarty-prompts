@@ -54,7 +54,7 @@ async function withGateway(
       s.closeAllConnections();
       await new Promise<void>((done) => s.close(() => done()));
     }
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

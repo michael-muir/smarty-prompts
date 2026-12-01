@@ -25,7 +25,14 @@ function setup() {
   // One provider for every gateway here, so its in-memory sessions outlive a "restart".
   const providers: ProviderRegistry = new Map<ProviderId, FakeProvider>([["fake", new FakeProvider(1)]]);
   const start = () => new Gateway(bots, store, providers, new LocalFolderComputers(dir));
-  return { dir, bots, store, providers, start, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    bots,
+    store,
+    providers,
+    start,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 const runOf = (e: TranscriptEntry | undefined) => (e?.body.kind === "run" ? e.body : undefined);

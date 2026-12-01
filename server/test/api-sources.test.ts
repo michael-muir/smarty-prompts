@@ -127,7 +127,7 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   await new Promise<void>((r) => server.close(() => r()));
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function setup() {

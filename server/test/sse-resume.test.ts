@@ -21,7 +21,7 @@ import type { ProviderId, TranscriptEntry } from "../src/types.ts";
 
 const dirs: string[] = [];
 after(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function listen(server: Server): Promise<string> {

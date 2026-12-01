@@ -23,7 +23,14 @@ function setup() {
   const store = new TranscriptStore(dir);
   const providers: ProviderRegistry = new Map<ProviderId, FakeProvider>([["fake", new FakeProvider(1)]]);
   const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
-  return { dir, bots, store, gateway, providers, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    bots,
+    store,
+    gateway,
+    providers,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 const bodies = (entries: TranscriptEntry[]) => entries.map((e) => e.body);

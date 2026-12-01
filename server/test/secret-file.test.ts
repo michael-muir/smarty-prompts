@@ -11,7 +11,7 @@ import { SecretStoreUnavailableError } from "../src/secrets.ts";
 
 const dirs: string[] = [];
 after(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const fresh = () => {
   const d = mkdtempSync(join(tmpdir(), "secret-file-"));

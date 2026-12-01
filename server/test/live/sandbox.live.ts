@@ -16,7 +16,7 @@ const found = process.env.LIVE_CONTAINERS === "1" ? await cli.detect() : undefin
 
 if (found?.ok) {
   const dir = mkdtempSync(join(tmpdir(), "sandbox-live-"));
-  after(() => rmSync(dir, { recursive: true, force: true }));
+  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const computers = new ContainerComputers(join(dir, "data"), cli, DEFAULT_IMAGE_DIR, { runtime: found.runtime });
   const run = Date.now().toString(36);
   describeSandboxContract(`${found.runtime} (live)`, {

@@ -29,7 +29,7 @@ function setup(catalog?: { id: string; name: string; url: string; description: s
     mcp: new ConnectorIntegrations("mcp", deps),
     cleanup: async () => {
       await hub.closeAll();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }
