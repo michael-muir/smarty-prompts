@@ -1242,6 +1242,9 @@ export class Gateway {
         case "session":
           sessionNow = ev.sessionId;
           return;
+        case "notice":
+          append({ kind: "notice", text: ev.text });
+          return;
         case "usage":
           if (ev.inputTokens !== undefined || ev.outputTokens !== undefined) {
             tokens = {
@@ -1354,6 +1357,8 @@ export class Gateway {
           secrets: () => ({ ...this.secrets.all(bot.id, this.bots.get(bot.id)?.secretNames ?? []), ...granted }),
           model: bot.model,
           baseUrl: bot.baseUrl,
+          ...(bot.roles ? { roles: bot.roles } : {}),
+          ...(bot.approvals ? { approvals: bot.approvals } : {}),
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
           ...this.localFor(bot.id),

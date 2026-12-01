@@ -6,7 +6,9 @@
 //   LIVE_PROVIDER=claude LIVE_MODEL=<model> npm run test:live
 //
 // Providers are built exactly as the gateway builds them, so keys come from the OS keychain (saved through
-// PUT /providers/:id/key), else the provider's env var.
+// PUT /providers/:id/key), else the provider's env var. API providers (openai, xai, openrouter, ollama, lmstudio,
+// gemini) run on Pi, so this is also Pi's live check (#165, carried over from #81): run it against OpenAI
+// (LIVE_MODEL defaults to gpt-5.4-mini) and against a local model. Without a key the test reports "not run".
 //
 // The bot is asked to create a file with write_file. The approval is granted automatically, then the test checks
 // the file exists and the run finished.
@@ -24,9 +26,9 @@ import { TranscriptStore } from "../../src/transcript.ts";
 import { isProviderId } from "../../src/types.ts";
 
 const requested = process.env.LIVE_PROVIDER ?? "ollama";
-const model = process.env.LIVE_MODEL;
+const model = process.env.LIVE_MODEL ?? (requested === "openai" ? "gpt-5.4-mini" : undefined);
 
-test(`live: ${requested} creates a file through an approved tool call`, { timeout: 300_000 }, async () => {
+test(`live: ${requested} creates a file through an approved tool call`, { timeout: 300_000 }, async (t) => {
   assert.ok(isProviderId(requested) && requested !== "fake", `LIVE_PROVIDER must be a real provider id`);
   const presetId = requested;
   const dataDir = mkdtempSync(join(tmpdir(), "smarty-live-"));
@@ -38,6 +40,10 @@ test(`live: ${requested} creates a file through an approved tool call`, { timeou
     const providers = defaultProviders(dataDir, new Credentials(new KeychainKeyStore()));
     const provider = providers.get(presetId);
     assert.ok(provider, `no provider ${presetId}`);
+    if (provider.info?.().configured === false) {
+      t.skip(`not run: no key for ${presetId}`);
+      return;
+    }
     const gateway = new Gateway(bots, store, new Map([[presetId, provider]]), new LocalFolderComputers(dataDir));
 
     // Approve every card as it appears, and print the transcript as it changes.

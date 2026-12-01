@@ -59,6 +59,8 @@ export interface Tool {
    * and cards (the user's computer, connectors, vault, routines), so the policy doesn't ask twice.
    */
   approval: ToolApproval;
+  /** Needs to see the screen (#165): for a main model without images, it moves behind enter_computer_mode. */
+  screen?: boolean;
   /** A line for the system prompt, when the model needs to know something about this tool. */
   promptNote?: string;
   /** Whether a run offers this tool at all (default: always). */

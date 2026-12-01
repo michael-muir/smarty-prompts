@@ -2,11 +2,13 @@
 // Tools, approvals and secret redaction are the gateway's own (shared with the built-in loop), so a bot behaves the
 // same whichever loop runs it.
 import { type AgentEvent, type AgentMessage, type AgentTool, runAgentLoop } from "@mariozechner/pi-agent-core";
-import { type Message, Type, type UserMessage } from "@mariozechner/pi-ai";
+import { type Message, type ThinkingLevel, Type, type UserMessage } from "@mariozechner/pi-ai";
 import { toPiModel } from "../agent/connections.ts";
 import { DEFAULT_MAX_STEPS, offeredTools, runShape, runToolCall, systemPrompt } from "../agent/loop.ts";
+import { fallbackStream, modelJudge, type ReadyModel } from "../agent/roles.ts";
 import type { SessionStore } from "../agent/sessions.ts";
 import { defaultTools, type Tool } from "../tools/index.ts";
+import { type ApprovalPolicy, defaultPolicy } from "../tools/policy.ts";
 import type {
   AgentProvider,
   ModelConnection,
@@ -22,6 +24,45 @@ export interface PiTarget {
   connection: ModelConnection;
   model: string;
   apiKey?: string;
+  thinking?: "off" | "low" | "medium" | "high";
+  /** Tried in order when the model fails with a retryable error before answering (#165). */
+  fallbacks?: PiTarget[];
+  /** Decides approvals when the run's approvals are automatic (#165). */
+  approval?: PiTarget;
+  /** Does the screen work for a main model that can't read images (#165). */
+  computerUse?: PiTarget;
+}
+
+export const ENTER_COMPUTER_MODE = "enter_computer_mode";
+
+/** A target's model and key, or why it can't be called. */
+export function readyModel(target: PiTarget): ReadyModel | string {
+  // A local server needs no key, but Pi's clients want one; a hosted API without one fails here, clearly.
+  // Pi never falls back to keys in the environment: the key is always passed.
+  const apiKey = target.apiKey || (target.connection.kind === "openai-compatible" ? "none" : undefined);
+  if (!apiKey) return `Add a key for the connection "${target.connection.id}" in Settings.`;
+  try {
+    return { model: toPiModel(target.connection, target.model), apiKey, label: target.model };
+  } catch (err) {
+    return message(err);
+  }
+}
+
+const reasoningOf = (target: PiTarget, ready: ReadyModel): { reasoning?: ThinkingLevel } => {
+  const level = target.thinking ?? (ready.model.reasoning ? "medium" : "off");
+  return level === "off" ? {} : { reasoning: level };
+};
+
+/** Fallbacks that can be called; one that can't is skipped (logged), so it never blocks the main model. */
+function usable(targets: PiTarget[]): ReadyModel[] {
+  return targets.flatMap((t) => {
+    const r = readyModel(t);
+    if (typeof r === "string") {
+      console.warn(`fallback model ${t.model} skipped: ${r}`);
+      return [];
+    }
+    return [r];
+  });
 }
 
 export interface PiProviderOptions {
@@ -100,42 +141,90 @@ export class PiProvider implements AgentProvider {
       return { status: "failed", sessionId, error: message(err) };
     }
     if (typeof target === "string") return { status: "failed", sessionId, error: target };
-    // A local server needs no key, but Pi's clients want one; a hosted API without one fails here, clearly.
-    // Pi never falls back to keys in the environment: the key is always passed.
-    const apiKey = target.apiKey || (target.connection.kind === "openai-compatible" ? "none" : undefined);
-    if (!apiKey) {
-      return {
-        status: "failed",
-        sessionId,
-        error: `Add a key for the connection "${target.connection.id}" in Settings.`,
-      };
-    }
-    let model: ReturnType<typeof toPiModel>;
-    try {
-      model = toPiModel(target.connection, target.model);
-    } catch (err) {
-      return { status: "failed", sessionId, error: message(err) };
-    }
+    const main = readyModel(target);
+    if (typeof main === "string") return { status: "failed", sessionId, error: main };
+    const model = main.model;
+    const apiKey = main.apiKey;
+    const models = [main, ...usable(target.fallbacks ?? [])];
+    const streamFn = fallbackStream(models, (from, to) =>
+      cb.emit({ type: "notice", text: `${from.label} couldn't answer, so ${to.label} took over.` }),
+    );
+
+    // The approval model decides when the bot's approvals are automatic; it never sees secret values.
+    const judgeModel = req.approvals === "automatic" && target.approval ? readyModel(target.approval) : undefined;
+    if (typeof judgeModel === "string") console.warn(`approval model unavailable, asking the user: ${judgeModel}`);
+    const policy: ApprovalPolicy = defaultPolicy(
+      judgeModel && typeof judgeModel !== "string" ? modelJudge(judgeModel, () => req.secrets?.() ?? {}) : undefined,
+    );
 
     const turn = ++this.turn;
-    const offered = offeredTools(this.tools, req, cb);
     const shape = runShape(req);
-    const tools: AgentTool[] = offered.map((tool) => {
-      const spec = tool.specFor?.(shape) ?? tool.spec;
-      return {
-        name: spec.name,
-        label: spec.name,
-        description: spec.description,
-        parameters: Type.Unsafe(spec.inputSchema),
-        execute: async (toolCallId, params) => {
-          const input = typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
-          const result = await runToolCall({ id: toolCallId, name: spec.name, input }, offered, req, cb);
-          // Pi reports a thrown error to the model as a failed tool result.
-          if (result.isError) throw new Error(result.output);
-          return { content: [{ type: "text", text: result.output }], details: undefined };
-        },
-      };
-    });
+    const all = offeredTools(this.tools, req, cb);
+    const wrap = (list: Tool[]): AgentTool[] =>
+      list.map((tool) => {
+        const spec = tool.specFor?.(shape) ?? tool.spec;
+        return {
+          name: spec.name,
+          label: spec.name,
+          description: spec.description,
+          parameters: Type.Unsafe(spec.inputSchema),
+          execute: async (toolCallId, params, signal) => {
+            const input = typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
+            const result = await runToolCall(
+              { id: toolCallId, name: spec.name, input },
+              list,
+              signal && signal !== req.signal ? { ...req, signal } : req,
+              cb,
+              policy,
+            );
+            // Pi reports a thrown error to the model as a failed tool result.
+            if (result.isError) throw new Error(result.output);
+            return { content: [{ type: "text", text: result.output }], details: undefined };
+          },
+        };
+      });
+
+    // A main model that can't read images hands screen work to the computer-use model (FR-AG-5).
+    const screen = all.filter((t) => t.screen);
+    const computer = target.computerUse && !model.input.includes("image") ? readyModel(target.computerUse) : undefined;
+    let offered = all;
+    if (screen.length && computer && typeof computer !== "string" && target.computerUse) {
+      const helper = target.computerUse;
+      offered = [
+        ...all.filter((t) => !t.screen),
+        computerModeTool(async (goal, signal) => {
+          const done = await runAgentLoop(
+            [{ role: "user", content: goal, timestamp: Date.now() }],
+            {
+              systemPrompt: [
+                "You operate the user's computer for another assistant. Do the goal with the screen tools,",
+                "then reply with a short summary of what you did and what you saw.",
+              ].join(" "),
+              messages: [],
+              tools: wrap(screen),
+            },
+            {
+              model: computer.model,
+              convertToLlm: (messages) => messages.filter((m): m is Message => "role" in m),
+              apiKey: computer.apiKey,
+              getApiKey: () => computer.apiKey,
+              toolExecution: "sequential",
+              ...reasoningOf(helper, computer),
+              shouldStopAfterTurn: (ctx) => ctx.newMessages.length > (this.opts.maxSteps ?? DEFAULT_MAX_STEPS) * 2,
+            },
+            () => {},
+            signal,
+          );
+          const last = done.findLast((m) => "role" in m && m.role === "assistant");
+          if (!last || !("role" in last) || last.role !== "assistant") return "The computer-use model didn't answer.";
+          if (last.stopReason === "error") throw new Error(last.errorMessage || "The computer-use model failed.");
+          return last.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("") || "Done.";
+        }),
+      ];
+    } else if (typeof computer === "string") {
+      console.warn(`computer-use model unavailable: ${computer}`);
+    }
+    const tools = wrap(offered);
 
     const prompt: UserMessage = { role: "user", content: req.prompt, timestamp: Date.now() };
     const maxSteps = this.opts.maxSteps ?? DEFAULT_MAX_STEPS;
@@ -192,12 +281,13 @@ export class PiProvider implements AgentProvider {
           apiKey,
           getApiKey: () => apiKey,
           toolExecution: "sequential",
-          ...(model.reasoning ? { reasoning: "medium" as const } : {}),
+          ...reasoningOf(target, main),
           ...(this.opts.maxRetries !== undefined ? { maxRetries: this.opts.maxRetries } : {}),
           shouldStopAfterTurn: () => steps >= maxSteps,
         },
         onEvent,
         req.signal,
+        streamFn,
       );
     } catch (err) {
       error = message(err);
@@ -223,3 +313,23 @@ export class PiProvider implements AgentProvider {
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The hand-off tool (FR-AG-5): runs the goal on the computer-use model and returns its summary. */
+function computerModeTool(run: (goal: string, signal: AbortSignal) => Promise<string>): Tool {
+  return {
+    spec: {
+      name: ENTER_COMPUTER_MODE,
+      description:
+        "Hand a task on the user's screen to a helper that can see it. Describe the goal; you get back a summary.",
+      inputSchema: { type: "object", properties: { goal: { type: "string" } }, required: ["goal"] },
+    },
+    // Each screen action inside still meets the approval policy.
+    approval: "none",
+    summarize: (input) => `Using the computer: ${typeof input.goal === "string" ? input.goal.slice(0, 60) : ""}`,
+    async run(input, ctx) {
+      const goal = typeof input.goal === "string" ? input.goal.trim() : "";
+      if (!goal) return { ok: false, output: '"goal" must be a non-empty string.' };
+      return { ok: true, output: await run(goal, ctx.signal) };
+    },
+  };
+}
