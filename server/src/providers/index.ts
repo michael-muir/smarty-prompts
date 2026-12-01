@@ -1,5 +1,7 @@
 // Provider registry: every backend a bot can run on, keyed by ProviderId.
+// API-model bots (OpenAI-compatible presets and Gemini) run on Pi's agent loop; the agent CLIs keep their own.
 import { join } from "node:path";
+import { GEMINI_BASE_URL } from "../agent/gemini.ts";
 import { SessionStore } from "../agent/sessions.ts";
 import type { Credentials } from "../keys.ts";
 import type { AgentProvider, ProviderId } from "../types.ts";
@@ -9,15 +11,46 @@ import { CursorProvider } from "./cursor.ts";
 import { FakeProvider } from "./fake.ts";
 import { geminiProvider } from "./gemini.ts";
 import { OPENAI_PRESETS, openAICompatibleProvider } from "./openai-compatible.ts";
+import { piPreset } from "./pi-presets.ts";
 
 export type ProviderRegistry = Map<ProviderId, AgentProvider>;
 
-export function defaultProviders(dataDir: string, credentials: Credentials): ProviderRegistry {
+export function defaultProviders(
+  dataDir: string,
+  credentials: Credentials,
+  env: NodeJS.ProcessEnv = process.env,
+): ProviderRegistry {
   const sessions = new SessionStore(dataDir);
+  const apiProviders: AgentProvider[] = [
+    ...OPENAI_PRESETS.map((preset) =>
+      piPreset({
+        id: preset.id,
+        // OpenAI's own API is "openai"; the others speak its Chat Completions dialect.
+        kind: preset.id === "openai" ? "openai" : "openai-compatible",
+        baseUrl: env[`${preset.env}_BASE_URL`] || preset.baseUrl,
+        local: preset.local,
+        defaultModel: env[`${preset.env}_MODEL`] || undefined,
+        apiKey: () => credentials.key(preset.id),
+        keyEnv: `${preset.env}_API_KEY`,
+        legacy: openAICompatibleProvider(preset, sessions, env, credentials),
+        dataDir,
+      }),
+    ),
+    piPreset({
+      id: "gemini",
+      kind: "google",
+      baseUrl: env.GEMINI_BASE_URL || GEMINI_BASE_URL,
+      local: false,
+      defaultModel: env.GEMINI_MODEL || undefined,
+      apiKey: () => credentials.key("gemini"),
+      keyEnv: "GEMINI_API_KEY",
+      legacy: geminiProvider(sessions, env, credentials),
+      dataDir,
+    }),
+  ];
   const providers: AgentProvider[] = [
     new ClaudeProvider(undefined, () => credentials.key("claude")),
-    ...OPENAI_PRESETS.map((preset) => openAICompatibleProvider(preset, sessions, process.env, credentials)),
-    geminiProvider(sessions, process.env, credentials),
+    ...apiProviders,
     new CodexProvider(),
     new CursorProvider({ homeDir: join(dataDir, "cursor-home") }),
     new FakeProvider(40),
