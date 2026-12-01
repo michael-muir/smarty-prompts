@@ -1,10 +1,11 @@
 // The gateway calls and streams every app shell offers the UI, by name, with their argument and result types.
 import { isLocalAction } from "../../../server/src/local/rules.ts";
 import type { SearchResult } from "../../../server/src/search.ts";
-import type { BotPatch, ProviderTest, UsageReport } from "../../client/src/gateway-client.ts";
+import type { AccountRoles, BotPatch, ProviderTest, UsageReport } from "../../client/src/gateway-client.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
 import type {
   ApprovalDecision,
+  ApprovalMode,
   BotActivity,
   BotComputerStatus,
   CardAnswerIn,
@@ -18,6 +19,7 @@ import type {
   LocalExecution,
   LocalGrants,
   LocalStatus,
+  ModelRoles,
   NewBot,
   NewConnector,
   NewRoom,
@@ -113,6 +115,12 @@ export interface Calls {
   touchBotComputer: { args: [botId: string]; result: undefined };
   /** How long an idle computer waits before it sleeps. */
   computerSettings: { args: []; result: ComputerSettings };
+  /** The account's model roles and approval mode (#165). */
+  modelRoles: { args: []; result: AccountRoles };
+  setModelRoles: {
+    args: [change: { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }];
+    result: AccountRoles;
+  };
   setComputerSettings: { args: [settings: ComputerSettings]; result: ComputerSettings };
   /** Whether this computer's helper is connected to the gateway (#31). */
   localStatus: { args: []; result: LocalStatus };

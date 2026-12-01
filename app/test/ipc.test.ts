@@ -3,6 +3,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkCall, checkStreamOpen } from "../src/shared/ipc.ts";
 
+test("model roles (#165): the account's and a bot's roles are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  const roles = {
+    main: [{ provider: "openai", model: "gpt-5.4", thinking: "low" }],
+    approval: { provider: "ollama", model: "" },
+  };
+  ok("modelRoles", []);
+  ok("setModelRoles", [{ roles, approvals: "automatic" }]);
+  ok("setModelRoles", [{ roles: null }]);
+  ok("updateBot", ["nova", { roles, approvals: "ask" }]);
+  ok("updateBot", ["nova", { roles: null, approvals: null }]);
+  bad("setModelRoles", [{ approvals: "always" }]);
+  bad("setModelRoles", [{ roles: { main: [{ provider: "gpt", model: "x" }] } }]);
+  bad("setModelRoles", [{ roles: { main: [{ provider: "openai", model: "x", thinking: "max" }] } }]);
+  bad("setModelRoles", [{ roles: { extra: [] } }]);
+  bad("updateBot", ["nova", { approvals: "sometimes" }]);
+});
+
 test("known calls with the right arguments pass, paired with their name", () => {
   assert.deepEqual(checkCall("listBots", []), { name: "listBots", args: [] });
   assert.deepEqual(checkCall("sendMessage", ["nova", "hi"]), { name: "sendMessage", args: ["nova", "hi"] });

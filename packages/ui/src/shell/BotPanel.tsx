@@ -211,6 +211,10 @@ export function BotPanel({
           <span className="row-title">Model</span>
           <span className="row-value">{bot.model ? modelLabel(bot.model) : "Default"}</span>
         </div>
+        <div className="panel-row">
+          <span className="row-title">Roles</span>
+          <span className="row-value">{bot.roles || bot.approvals ? "Its own" : "The account's"}</span>
+        </div>
       </PanelSection>
 
       <BotRoutines key={bot.id} botId={bot.id} botName={bot.name} running={running} />

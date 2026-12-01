@@ -17,6 +17,7 @@ import {
   REVIEW_CONNECTORS,
   REVIEW_MODELS,
   REVIEW_PROVIDERS,
+  REVIEW_ROLES,
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_TEST,
@@ -70,6 +71,7 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "search") return { previews: [], messages: [] };
   if (name === "botComputer") return { kind: "folder" };
   if (name === "listConnectors") return REVIEW_CONNECTORS;
+  if (name === "modelRoles") return REVIEW_ROLES;
   if (name === "connectorCatalog") return REVIEW_CATALOG;
   if (name === "listVault") return REVIEW_VAULT;
   if (name === "listRooms") return REVIEW_ROOMS;
@@ -252,6 +254,16 @@ function longPressScript(selector: string): string {
   })()`;
 }
 
+function scrollScript(selector: string): string {
+  const target = JSON.stringify(selector);
+  return `(() => {
+    const el = document.querySelector(${target});
+    if (!el) return false;
+    el.scrollIntoView({ block: "start" });
+    return true;
+  })()`;
+}
+
 function menuScript(selector: string): string {
   const target = JSON.stringify(selector);
   return `(() => {
@@ -278,7 +290,9 @@ async function runStep(win: BrowserWindow, step: ReviewStep): Promise<void> {
         ? pressScript(step.selector)
         : step.kind === "longpress"
           ? longPressScript(step.selector)
-          : menuScript(step.selector);
+          : step.kind === "scroll"
+            ? scrollScript(step.selector)
+            : menuScript(step.selector);
   const label = step.kind === "click" ? step.text : step.selector;
   await until(win, attempt, label);
 }

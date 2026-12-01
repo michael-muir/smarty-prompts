@@ -2,9 +2,11 @@
 // straight to the gateway (and the OS keychain) and is cleared from the page; it's never shown or read back.
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { modelOptions as labelled, listedModels } from "../../../../server/src/model-label.ts";
+import type { AccountRoles } from "../../../client/src/gateway-client.ts";
 import type { ComputerStatus, ProviderId, ProviderSummary, PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
-import { Row, Section, Select } from "./controls.tsx";
+import { Row, Section, Select, Switch } from "./controls.tsx";
+import { RolesEditor } from "./RolesEditor.tsx";
 import {
   checkServerAddress,
   isPlaceholder,
@@ -49,6 +51,21 @@ export function ModelsPage({
       live = false;
     };
   }, []);
+  // The account's model roles (issue 165): below the bot's model, for every bot on an API model.
+  const [accountRoles, setAccountRoles] = useState<AccountRoles>();
+  useEffect(() => {
+    let live = true;
+    call("modelRoles").then(
+      (r) => live && setAccountRoles(r),
+      (err: unknown) => console.warn("Couldn't read the model roles", err),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  /** This bot has (or is getting) roles of its own. */
+  const [ownRoles, setOwnRoles] = useState(false);
+  useEffect(() => setOwnRoles(Boolean(bot?.roles || bot?.approvals)), [bot?.roles, bot?.approvals]);
   const [note, setNote] = useState<Note>();
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState(bot?.baseUrl ?? "");
@@ -321,6 +338,53 @@ export function ModelsPage({
       <p className="settings-note" role="status" data-tone={note?.tone}>
         {note?.text}
       </p>
+
+      {accountRoles && (
+        <div className="settings-roles">
+          <h3 className="settings-roles-title">Model roles for {bot.name}</h3>
+          <Section title="Roles">
+            <Row label="Use the account's roles" htmlFor="roles-own">
+              <Switch
+                id="roles-own"
+                checked={!ownRoles}
+                onChange={(useAccount) => {
+                  setOwnRoles(!useAccount);
+                  if (useAccount && (bot.roles || bot.approvals)) void update({ roles: null, approvals: null });
+                }}
+              />
+            </Row>
+          </Section>
+          {ownRoles && (
+            <RolesEditor
+              roles={bot.roles ?? {}}
+              approvals={bot.approvals ?? accountRoles.approvals}
+              providers={providers}
+              emptyMain={`${bot.name}'s own model`}
+              onChange={async (change) => {
+                onBotChanged(
+                  await call("updateBot", bot.id, {
+                    roles: change.roles ?? bot.roles ?? null,
+                    ...(change.approvals ? { approvals: change.approvals } : {}),
+                  }),
+                );
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {accountRoles && (
+        <div className="settings-roles" id="model-roles">
+          <h3 className="settings-roles-title">Model roles for every bot</h3>
+          <RolesEditor
+            roles={accountRoles.roles}
+            approvals={accountRoles.approvals}
+            providers={providers}
+            emptyMain="Each bot uses its own model"
+            onChange={async (change) => setAccountRoles(await call("setModelRoles", change))}
+          />
+        </div>
+      )}
     </>
   );
 }
