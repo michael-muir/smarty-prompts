@@ -77,6 +77,9 @@ jobs:
         run: |
           sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" '
             set -euo pipefail
+            # Bot computers as folders: with Docker present, the first start builds the bot image, which needs
+            # the network by design (an offline install would ship the image instead).
+            export BOT_COMPUTER=folder
             npm --prefix app run build
             cd app
             xvfb-run -a -s "-screen 0 1280x1024x24" node ./node_modules/electron/cli.js . --smoke \
