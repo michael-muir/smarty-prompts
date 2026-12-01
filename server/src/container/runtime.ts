@@ -30,13 +30,17 @@ const INFO_TIMEOUT_MS = 10_000;
 
 export class ContainerCli {
   readonly command: string;
+  /** Arguments put before every subcommand (tests point the CLI at a script); none for a real runtime. */
+  readonly args: readonly string[];
   private readonly run: Runner;
   private readonly spawnFn: Spawner;
 
-  constructor(opts: { command?: string; run?: Runner; spawn?: Spawner } = {}) {
+  constructor(opts: { command?: string; args?: readonly string[]; run?: Runner; spawn?: Spawner } = {}) {
     this.command = opts.command ?? pickCommand();
-    this.run = opts.run ?? ((args, o) => runCli(this.command, args, o?.timeoutMs, o?.env, o?.signal));
-    this.spawnFn = opts.spawn ?? ((args, env) => spawnCli(this.command, args, env));
+    this.args = opts.args ?? [];
+    this.run =
+      opts.run ?? ((args, o) => runCli(this.command, [...this.args, ...args], o?.timeoutMs, o?.env, o?.signal));
+    this.spawnFn = opts.spawn ?? ((args, env) => spawnCli(this.command, [...this.args, ...args], env));
   }
 
   /** Whether the runtime is there and running, and which one it is. */

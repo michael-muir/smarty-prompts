@@ -10,19 +10,23 @@ import type { SandboxRef } from "../types.ts";
 /** The variable that tags a command and everything it starts, so a kill can find them all. */
 const TAG_VAR = "SMARTY_RUN";
 
-/** Runs argv inside the container, in its home, with stdin, stdout and stderr as pipes. */
+/** Runs argv inside the container, in its home (or `cwd`), with stdin, stdout and stderr as pipes. */
 export function sandboxSpawn(
   ref: SandboxRef,
   argv: readonly string[],
-  opts: { env?: Readonly<Record<string, string>>; tag?: string } = {},
+  opts: { env?: Readonly<Record<string, string>>; tag?: string; cwd?: string } = {},
 ): ChildProcess {
   const env: Record<string, string> = { ...opts.env, ...(opts.tag ? { [TAG_VAR]: opts.tag } : {}) };
   const names = Object.keys(env).flatMap((k) => ["-e", k]);
-  return spawn(ref.cli, [...(ref.cliArgs ?? []), "exec", "-i", "-w", ref.home, ...names, ref.container, ...argv], {
-    env: { ...childEnv(), ...env },
-    windowsHide: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  return spawn(
+    ref.cli,
+    [...(ref.cliArgs ?? []), "exec", "-i", "-w", opts.cwd ?? ref.home, ...names, ref.container, ...argv],
+    {
+      env: { ...childEnv(), ...env },
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+    },
+  );
 }
 
 /** argv in the container as a line connection (an agent CLI's JSON-RPC), killed there too. */
