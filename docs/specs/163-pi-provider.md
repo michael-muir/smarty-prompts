@@ -89,3 +89,31 @@ OpenAI's own models to the Responses API is a later choice.
 - Registering Pi as the default for API models changes every API bot's runtime and its saved sessions: owner
   call, next change.
 - `pi-ai` is large (vendor SDKs, Bedrock). If install size matters, a slimmer import path can be asked upstream.
+
+## Follow-up: Pi as the default for API models
+
+The owner decided on 2026-12-01: Pi is the default runtime for API-model bots, and their saved sessions are
+migrated. OpenAI uses Chat Completions for now; the Responses API is still an open question.
+
+- `providers/pi-presets.ts`: `piPreset()` registers `openai`, `xai`, `openrouter`, `ollama`, `lmstudio` and
+  `gemini` on `PiProvider`. Settings behave as before: `info()` (configured, local) and `listModels()` come from
+  the existing presets, and keys and base URLs come from the same places (keychain, then env), so the Settings
+  routes and the Test button are unchanged.
+- Model choice and errors are the same as before:
+  - the bot's model, else `<PREFIX>_MODEL`, else, for a local server, the first model it lists;
+  - "Choose a model for this bot." / "Add an API key in Settings, or set OPENAI_API_KEY (or switch this bot to
+    another provider)."
+- Kinds:
+  - `openai` is the `openai` kind (Chat Completions);
+  - `xai`, `openrouter`, `ollama` and `lmstudio` are `openai-compatible`;
+  - `gemini` is `google`.
+- Session migration happens lazily. When a bot continues a session that only the built-in loop saved
+  (`sessions/<id>.json`), `fromChatMessages()` converts it one message to one message, saves it under
+  `pi-sessions/`, and leaves the old file in place. Checkpoints are message counts, so old checkpoints still
+  point at the same place. Gemini thought signatures are dropped: Pi sends those turns as plain history.
+
+| Check | Shown by |
+| --- | --- |
+| Registry runs API bots on Pi | `pi presets: a local server runs on Pi with its first listed model`, `pi presets: Gemini runs on Pi over the Gemini API` |
+| Same key and model messages | `pi presets: hosted presets need a key and a model, with the same messages as before` |
+| Saved sessions migrated, checkpoints kept | `pi presets: a conversation saved by the built-in loop continues on Pi`, `pi presets: conversion keeps one message per message` |
