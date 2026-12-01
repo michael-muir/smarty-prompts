@@ -484,7 +484,10 @@ test("vault http: routes, and no answer or error holds a secret", async () => {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const text = await res.text();
-    for (const secret of [PASSWORD, NUMBER, CVC]) assert.ok(!text.includes(secret), `${method} ${path} sent ${secret}`);
+    // The code as a JSON value: three digits on their own turn up in random item ids.
+    for (const secret of [PASSWORD, NUMBER, `"${CVC}"`]) {
+      assert.ok(!text.includes(secret), `${method} ${path} sent ${secret}`);
+    }
     return { status: res.status, json: text ? (JSON.parse(text) as Record<string, unknown>) : {} };
   };
   try {
