@@ -1,0 +1,69 @@
+// The IntegrationProvider contract (#171, TRD §2.7): what every source of connected apps supplies.
+import type { NewConnector, RunCallbacks, ToolPermission } from "../types.ts";
+
+export type IntegrationProviderId = "builtin" | "mcp" | "openapi" | "graphql" | "composio" | "pipedream";
+
+export interface CatalogQuery {
+  /** Words to match in an app's name or description; all apps when absent. */
+  text?: string;
+}
+
+export interface CatalogApp {
+  id: string;
+  name: string;
+  description: string;
+  source: IntegrationProviderId;
+}
+
+/** The app to connect: a catalog entry, or a custom MCP server (its values go to the secret store). */
+export type AppRef =
+  | { provider: "builtin"; appId: string }
+  | {
+      provider: "mcp";
+      transport: NewConnector["transport"];
+      env?: Record<string, string>;
+      headers?: Record<string, string>;
+    };
+
+/** The connection's name, as the user tells accounts apart ("Linear (work)"). */
+export type AccountLabel = string;
+
+export interface ConnectionRef {
+  provider: IntegrationProviderId;
+  id: string;
+}
+
+/** What connecting needs next: nothing, a browser sign-in, or a form of values. */
+export type ConnectStep =
+  | { kind: "done"; connection: ConnectionRef }
+  | { kind: "oauth"; connection: ConnectionRef; url: string }
+  | { kind: "form"; connection: ConnectionRef; fields: { name: string; label: string; secret: boolean }[] };
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  readOnly: boolean;
+  permission: ToolPermission;
+}
+
+export interface ToolResult {
+  ok: boolean;
+  /** With the connection's secrets cut out. */
+  text: string;
+}
+
+/** Who is calling, for the per-app permissions (FR-IN-5): the bot, and how to ask the user. */
+export interface CallContext {
+  signal: AbortSignal;
+  botId: string;
+  requestApproval: RunCallbacks["requestApproval"];
+}
+
+export interface IntegrationProvider {
+  readonly id: IntegrationProviderId;
+  catalog?(query: CatalogQuery, signal: AbortSignal): Promise<CatalogApp[]>;
+  connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep>;
+  tools(conn: ConnectionRef, signal: AbortSignal): Promise<ToolSpec[]>;
+  call(conn: ConnectionRef, tool: string, args: Record<string, unknown>, ctx: CallContext): Promise<ToolResult>;
+}
