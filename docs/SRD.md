@@ -1,0 +1,144 @@
+# SmartyPrompts: System Requirements (SRD)
+
+Status: draft for Phase 7 · Last updated: 2026-12-01
+
+Derived from the [PRD](PRD.md); the design that meets these is in the [TRD](TRD.md). Each requirement is
+testable and names how it is verified: **T** automated test, **E** emulator/simulator run, **C** computer-use
+or screenshot check, **M** written manual check.
+
+## 1. System context
+
+```
+ Desktop app ─┐
+ Web app ─────┼── HTTPS + SSE ──► Gateway ──► Agent runtime (Pi) ──► Model providers (local or hosted)
+ Mobile app ──┘     (auth)          │                │
+                                    │                ├──► Tool layer ──► Sandbox providers (Docker/Podman, E2B, Daytona, Boat)
+                                    │                └──► Integrations (own MCP/OAuth, Composio, Pipedream, OpenAPI, GraphQL)
+                                    ├── Stores: transcripts, bots, routines, vault, accounts, workspaces
+                                    └── Push relay (optional)
+```
+
+External systems are all optional except the person's own devices.
+
+## 2. Functional requirements
+
+### 2.1 Gateway and clients
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-GW-1 | The gateway runs standalone (`node`, container image, or launched by the desktop app) and serves the API and the web app on one port. | P-PLAT-3, P-PLAT-5 | T, E |
+| FR-GW-2 | The gateway listens on 127.0.0.1 unless accounts or a token are configured; remote access requires HTTPS (directly or behind a reverse proxy). | P-PLAT-7 | T |
+| FR-GW-3 | Clients use one versioned API (`/api/v1`) over HTTPS with SSE for live events; desktop IPC calls map one to one onto it. | P-PLAT-1 | T |
+| FR-GW-4 | Sessions: account sign-in returns a session cookie (web) or a device token (desktop, mobile); tokens are revocable from Settings › Account. | P-PLAT-7 | T |
+| FR-GW-5 | Pairing: an authenticated client shows a QR code holding the gateway address and a one-time pairing code valid 10 minutes; redeeming it issues a device token. | P-PLAT-2, P-PLAT-4 | T, E |
+| FR-GW-6 | A gateway on this computer with no accounts accepts only the local desktop app and paired devices. | P-PLAT-3 | T |
+| FR-GW-7 | The desktop app keeps a local gateway running after the window closes when the person chooses; "Quit and stop bots" stops it. | P-PLAT-3 | T, M |
+| FR-GW-8 | Every list and event the desktop shows today is available to every client (bots, transcript, rooms, routines, connectors, vault metadata, usage, computer status). | P-CARRY-1 | T |
+
+### 2.2 Agent runtime and models
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-AG-1 | One agent loop (Pi) runs every turn for API-backed models; it emits only `ProviderEvent`s, and only the gateway writes transcript entries. | P-MOD-1 | T |
+| FR-AG-2 | Providers are configured per connection: API key or base URL, models discovered where the provider lists them, capabilities (images, thinking, context limit) recorded per model. | P-MOD-1 | T |
+| FR-AG-3 | Fallbacks: when the main model fails with a retryable error or limit, the turn continues on the next fallback; the transcript notes the switch. | P-MOD-2 | T |
+| FR-AG-4 | Approval model: when a bot's approvals are "automatic", the approval model decides allow/ask; it never sees secret values. | P-MOD-2 | T |
+| FR-AG-5 | Computer-use model: if the main model can't read images, screen tools are delegated to the computer-use model for a stated goal and its summary returns to the main model. | P-MOD-2 | T, C |
+| FR-AG-6 | A paused turn (approval, question card, takeover, secret request) stores a checkpoint; resuming uses the same models and continues without repeating completed tool calls. | P-CARRY-1 | T |
+| FR-AG-7 | Agent-CLI providers (Claude, Codex, Cursor) remain selectable and keep passing the provider contract tests. | P-MOD-4 | T |
+| FR-AG-8 | Every model call and tool call takes an `AbortSignal`; Stop ends the turn within 2 seconds. | NFR-REL | T |
+
+### 2.3 Tools and sandboxes
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-SB-1 | Built-in tools (shell, files, browser, screen, vault use, connectors, routines, hand-off) are gateway tools available to every model. | P-BOX-1 | T |
+| FR-SB-2 | A `SandboxProvider` supplies: lifecycle (create/reconnect, stop, destroy), commands with streamed output, files (list/read/write, workspace import/export), desktop (observe, actions, live view session). | P-BOX-2 | T |
+| FR-SB-3 | Providers: Docker/Podman (default), E2B, Daytona, Boat. Each passes the sandbox contract tests against its emulator. | P-BOX-2 | T |
+| FR-SB-4 | The gateway owns each bot's workspace; switching provider exports from the old sandbox and imports into the new one. | P-BOX-4 | T |
+| FR-SB-5 | Live view uses one token-protected screen gateway; view and control are separate capabilities; Take control pauses the bot's screen tools until Hand back. | P-BOX-3 | T, C |
+| FR-SB-6 | Browser tools `browser_navigate`, `browser_snapshot`, `browser_act` drive the sandbox's Chromium over DevTools bound to the sandbox's loopback. | P-BOX-5 | T, C |
+| FR-SB-7 | Idle computers sleep after the configured time and wake on the next tool call (as #29). | P-BOX-6 | T |
+| FR-SB-8 | The local executor (#30) remains a sandbox option, "This computer", with approvals and grants (#31). | P-BOX-7 | T |
+
+### 2.4 Integrations
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-IN-1 | An `IntegrationProvider` lists apps, starts sign-in, lists tools for a connected account and calls a tool. | P-INT-1, P-INT-2 | T |
+| FR-IN-2 | Built-in sources: our catalog with OAuth (DCR where supported), custom MCP (HTTP and stdio), OpenAPI 3 documents, GraphQL endpoints. | P-INT-1 | T |
+| FR-IN-3 | Optional sources: Composio and Pipedream, each enabled with its own key; their apps appear in the same catalog, marked by source. | P-INT-2 | T |
+| FR-IN-4 | Credentials are stored encrypted in the vault store, never in transcripts, logs or model context. | NFR-SEC | T |
+| FR-IN-5 | Per-app permissions: allowed bots, enabled tools, ask/allow per tool. | P-INT-4 | T |
+| FR-IN-6 | A bot can post a connect card; finishing sign-in on any device completes it. | P-INT-3 | T, E |
+
+### 2.5 Mobile and web specifics
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-MO-1 | Layout breakpoints: phone <640px, tablet 640–1099px, desktop ≥1100px, matching `reference/screens/mobile` and `narrow`. | P-PLAT-1 | C |
+| FR-MO-2 | Push: approvals, questions, finished runs and routine results notify paired devices; tapping opens the chat at the entry. | P-PLAT-4 | E |
+| FR-MO-3 | Mobile keeps working on a flaky network: SSE resumes from the last event (as #6), sends are queued and retried once online. | P-PLAT-4 | T, E |
+| FR-MO-4 | The web app is a PWA with offline shell and update prompt. | P-PLAT-5 | E |
+| FR-MO-5 | Touch targets at least 44×44 pt; long press equals right-click; swipe back closes full-screen views. | P-PLAT-6 | C, M |
+
+### 2.6 Independence
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-IND-1 | With a local model, local sandbox and own integrations, a full session (chat, tool, approval, routine, computer) makes no outbound connection beyond loopback and the LAN. | P-IND-1 | T (offline CI) |
+| FR-IND-2 | Update checks, web search, push relay and cloud catalogs each have an off switch and are off when unconfigured. | P-IND-2 | T |
+| FR-IND-3 | No analytics or crash reporting is sent unless enabled in Settings. | P-IND-3 | T |
+
+## 3. Non-functional requirements
+
+| ID | Area | Requirement | Verify |
+| --- | --- | --- | --- |
+| NFR-SEC-1 | Security | Secrets (keys, vault values, tokens) never appear in transcripts, logs, errors or model context. | T |
+| NFR-SEC-2 | Security | Anything acting outside the bot's sandbox needs an approval card or a standing grant. | T |
+| NFR-SEC-3 | Security | Passwords hashed with a memory-hard KDF; session and device tokens are random 256-bit, stored hashed. | T |
+| NFR-SEC-4 | Security | Remote access only over HTTPS; CORS limited to the gateway's own origin and app origins. | T |
+| NFR-SEC-5 | Security | DevTools/VNC ports of sandboxes are never published beyond the screen gateway. | T |
+| NFR-REL-1 | Reliability | A gateway restart resumes interrupted runs as "cut off" (as #22); no entry is lost. | T |
+| NFR-REL-2 | Reliability | Every long operation stops promptly on abort. | T |
+| NFR-PERF-1 | Performance | First event of a turn reaches the client within 300 ms of the model's first token on LAN. | T |
+| NFR-PERF-2 | Performance | Transcript of 10,000 entries scrolls at 60 fps on a mid-range phone. | E |
+| NFR-PERF-3 | Performance | Mobile cold start to last chat under 2 s on a mid-range phone. | E |
+| NFR-A11Y-1 | Accessibility | Keyboard use and visible focus everywhere; screen-reader labels; respects reduced motion and text size. | C, M |
+| NFR-UX-1 | Look | Colors, spacing and type from tokens only; 0.4.0 screens unchanged unless a spec says so. | C |
+| NFR-XP-1 | Cross-platform | Paths through `node:path`; shortcuts `CmdOrCtrl`; one shell interface per OS. | T |
+| NFR-OPS-1 | Operations | Gateway runs on 2 vCPU / 4 GB; each awake computer up to 2 GB. | M |
+| NFR-OPS-2 | Operations | Backup and restore of the data directory is one command. | T |
+| NFR-DEP-1 | Dependencies | Exact versions pinned; each new dependency justified in its spec. | M |
+
+## 4. Verification requirements
+
+| ID | Requirement |
+| --- | --- |
+| VR-1 | Layers: unit and contract tests (every PR); agent-loop tests against the model emulator (every PR); computer replay in a real sandbox image against a local fixture site (nightly); platform runs on emulators and simulators (nightly, and on PRs touching a platform); real-model and cloud-sandbox checks (explicit command only). |
+| VR-2 | Third-party emulation: use **emulate.dev** emulators where they cover a service (OAuth providers and SaaS APIs behind integrations). For anything not covered, build our own under `test/emulators/`: model emulator (OpenAI-, Anthropic- and Gemini-compatible), sandbox emulators (E2B, Daytona, Boat API shapes), catalog emulators (Composio, Pipedream), push emulator (APNs/FCM). |
+| VR-3 | Each emulator is deterministic, offline, replays recorded fixtures, and is itself tested against a recorded real exchange so drift is noticed when fixtures are refreshed. |
+| VR-4 | Platform runs: Android emulator and iOS simulator drive the mobile app; Playwright drives the web app in Chromium, Firefox and WebKit; the desktop smoke run stays. |
+| VR-5 | Screenshot checks compare each core screen at each breakpoint with `reference/screens` and the last approved capture; differences need approval in the PR. |
+| VR-6 | Computer-use checks: a scripted agent (model emulator) and a vision-model run (explicit) operate the bot's computer through the screen tools and the result is checked by screenshot and file state. |
+| VR-7 | Offline CI: the suite and smoke runs with outbound network blocked except loopback (FR-IND-1). |
+| VR-8 | A live check without its key reports **not run**. |
+
+## 5. Constraints
+
+- Node 23.6+ with erasable TypeScript only; Biome; `node:test`; strict types (see `CLAUDE.md`).
+- Grok Bot's name, mascot, art and copy are references only and are replaced before release.
+- No calls to private endpoints of Cursor or xAI; no messages to the real Grok Bot app.
+- The reference project used for mobile behavior is not named in code, docs or specs.
+
+## 6. Traceability
+
+| PRD | SRD |
+| --- | --- |
+| P-PLAT-1…8 | FR-GW-1…8, FR-MO-1…5 |
+| P-MOD-1…6 | FR-AG-1…8 |
+| P-BOX-1…7 | FR-SB-1…8 |
+| P-INT-1…5 | FR-IN-1…6 |
+| P-IND-1…3 | FR-IND-1…3 |
+| P-QA-1…3 | VR-1…8 |
+| P-CARRY-1 | FR-GW-8, FR-AG-6 |

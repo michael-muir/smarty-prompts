@@ -1,0 +1,161 @@
+# SmartyPrompts: Product Requirements (PRD)
+
+Status: draft for Phase 7 · Owner: project owner · Last updated: 2026-12-01
+
+Companion documents: [SRD](SRD.md) (system requirements) and [TRD](TRD.md) (technical design). Requirement IDs
+here (`P-…`) are traced in the SRD (`FR-…`, `NFR-…`) and implemented per the TRD.
+
+## 1. Summary
+
+SmartyPrompts gives people always-on AI teammates ("bots"). Each bot has a face, a chat, its own computer,
+routines, connected apps and a vault, and it acts only with the person's approval. Version 0.4.0 is a desktop
+app (Windows, macOS, Linux) with a local gateway.
+
+Phase 7 makes it **one product on every device and any backend**:
+
+- desktop, web, iPhone/iPad and Android, all talking to the same gateway;
+- any model (through one agent runtime), any sandbox, any integrations provider;
+- nothing required from a third-party service: a fully local setup works end to end;
+- verified on every platform with emulators, screenshots and computer use.
+
+## 2. Product principles
+
+1. **It feels like Grok Bot.** Layout, motion, tone and the way cards, the bot panel and the computer behave
+   follow Grok Bot. New features take the pattern Grok Bot uses for the nearest thing.
+2. **No visual overhaul.** The 0.4.0 interface is close to final. Phase 7 adds screens and adapts layouts; it
+   does not restyle. Colors, spacing and type come from the existing tokens.
+3. **Local first, cloud optional.** Every feature works with local parts only (local model, local sandbox,
+   our own integrations). Cloud providers are add-ons the person chooses.
+4. **The person stays in control.** Anything that acts outside the bot's own space needs an approval card or a
+   standing grant. Secrets never reach the model.
+5. **One codebase.** Shared contracts, client and interface across platforms; per-platform code only where the
+   platform demands it.
+6. **Plain, friendly words.** Short labels, no jargon in the interface.
+
+## 3. Users
+
+| User | Needs |
+| --- | --- |
+| **Individual** (primary) | Bots that do real work on their own machine, private by default, reachable from the phone. |
+| **Self-hoster** | Runs the gateway on a home server or VPS so bots work while devices sleep; signs in from every device. |
+| **Small team** (later) | Shared bots and group chats on one server, each person with an account. |
+| **Builder** | Adds a model, sandbox or integrations provider without touching the rest of the app. |
+
+## 4. Platforms
+
+| Platform | Form | Gateway |
+| --- | --- | --- |
+| Windows, macOS, Linux | Desktop app (Electron) | Runs one on this computer, or connects to a server |
+| Web | Browser app served by the gateway | The gateway that serves it |
+| iPhone, iPad, Android | Mobile app (one codebase) | Connects to a gateway: this computer on the same network, or a server |
+
+A phone never runs agents itself; it is a full client of a gateway (P-PLAT-4).
+
+## 5. Requirements
+
+Priority: **M** must (Phase 7 release), **S** should (Phase 7 if time allows), **C** could (later).
+
+### 5.1 Platforms and clients
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-PLAT-1 | The same features on desktop, web and mobile, with layouts for phone (<640px), tablet/half-width (640–1099px) and desktop (≥1100px) as in `reference/screens/mobile` and `reference/screens/narrow`. | M |
+| P-PLAT-2 | First run asks **where bots run**: *This computer*, *My server*, or *Scan a code* (pair with a gateway another device uses). | M |
+| P-PLAT-3 | The desktop app can run the gateway on this computer, keep it running after the window closes (routines keep running), or connect to a server. | M |
+| P-PLAT-4 | The mobile app pairs with a gateway by QR code or address, gets push notifications for approvals, finished runs and routine results, and opens the right chat from a notification. | M |
+| P-PLAT-5 | The web app is served by the gateway, works in current Chrome, Edge, Firefox and Safari, and installs as a PWA. | M |
+| P-PLAT-6 | Phone interactions: drawer for bots, bottom sheets for menus, long press for message actions, full-screen bot panel, Settings and computer. | M |
+| P-PLAT-7 | Accounts on a server: sign in, sign out, change password, sessions list. A gateway on this computer needs no account. | M |
+| P-PLAT-8 | iPad and Android tablets use the tablet layout with keyboard shortcuts when a keyboard is attached. | S |
+
+### 5.2 Models
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-MOD-1 | Any model through one agent runtime (Pi): hosted APIs (Anthropic, OpenAI, Google, xAI, Mistral, Groq, OpenRouter and others) and local servers (Ollama, LM Studio, llama.cpp, vLLM). | M |
+| P-MOD-2 | Model roles: a **main** model with ordered **fallbacks**, an **approval** model (checks actions when approvals are automatic), and a **computer-use** model (one that can see the screen, for a main model that can't). | M |
+| P-MOD-3 | Per bot and per routine model and thinking level. | M |
+| P-MOD-4 | Existing agent CLIs (Claude, Codex, Cursor) stay available as "use your subscription" options. | S |
+| P-MOD-5 | A local model is offered first in onboarding when one is detected. | S |
+| P-MOD-6 | Usage shows runs, tokens and cost by model, on every platform. | M |
+
+### 5.3 The bot's computer (sandboxes)
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-BOX-1 | Each bot gets a computer: terminal, files, a browser and a full desktop. | M |
+| P-BOX-2 | Where it runs is a setting: on this computer (Docker or Podman, default), or a cloud sandbox (E2B, Daytona, Boat). | M |
+| P-BOX-3 | Watch the bot's screen live; **Take control** to sign in or fix something, then **Hand back**. | M |
+| P-BOX-4 | Files survive switching sandbox provider: the gateway keeps the bot's workspace. | M |
+| P-BOX-5 | Browser tools that read pages as text (navigate, snapshot, act) so non-vision models can browse. | M |
+| P-BOX-6 | Computers sleep when idle and wake on demand (as today). | M |
+| P-BOX-7 | "This computer" without a sandbox stays available as the local executor (as today), with approvals. | M |
+
+### 5.4 Connected apps (integrations)
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-INT-1 | Our own catalog with OAuth sign-in (as in 0.4.0), custom MCP servers, and **OpenAPI** and **GraphQL** sources. | M |
+| P-INT-2 | Optional catalog providers: Composio and Pipedream, each enabled with its own key. The person sees one Connected apps list regardless of source. | M |
+| P-INT-3 | Connect from chat: the bot posts a card, the person signs in. | M |
+| P-INT-4 | Per-app permissions: which bots, which tools, ask or allow. | M |
+| P-INT-5 | Phone integrations on mobile (calendar, reminders, contacts) with the phone's own permission prompts. | C |
+
+### 5.5 Existing features carried forward
+
+Chat, cards, approvals, multiple bots, group chats, routines (schedule, webhook, manual), connected apps, vault,
+search, usage, themes and updates all work on every platform (P-CARRY-1, M). Voice chat (#36) follows in
+Phase 7 with a local option first (P-VOICE-1, S).
+
+### 5.6 Privacy and independence
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-IND-1 | A setup with a local model, local sandbox and our own integrations makes **no** request to any third-party service. | M |
+| P-IND-2 | Every cloud dependency (model, sandbox, catalog, update check, web search, push relay) is optional and can be turned off. | M |
+| P-IND-3 | No telemetry unless the person turns it on. | M |
+
+### 5.7 Quality and verification
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-QA-1 | Each release is checked on every platform with emulators and simulators, screenshots compared with the reference screens, and computer-use checks of the bot's computer. | M |
+| P-QA-2 | Third-party services are emulated in tests: with emulate.dev where it covers the service, with our own emulators otherwise. Tests never need paid keys. | M |
+| P-QA-3 | A missing key means a live check is **not run**, never passed. | M |
+
+## 6. Non-goals (Phase 7)
+
+- Hosted SaaS operated by us, billing or credits.
+- Messaging bridges (WhatsApp, iMessage, SMS, Telegram), meetings, email inboxes, purchases.
+- Running agents on the phone itself.
+- A redesign of the existing interface.
+
+## 7. Success measures
+
+- Every P-… **M** requirement has passing acceptance checks on Windows, macOS, Linux, web, iOS and Android.
+- The offline check (P-IND-1) passes in CI: the full suite and smoke runs with outbound network blocked.
+- A new sandbox or integrations provider is added by implementing one interface and passing its contract tests,
+  with no change elsewhere.
+- Reference-screen comparison shows no unintended visual change to 0.4.0 screens.
+
+## 8. Release plan
+
+Phase 7 ships in steps, each a minor release:
+
+| Step | Content | Release |
+| --- | --- | --- |
+| 7.1 | Shared packages, server-first gateway, accounts, "choose a server" | 0.5.0 |
+| 7.2 | Pi agent runtime, our tools, model roles, model emulator | 0.6.0 |
+| 7.3 | Sandbox interface, shared desktop, workspace store, E2B/Daytona/Boat, browser tools | 0.7.0 |
+| 7.4 | Integrations interface, Composio/Pipedream, OpenAPI/GraphQL | 0.8.0 |
+| 7.5 | Web app | 0.9.0 |
+| 7.6 | Mobile apps, push, signing (#119) | 1.0.0 |
+| 7.7 | Voice (#36) | 1.1.0 |
+
+Verification work (emulators, offline CI, computer replay) runs alongside every step.
+
+## 9. Open questions
+
+- Push notifications without a third-party relay: self-hosted push (UnifiedPush/ntfy) on Android is possible;
+  iOS requires Apple's service. Proposed: APNs/FCM are allowed as the one opt-in exception, off by default.
+- Team features (shared bots, roles) after 1.0?

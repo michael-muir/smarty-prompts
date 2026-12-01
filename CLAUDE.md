@@ -1,12 +1,16 @@
 # SmartyPrompts
 
 A desktop agent app (repository `smarty-prompts`), its interface modeled on Grok Bot's, keeping its agent
-behavior, with a swappable model backend. Roadmap and issues: GitHub milestones "Phase 1" to "Phase 6".
+behavior, with a swappable model backend. Roadmap and issues: GitHub milestones "Phase 1" to "Phase 7".
 
 ## How work is done
 
 Every issue follows [`docs/factory/PROCESS.md`](docs/factory/PROCESS.md): spec, build, check, review, approve,
 merge, one issue at a time. Specs live in `docs/specs/`.
+
+Phase 7 (every device, any backend) is defined by [`docs/PRD.md`](docs/PRD.md) (product),
+[`docs/SRD.md`](docs/SRD.md) (system requirements) and [`docs/TRD.md`](docs/TRD.md) (technical design). Each
+Phase 7 spec refines a TRD section and cites the requirement IDs it meets.
 
 ## Commands
 
