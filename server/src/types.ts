@@ -865,3 +865,32 @@ export interface RoomChange {
 export interface RoomAccess {
   handOff(bot: string, message: string): { ok: boolean; text: string };
 }
+
+/** The kinds of model API a connection can be (#163). Hosted OpenAI-compatible services use "openai-compatible". */
+export const CONNECTION_KINDS = ["anthropic", "openai", "google", "openai-compatible"] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
+
+/** What a model can do, recorded per model (#163). `contextLimit` is in tokens. */
+export interface ModelCapabilities {
+  images: boolean;
+  thinking: boolean;
+  contextLimit: number;
+}
+
+export interface ConnectionModel {
+  id: string;
+  capabilities: ModelCapabilities;
+}
+
+/**
+ * A model API the Pi runtime can call (#163). `keyRef` names the key's keychain entry, never the key itself; a
+ * local server without a key has none. `baseUrl` defaults to the kind's public API (required for
+ * "openai-compatible").
+ */
+export interface ModelConnection {
+  id: string;
+  kind: ConnectionKind;
+  baseUrl?: string;
+  keyRef?: string;
+  models: ConnectionModel[];
+}

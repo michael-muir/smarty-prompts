@@ -104,7 +104,7 @@ export class LoopProvider implements AgentProvider {
       this.sessions.save(sessionId, saved);
       cb.emit({ type: "checkpoint", at: String(saved.length) });
     };
-    const offered = this.offered(req, cb);
+    const offered = offeredTools(this.tools.values(), req, cb);
     const shape = runShape(req);
     const system = systemPrompt(req.instructions, offered, shape);
     const specs = offered.map((t) => t.specFor?.(shape) ?? t.spec);
@@ -163,7 +163,7 @@ export class LoopProvider implements AgentProvider {
         // Run each tool call in order and give the results back to the model.
         for (const call of calls) {
           if (req.signal.aborted) return interrupted(save, sessionId);
-          messages.push(await this.runTool(call, req, cb));
+          messages.push(await runToolCall(call, offered, req, cb));
         }
         save();
       }
@@ -180,87 +180,95 @@ export class LoopProvider implements AgentProvider {
       return { status: "failed", sessionId, error: message(err) };
     }
   }
+}
 
-  /**
-   * The tools this run offers: some depend on the user's app (show_card needs card kinds), and the bot's connected
-   * apps (#34) and the user's vault (#35) add theirs.
-   */
-  private offered(req: RunRequest, cb: RunCallbacks): Tool[] {
-    const own = [...this.tools.values()].filter((t) => t.available?.(runShape(req)) ?? true);
-    return [
-      ...own,
-      ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
-      ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
-      ...(req.room ? roomTools(req.room) : []),
-    ];
+/**
+ * The tools a run offers: some depend on the user's app (show_card needs card kinds), and the bot's connected
+ * apps (#34) and the user's vault (#35) add theirs.
+ */
+export function offeredTools(own: Iterable<Tool>, req: RunRequest, cb: RunCallbacks): Tool[] {
+  const shape = runShape(req);
+  return [
+    ...[...own].filter((t) => t.available?.(shape) ?? true),
+    ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
+    ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
+    ...(req.room ? roomTools(req.room) : []),
+  ];
+}
+
+export type ToolResultMessage = Extract<ChatMessage, { role: "tool" }>;
+
+/**
+ * Runs one tool call for a run: emits its status, asks for approval when the tool isn't read-only, and returns the
+ * result cleared of the bot's secrets. Shared by every agent loop (ours and Pi's).
+ */
+export async function runToolCall(
+  call: ToolCall,
+  offered: Tool[],
+  req: RunRequest,
+  cb: RunCallbacks,
+): Promise<ToolResultMessage> {
+  const tool = offered.find((t) => t.spec.name === call.name);
+  // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20). The vault's own
+  // answer holds no vault value, and cutting a 3-digit code out of its numbers would give the code away (#35).
+  const secrets = () => (call.name === VAULT_USE_TOOL ? withoutVault(req.secrets?.() ?? {}) : (req.secrets?.() ?? {}));
+  const result = (output: string, isError: boolean): ToolResultMessage => ({
+    role: "tool",
+    toolCallId: call.id,
+    name: call.name,
+    output: redact(output, secrets()),
+    isError,
+  });
+  const summary = tool ? safeSummary(tool, call.input, req.workspaceDir) : `Using ${call.name}`;
+  cb.emit({ type: "tool_start", toolUseId: call.id, tool: call.name, summary });
+
+  if (!tool) {
+    cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+    return result(
+      `There is no tool named ${call.name}. Available tools: ${offered.map((t) => t.spec.name).join(", ")}.`,
+      true,
+    );
   }
 
-  private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {
-    const tool = this.offered(req, cb).find((t) => t.spec.name === call.name);
-    // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20). The vault's own
-    // answer holds no vault value, and cutting a 3-digit code out of its numbers would give the code away (#35).
-    const secrets = () =>
-      call.name === VAULT_USE_TOOL ? withoutVault(req.secrets?.() ?? {}) : (req.secrets?.() ?? {});
-    const result = (output: string, isError: boolean): ChatMessage => ({
-      role: "tool",
-      toolCallId: call.id,
-      name: call.name,
-      output: redact(output, secrets()),
-      isError,
+  const invalid = call.input[INVALID_ARGUMENTS];
+  if (typeof invalid === "string") {
+    cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+    return result(`Invalid input: ${invalid}`, true);
+  }
+
+  if (!tool.readOnly) {
+    const decision = await cb.requestApproval({ tool: call.name, summary, input: call.input }, req.signal);
+    if (req.signal.aborted) {
+      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+      return result(STOPPED_BEFORE_RUNNING, true);
+    }
+    if (!decision.allow) {
+      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+      return result(`The user denied this: ${decision.reason}`, true);
+    }
+  }
+
+  try {
+    const ask = cb.requestChoice;
+    const card = cb.requestCard;
+    const r = await tool.run(call.input, {
+      workspaceDir: req.workspaceDir,
+      ...(req.sandbox ? { sandbox: req.sandbox } : {}),
+      signal: req.signal,
+      ...(ask ? { ask: (q: ChoiceRequest) => ask(q, req.signal) } : {}),
+      cardKinds: req.cardKinds ?? [],
+      ...(card ? { card: (c: CardRequest) => card(c, req.signal) } : {}),
+      ...(req.secrets ? { secrets: req.secrets } : {}),
+      ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
+      ...(req.peers ? { peers: req.peers } : {}),
+      ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
     });
-    const summary = tool ? safeSummary(tool, call.input, req.workspaceDir) : `Using ${call.name}`;
-    cb.emit({ type: "tool_start", toolUseId: call.id, tool: call.name, summary });
-
-    if (!tool) {
-      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-      return result(
-        `There is no tool named ${call.name}. Available tools: ${this.offered(req, cb)
-          .map((t) => t.spec.name)
-          .join(", ")}.`,
-        true,
-      );
-    }
-
-    const invalid = call.input[INVALID_ARGUMENTS];
-    if (typeof invalid === "string") {
-      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-      return result(`Invalid input: ${invalid}`, true);
-    }
-
-    if (!tool.readOnly) {
-      const decision = await cb.requestApproval({ tool: call.name, summary, input: call.input }, req.signal);
-      if (req.signal.aborted) {
-        cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-        return result(STOPPED_BEFORE_RUNNING, true);
-      }
-      if (!decision.allow) {
-        cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-        return result(`The user denied this: ${decision.reason}`, true);
-      }
-    }
-
-    try {
-      const ask = cb.requestChoice;
-      const card = cb.requestCard;
-      const r = await tool.run(call.input, {
-        workspaceDir: req.workspaceDir,
-        ...(req.sandbox ? { sandbox: req.sandbox } : {}),
-        signal: req.signal,
-        ...(ask ? { ask: (q: ChoiceRequest) => ask(q, req.signal) } : {}),
-        cardKinds: req.cardKinds ?? [],
-        ...(card ? { card: (c: CardRequest) => card(c, req.signal) } : {}),
-        ...(req.secrets ? { secrets: req.secrets } : {}),
-        ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
-        ...(req.peers ? { peers: req.peers } : {}),
-        ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
-      });
-      cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
-      return result(r.output, !r.ok);
-    } catch (err) {
-      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-      const prefix = err instanceof ToolInputError ? "Invalid input" : "Error";
-      return result(`${prefix}: ${message(err)}`, true);
-    }
+    cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
+    return result(r.output, !r.ok);
+  } catch (err) {
+    cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+    const prefix = err instanceof ToolInputError ? "Invalid input" : "Error";
+    return result(`${prefix}: ${message(err)}`, true);
   }
 }
 
@@ -271,7 +279,7 @@ const bindLocal =
     local.act(action, { signal, requestApproval });
 
 /** What tools may depend on in this run. */
-const runShape = (req: RunRequest): RunShape => ({
+export const runShape = (req: RunRequest): RunShape => ({
   ...(req.cardKinds ? { cardKinds: req.cardKinds } : {}),
   inContainer: req.sandbox !== undefined,
   ...(req.local ? { local: req.local.machine } : {}),
@@ -279,7 +287,7 @@ const runShape = (req: RunRequest): RunShape => ({
   ...(req.routines ? { routines: true } : {}),
 });
 
-function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {
+export function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {
   const host = { win32: "Windows", darwin: "macOS", linux: "Linux" }[platform() as string] ?? platform();
   // In its container a bot's computer is Linux, with its workspace as its home.
   const os = shape.inContainer ? "Linux" : host;
