@@ -1,7 +1,7 @@
 {
   "name": "smarty-prompts-app",
   "productName": "SmartyPrompts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "author": "SmartyPrompts",
   "homepage": "https://github.com/michael-muir/smarty-prompts",
