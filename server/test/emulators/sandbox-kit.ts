@@ -103,3 +103,14 @@ export function shape(value: unknown, prefix = ""): string[] {
   }
   return [`${prefix}: ${value === null ? "null" : typeof value}`];
 }
+
+/** The reference's fields missing from `got`, or of another type (a null in either may be a value in the other). */
+export function shapeDrift(reference: unknown, got: unknown): string[] {
+  const have = shape(got);
+  return shape(reference).filter((field) => {
+    const name = field.slice(0, field.lastIndexOf(":"));
+    return !have.some(
+      (h) => h === field || (h.startsWith(`${name}: `) && (field.endsWith("null") || h.endsWith("null"))),
+    );
+  });
+}
