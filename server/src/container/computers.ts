@@ -319,7 +319,8 @@ export class ContainerComputers implements ComputerManager {
   }
 
   private sandbox(name: string, signinDir: string): SandboxRef {
-    return { cli: this.cli.command, container: name, home: BOX_HOME, shell: "bash", signinDir };
+    const cliArgs = this.cli.args.length ? { cliArgs: this.cli.args } : {};
+    return { cli: this.cli.command, ...cliArgs, container: name, home: BOX_HOME, shell: "bash", signinDir };
   }
 
   async remove(botId: string): Promise<void> {
