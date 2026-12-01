@@ -79,6 +79,11 @@ test("vault page: the form's checks, and what it sends", () => {
   const card = { ...emptyForm("card"), holder: "Pat", number: "4242 4242 4242 4242", expiry: "08/31", cvc: "737" };
   assert.deepEqual(formProblems(card, false), {});
   assert.match(formProblems({ ...card, cvc: "7" }, false).cvc ?? "", /3 or 4/);
+  assert.match(
+    formProblems({ ...card, number: "1234 5678 90" }, false).number ?? "",
+    /12 to 19 digits/,
+    "digits counted",
+  );
   assert.deepEqual(formProblems({ ...card, number: "", cvc: "" }, true), {}, "an edit keeps the saved number and code");
   const half = { ...card, address: { ...card.address, line1: "1 Main St" } };
   assert.match(formProblems(half, false).address ?? "", /street, city/);
@@ -103,6 +108,9 @@ test("vault page: a saved item's form holds no secret", () => {
   assert.equal(form.cvc, "");
   assert.equal(form.expiry, "08/31");
   assert.equal(form.address.city, "Springfield");
+  const auto = formFromItem({ ...(ITEMS[1] as VaultItem), title: "Visa ending 4242" }, {});
+  assert.equal(auto.title, "", "a title the gateway made follows the card");
+  assert.equal(formFromItem({ ...(ITEMS[2] as VaultItem), title: "Pat Lee" }, {}).title, "");
   assert.deepEqual(formToInput(form), {
     kind: "card",
     title: "Travel",

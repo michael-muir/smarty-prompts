@@ -34,7 +34,7 @@ export function VaultPage({ bots }: { bots: readonly PublicBot[] }) {
   const [tab, setTab] = useState<VaultTab>("all");
   const [query, setQuery] = useState("");
   const [menuAt, setMenuAt] = useState<{ x: number; y: number }>();
-  const [editing, setEditing] = useState<{ form: VaultForm; id?: string }>();
+  const [editing, setEditing] = useState<{ form: VaultForm; id?: string; heading?: string }>();
   const [opening, setOpening] = useState<string>();
   const [removing, setRemoving] = useState<VaultItem>();
   const [removeBusy, setRemoveBusy] = useState(false);
@@ -45,6 +45,7 @@ export function VaultPage({ bots }: { bots: readonly PublicBot[] }) {
   const reload = useCallback(async () => {
     try {
       setItems(await call("listVault"));
+      setError(undefined);
     } catch (err) {
       setError(`Couldn't read your vault: ${message(err)}`);
     }
@@ -58,8 +59,9 @@ export function VaultPage({ bots }: { bots: readonly PublicBot[] }) {
     setOpening(item.id);
     setError(undefined);
     try {
-      const { details } = await call("vaultItem", item.id);
-      setEditing({ form: formFromItem(item, details), id: item.id });
+      // The gateway's copy, not the list's: it may have changed since the list was read.
+      const fresh = await call("vaultItem", item.id);
+      setEditing({ form: formFromItem(fresh.item, fresh.details), id: item.id, heading: fresh.item.title });
     } catch (err) {
       setError(`Couldn't open ${item.title}: ${message(err)}`);
     } finally {
@@ -68,6 +70,7 @@ export function VaultPage({ bots }: { bots: readonly PublicBot[] }) {
   };
 
   const save = async (input: VaultInput) => {
+    setError(undefined);
     const id = editing?.id;
     if (id) await call("updateVaultItem", id, input);
     else await call("addVaultItem", input);
@@ -210,6 +213,7 @@ export function VaultPage({ bots }: { bots: readonly PublicBot[] }) {
       {editing && (
         <VaultItemDialog
           initial={editing.form}
+          {...(editing.heading ? { heading: editing.heading } : {})}
           editing={editing.id !== undefined}
           bots={bots}
           onSave={save}

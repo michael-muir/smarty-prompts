@@ -6,8 +6,12 @@ import "../connectors/connectors.css";
 import { type AddressForm, formProblems, formToInput, KIND_LABELS, type VaultForm } from "./vault-view.ts";
 import "./vault.css";
 
+/** The gateway's limits, so the form never takes more than a save would. */
+const MAX_LENGTH = { title: 60, username: 200, holder: 100, name: 100, email: 200, phone: 40 } as const;
+
 export function VaultItemDialog({
   initial,
+  heading,
   editing,
   bots,
   onSave,
@@ -15,6 +19,8 @@ export function VaultItemDialog({
   onClose,
 }: {
   initial: VaultForm;
+  /** The saved item's title, for the dialog's heading. */
+  heading?: string;
   /** A saved item: secret fields may stay empty, and Delete is offered. */
   editing: boolean;
   bots: readonly PublicBot[];
@@ -106,7 +112,7 @@ export function VaultItemDialog({
       className="connector-input"
       type={opts.type ?? "text"}
       value={form[key]}
-      maxLength={key === "title" ? 60 : 200}
+      maxLength={MAX_LENGTH[key]}
       placeholder={opts.placeholder}
       autoComplete={opts.autoComplete ?? "off"}
       aria-invalid={opts.invalid || undefined}
@@ -134,6 +140,7 @@ export function VaultItemDialog({
       <legend className="connector-form-label">{title}</legend>
       <input
         className="connector-input"
+        maxLength={100}
         aria-label="Street"
         placeholder="Street"
         value={form.address.line1}
@@ -141,6 +148,7 @@ export function VaultItemDialog({
       />
       <input
         className="connector-input"
+        maxLength={100}
         aria-label="Apartment, suite (optional)"
         placeholder="Apartment, suite (optional)"
         value={form.address.line2}
@@ -149,6 +157,7 @@ export function VaultItemDialog({
       <div className="vault-pair">
         <input
           className="connector-input"
+          maxLength={100}
           aria-label="City"
           placeholder="City"
           value={form.address.city}
@@ -156,6 +165,7 @@ export function VaultItemDialog({
         />
         <input
           className="connector-input"
+          maxLength={100}
           aria-label="State or region (optional)"
           placeholder="State or region"
           value={form.address.region}
@@ -165,6 +175,7 @@ export function VaultItemDialog({
       <div className="vault-pair">
         <input
           className="connector-input"
+          maxLength={100}
           aria-label="Postal code"
           placeholder="Postal code"
           value={form.address.postalCode}
@@ -172,6 +183,7 @@ export function VaultItemDialog({
         />
         <input
           className="connector-input"
+          maxLength={100}
           aria-label="Country"
           placeholder="Country"
           value={form.address.country}
@@ -228,7 +240,7 @@ export function VaultItemDialog({
       >
         <div className="create-bot-header">
           <h2 id={`${id}-title`} className="create-bot-title">
-            {editing ? initial.title || KIND_LABELS[kind] : `New ${KIND_LABELS[kind].toLowerCase()}`}
+            {editing ? heading || KIND_LABELS[kind] : `New ${KIND_LABELS[kind].toLowerCase()}`}
           </h2>
           <button
             type="button"
@@ -264,6 +276,7 @@ export function VaultItemDialog({
                   rows={2}
                   value={form.sites}
                   placeholder="e.g. github.com"
+                  maxLength={2000}
                   spellCheck={false}
                   onChange={(e) => set({ sites: e.target.value })}
                 />,

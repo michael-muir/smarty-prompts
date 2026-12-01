@@ -116,11 +116,17 @@ const addressForm = (a: VaultAddress | undefined): AddressForm =>
       }
     : emptyAddress();
 
+/** The title the gateway gives an item saved without one. */
+export const defaultTitle = (i: VaultItem): string | undefined =>
+  i.kind === "card" ? `${i.brand} ending ${i.last4}` : i.kind === "contact" ? i.name?.slice(0, 60).trim() : undefined;
+
 /** The form for editing a saved item: what lists and details show; never a secret. */
 export function formFromItem(i: VaultItem, d: VaultDetails): VaultForm {
   return {
     ...emptyForm(i.kind),
-    title: i.title,
+    // A title the gateway made (a card's "Visa ending 4242", a contact's name) stays empty, so it follows the card
+    // or the name when they change.
+    title: i.title === defaultTitle(i) ? "" : i.title,
     grants: [...i.grants],
     username: i.username ?? "",
     sites: (i.sites ?? []).join("\n"),
@@ -159,7 +165,8 @@ export function formProblems(f: VaultForm, editing: boolean): FormProblems {
   if (f.kind === "card") {
     if (f.holder.trim() === "") out.holder = "Give the name on the card.";
     if (!editing || f.number !== "") {
-      if (!/^[\d -]{12,23}$/.test(f.number.trim())) out.number = "Give the card number: 12 to 19 digits.";
+      const digits = f.number.replace(/[ -]/g, "");
+      if (!/^\d{12,19}$/.test(digits)) out.number = "Give the card number: 12 to 19 digits.";
     }
     if (!parseExpiry(f.expiry)) out.expiry = "Give the expiry as MM/YY.";
     if ((!editing || f.cvc !== "") && !/^\d{3,4}$/.test(f.cvc.trim())) out.cvc = "3 or 4 digits.";
