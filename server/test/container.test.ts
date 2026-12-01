@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, test } from "node:test";
 import {
   BOX_HOME,
@@ -159,7 +159,9 @@ test("containers: a bot gets its own container, its workspace mounted as its hom
   const computer = await computers.ensure("alpha");
   assert.deepEqual(fake.verbs(), ["image inspect", "build", "container inspect", "rm", "create", "start"]);
   const create = fake.calls.find((c) => c[0] === "create") ?? [];
-  assert.deepEqual(create, createArgs("alpha", computer.workspaceDir, IMAGE));
+  const signin = resolve(TMP, "data", "bots", "alpha", "signin");
+  assert.deepEqual(create, createArgs("alpha", computer.workspaceDir, IMAGE, undefined, signin));
+  assert.equal(computer.workspaceDir, resolve(TMP, "data", "workspaces", "alpha"), "in the workspace store (#168)");
   assert.ok(create.includes(`type=bind,source=${computer.workspaceDir},target=${BOX_HOME}`));
   assert.ok(create.includes("no-new-privileges"));
   assert.deepEqual(computer.sandbox, {
@@ -167,10 +169,10 @@ test("containers: a bot gets its own container, its workspace mounted as its hom
     container: containerName("alpha"),
     home: BOX_HOME,
     shell: "bash",
-    signinDir: join(dirname(computer.workspaceDir), "signin"),
+    signinDir: signin,
   });
   assert.ok(
-    create.includes(`type=bind,source=${join(dirname(computer.workspaceDir), "signin")},target=/run/signin`),
+    create.includes(`type=bind,source=${signin},target=/run/signin`),
     "the bot's sign-in folder is mounted, outside its workspace",
   );
 
@@ -328,7 +330,7 @@ test("containers: image names compare without registry prefixes; a comma path is
   assert.equal(normImage("localhost/smartyprompts-box:abc"), "smartyprompts-box:abc");
   assert.equal(normImage("docker.io/library/debian:bookworm"), "debian:bookworm");
   assert.equal(normImage("smartyprompts-box:abc"), "smartyprompts-box:abc");
-  assert.throws(() => createArgs("a", "C:\\Users\\Smith, John\\data", IMAGE), /comma/);
+  assert.throws(() => createArgs("a", "C:\\Users\\Smith, John\\data", IMAGE, undefined, "/s"), /comma/);
 });
 
 test("containers: commands run as the host user only where the runtime would leave root's files", () => {
@@ -337,8 +339,8 @@ test("containers: commands run as the host user only where the runtime would lea
   if (process.platform === "linux" && process.getuid?.() !== 0) {
     assert.match(hostUser("docker", "linux") ?? "", /^\d+:\d+$/);
   }
-  assert.ok(createArgs("a", "/data/a", IMAGE, "1000:1000").join(" ").includes("--user 1000:1000"));
-  assert.ok(!createArgs("a", "/data/a", IMAGE).includes("--user"));
+  assert.ok(createArgs("a", "/data/a", IMAGE, "1000:1000", "/s").join(" ").includes("--user 1000:1000"));
+  assert.ok(!createArgs("a", "/data/a", IMAGE, undefined, "/s").includes("--user"));
 });
 
 test("desktop: published on 127.0.0.1 only, with its own password kept off the command line", async () => {

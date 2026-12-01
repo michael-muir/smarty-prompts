@@ -2,7 +2,7 @@
 // runs. Commands reach it through `exec`; files live in the mounted folder, so they outlast the container.
 import { createHash, randomInt } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { BotComputer, ComputerManager } from "../computer.ts";
 import { checkBotId, LocalFolderComputers } from "../computer.ts";
 import type { SandboxRef } from "../types.ts";
@@ -61,8 +61,8 @@ export function createArgs(
   botId: string,
   workspaceDir: string,
   image: string,
-  user?: string,
-  signinDir = join(dirname(workspaceDir), "signin"),
+  user: string | undefined,
+  signinDir: string,
 ): string[] {
   // --mount is comma-separated, and Podman can't quote a field, so a comma in the path can't be mounted.
   if (workspaceDir.includes(",")) {
@@ -245,7 +245,7 @@ export class ContainerComputers implements ComputerManager {
     const name = containerName(botId);
     const found = await this.cli.attempt(["container", "inspect", name]);
     const current = found.code === 0 ? readInspect(found.stdout) : undefined;
-    const signinDir = join(dirname(workspaceDir), "signin");
+    const signinDir = join(this.folders.botDirOf(botId), "signin");
     mkdirSync(signinDir, { recursive: true });
     const fresh =
       current !== undefined &&
@@ -333,7 +333,7 @@ export class ContainerComputers implements ComputerManager {
     }
     await this.folders.remove(botId);
     // Its sign-in copies go with it.
-    rmSync(join(dirname(this.folders.folderOf(botId)), "signin"), {
+    rmSync(join(this.folders.botDirOf(botId), "signin"), {
       recursive: true,
       force: true,
       maxRetries: 3,
