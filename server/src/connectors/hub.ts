@@ -28,7 +28,7 @@ export const CALL_MS = 120_000;
 /** How long a run waits for its bot's connectors before it starts without the ones that aren't ready. */
 export const PREPARE_MS = 10_000;
 
-interface McpTool {
+export interface McpTool {
   name: string;
   description?: string;
   inputSchema: Record<string, unknown>;
@@ -420,15 +420,24 @@ export class ConnectorHub {
       call: (name, args, opts) => {
         const found = byName.get(name);
         if (!found) return Promise.resolve({ ok: false, text: `There's no tool called "${name.slice(0, 80)}".` });
-        return this.call(botId, found.c, found.tool, args, opts);
+        return this.callTool(botId, found.c, found.tool, args, opts);
       },
     };
   }
 
-  private async call(
+  /** The tools a connector listed when it last connected, with their schemas; none when it isn't connected. */
+  toolSpecs(id: string): readonly McpTool[] {
+    return this.live.get(id)?.tools ?? [];
+  }
+
+  /**
+   * Calls one of a connector's tools for a bot, through the user's permissions as they are now. A tool given by name
+   * is looked up among those the connector listed.
+   */
+  async callTool(
     botId: string,
     c: Connector,
-    tool: McpTool,
+    which: McpTool | string,
     args: Record<string, unknown>,
     { signal, requestApproval }: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
   ): Promise<{ ok: boolean; text: string }> {
@@ -440,6 +449,8 @@ export class ConnectorHub {
     if (now.bots !== "all" && !now.bots.includes(botId)) {
       return { ok: false, text: `The user took ${c.name} away from you.` };
     }
+    const tool = typeof which === "string" ? this.state(c.id).tools.find((t) => t.name === which) : which;
+    if (!tool) return { ok: false, text: `${c.name} has no tool called "${String(which).slice(0, 80)}".` };
     const permission = permissionFor(now, tool.name, tool.annotations?.readOnlyHint === true);
     if (permission === "block") return { ok: false, text: "The user blocked this tool." };
     if (permission === "ask") {
