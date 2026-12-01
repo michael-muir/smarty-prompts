@@ -338,6 +338,8 @@ export interface RunRequest {
   routines?: RoutineAccess;
   /** The user's connected apps (#34) this bot may use: their tools, each call through the user's permissions. */
   connectors?: ConnectorAccess;
+  /** The user's vault (#35): listing it, and using an item after the user approves. Loop and Claude runs only. */
+  vault?: VaultAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -729,6 +731,88 @@ export interface ConnectorAccess {
   call(
     name: string,
     args: Record<string, unknown>,
+    opts: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
+  ): Promise<{ ok: boolean; text: string }>;
+}
+
+// The vault (#35): logins, payment cards and contact info.
+
+export const VAULT_KINDS = ["login", "card", "contact"] as const;
+export type VaultKind = (typeof VAULT_KINDS)[number];
+
+export interface VaultAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  region?: string;
+  postalCode: string;
+  country: string;
+}
+
+/**
+ * A vault item as `vault.json` keeps it and lists show it: never a password, card number, security code, notes,
+ * address, email or phone. `grants`: bots that may use it without asking (never for a card).
+ */
+export interface VaultItem {
+  id: string;
+  kind: VaultKind;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  grants: string[];
+  /** Login. */
+  username?: string;
+  sites?: string[];
+  /** Card: the brand and last four digits, read from the number when it's saved. */
+  brand?: string;
+  last4?: string;
+  expMonth?: number;
+  expYear?: number;
+  holder?: string;
+  /** Contact info. */
+  name?: string;
+}
+
+/** An item's private fields the app shows for editing; never its password, card number or security code. */
+export interface VaultDetails {
+  notes?: string;
+  billing?: VaultAddress;
+  email?: string;
+  phone?: string;
+  address?: VaultAddress;
+}
+
+/**
+ * A new item, or a whole edit of one. On an edit, a missing password, number or code keeps the saved one; the other
+ * fields replace what was saved, so a missing optional field clears it.
+ */
+export interface VaultInput {
+  kind: VaultKind;
+  title: string;
+  grants?: string[];
+  username?: string;
+  password?: string;
+  sites?: string[];
+  notes?: string;
+  holder?: string;
+  number?: string;
+  expMonth?: number;
+  expYear?: number;
+  cvc?: string;
+  billing?: VaultAddress;
+  name?: string;
+  email?: string;
+  phone?: string;
+  address?: VaultAddress;
+}
+
+/** A run's view of the vault (#35). Answers are text for the model; none holds a secret value. */
+export interface VaultAccess {
+  list(): string;
+  use(
+    ref: string,
+    site: string | undefined,
+    reason: string,
     opts: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
   ): Promise<{ ok: boolean; text: string }>;
 }

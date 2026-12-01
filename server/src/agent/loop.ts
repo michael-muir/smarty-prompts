@@ -3,7 +3,7 @@
 // read-only), feeds the results back, and repeats until the model answers without tools.
 import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
-import { redact } from "../secrets.ts";
+import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
 import type {
   AgentProvider,
   CardRequest,
@@ -18,7 +18,7 @@ import type {
 } from "../types.ts";
 import { type ChatMessage, INVALID_ARGUMENTS, type ModelAdapter, type ToolCall } from "./model.ts";
 import type { SessionStore } from "./sessions.ts";
-import { connectorTools, defaultTools, type RunShape, type Tool, ToolInputError } from "./tools.ts";
+import { connectorTools, defaultTools, type RunShape, type Tool, ToolInputError, vaultTools } from "./tools.ts";
 
 export const DEFAULT_MAX_STEPS = 25;
 const STOPPED_BEFORE_RUNNING = "The run was stopped before this tool ran.";
@@ -175,21 +175,28 @@ export class LoopProvider implements AgentProvider {
 
   /**
    * The tools this run offers: some depend on the user's app (show_card needs card kinds), and the bot's connected
-   * apps (#34) add theirs.
+   * apps (#34) and the user's vault (#35) add theirs.
    */
   private offered(req: RunRequest, cb: RunCallbacks): Tool[] {
     const own = [...this.tools.values()].filter((t) => t.available?.(runShape(req)) ?? true);
-    return req.connectors ? [...own, ...connectorTools(req.connectors, cb.requestApproval)] : own;
+    return [
+      ...own,
+      ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
+      ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
+    ];
   }
 
   private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {
     const tool = this.offered(req, cb).find((t) => t.spec.name === call.name);
-    // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20).
+    // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20). The vault's own
+    // answer holds no vault value, and cutting a 3-digit code out of its numbers would give the code away (#35).
+    const secrets = () =>
+      call.name === VAULT_USE_TOOL ? withoutVault(req.secrets?.() ?? {}) : (req.secrets?.() ?? {});
     const result = (output: string, isError: boolean): ChatMessage => ({
       role: "tool",
       toolCallId: call.id,
       name: call.name,
-      output: redact(output, req.secrets?.() ?? {}),
+      output: redact(output, secrets()),
       isError,
     });
     const summary = tool ? safeSummary(tool, call.input, req.workspaceDir) : `Using ${call.name}`;
