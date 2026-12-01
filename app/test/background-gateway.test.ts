@@ -51,7 +51,7 @@ test("background: started detached, adopted by the next start, stopped when aske
     assert.equal(existsSync(background.lockFile), false, "and its lock goes with it");
   } finally {
     if (pid && isAlive(pid)) process.kill(pid);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 });
 
@@ -80,7 +80,7 @@ test("background: a stale lock is replaced; a different version restarts the gat
     void v1;
   } finally {
     for (const pid of pids) if (isAlive(pid)) process.kill(pid);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 });
 
@@ -110,6 +110,6 @@ test("server mode: sign in with an account as this computer, then use the gatewa
     );
   } finally {
     await host.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
 });
