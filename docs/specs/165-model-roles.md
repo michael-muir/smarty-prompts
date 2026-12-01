@@ -112,3 +112,57 @@ This needs the owner's funded OpenAI key, and the owner runs it.
 - **Account-level default roles.** Which models are the main, approval and computer-use defaults for a new
   account, if any.
 - **Funded key for the live check** (#81). It costs money, so the owner runs it.
+
+## As built (first part), and the owner's answers
+
+Owner, 2026-12-01: Pi is the default runtime for API-model bots, and their sessions are migrated (#197).
+OpenAI uses Chat Completions for now; the Responses API is still open.
+
+This PR has:
+
+- **Types:**
+  - `ModelRef {provider, model, thinking?}`, `ModelRoles`, `ApprovalMode`;
+  - `Bot.roles`, `Bot.approvals`, `Routine.roles`;
+  - `RunRequest.roles` and `RunRequest.approvals`;
+  - a `notice` `ProviderEvent`, which the gateway writes as a transcript notice.
+  - A role names a provider id, because every API provider is a Pi preset; named connections come with the
+    connection store.
+- **Fallbacks (FR-AG-3):**
+  - `agent/roles.ts` `fallbackStream`. A model that fails before it has said anything is retried once on the
+    next main model, when the failure is one of: 429, 5xx, rate limit, overloaded, a timeout or connection
+    error, or context overflow.
+  - The provider emits a notice: "<model> couldn't answer, so <model> took over."
+  - A 400 does not fall back. Once a model's answer has started, that answer stands.
+- **Approval model (FR-AG-4):**
+  - `modelJudge` is plugged into #164's policy when `approvals: "automatic"` and an approval role is set.
+  - It gets the tool, the summary and the input as JSON, with the bot's secrets cut out.
+  - Only an explicit `{"decision":"allow"}` allows. Anything else, or an error, shows the user's card.
+- **Computer-use hand-off (FR-AG-5):**
+  - Tools can be marked `screen: true`.
+  - For a main model without `images`, they are replaced by `enter_computer_mode {goal}`. That tool runs a
+    nested Pi loop on the computer-use model, with only the screen tools and the same policy and signal, and
+    returns that model's summary.
+  - No real screen tools exist until 7-11; the test uses a stand-in.
+- **Thinking level:** `ModelRef.thinking`. A model that can reason defaults to medium, and "off" turns thinking
+  off.
+- **Role resolution:** `roleTargets` and `mergeRoles`:
+  - the roles' first main model (or the bot's own model) runs first;
+  - the rest of the main models are fallbacks;
+  - unusable optional roles are skipped and logged.
+- **Live check (#81):** `test/live/providers.live.ts` now covers Pi, because the API providers run on Pi.
+  `LIVE_PROVIDER=openai` defaults to `gpt-5.4-mini`, and the test reports "not run" without a key. It needs the
+  owner's funded key.
+
+Not in this PR (next parts):
+
+- Pause/resume checkpoints that survive a restart (FR-AG-6).
+- Account-level roles and their storage.
+- HTTP and Settings for roles and approval mode.
+- Passing a routine's roles through its runs. `mergeRoles` is ready for these.
+
+| Check | Shown by |
+| --- | --- |
+| FR-AG-3 | `roles: a retryable failure falls back ...`, `roles: a server error and a dropped connection fall back too; a bad request doesn't` |
+| FR-AG-4 | `roles: with automatic approvals, the approval model can allow a call without a card` |
+| FR-AG-5 | `roles: a main model without images hands screen work to the computer-use model` |
+| Settings merge, verdict parsing | `roles: settings merge field by field, and the judge only allows an explicit allow` |
