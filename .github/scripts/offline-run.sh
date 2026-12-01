@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Runs a command with outbound network blocked except loopback (#178), and fails if it tried to reach out at all.
+#
+#   sudo --preserve-env .github/scripts/offline-run.sh <user> '<command>'
+#
+# The command runs as <user> in its own network and mount namespace: loopback works; any other connection and any
+# DNS lookup is rejected at once and counted. Exit status: the command's, or 3 when an outbound attempt was made.
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: offline-run.sh <user> '<command>'" >&2
+  exit 2
+fi
+
+if [ "${OFFLINE_INSIDE:-}" != 1 ]; then
+  exec env OFFLINE_INSIDE=1 unshare --net --mount -- "$0" "$@"
+fi
+
+user="$1"
+command="$2"
+
+ip link set lo up
+# A dummy network with a default route: an outbound packet reaches the firewall (and is counted) instead of failing
+# with "network unreachable" before anything sees it.
+ip link add offline0 type dummy
+ip link set offline0 up
+ip addr add 10.255.0.1/24 dev offline0
+ip route add default via 10.255.0.2 dev offline0
+ip -6 addr add fd00:ff::1/64 dev offline0 nodad
+ip -6 route add default via fd00:ff::2 dev offline0
+
+for t in iptables ip6tables; do
+  "$t" -A OUTPUT -o lo -j ACCEPT
+  "$t" -A OUTPUT -j REJECT
+done
+
+# Lookups go to the dummy network too: the host's resolver listens on loopback, where they'd go unseen.
+resolv="$(mktemp)"
+echo "nameserver 10.255.0.53" > "$resolv"
+chmod 644 "$resolv"
+mount --bind "$resolv" /etc/resolv.conf
+
+status=0
+runuser -u "$user" -m -- bash -c "$command" || status=$?
+
+attempts=0
+for t in iptables ip6tables; do
+  n="$("$t" -L OUTPUT -v -n -x | awk '$3 == "REJECT" { s += $1 } END { print s + 0 }')"
+  attempts=$((attempts + n))
+done
+
+if [ "$attempts" -gt 0 ]; then
+  echo "::error::${attempts} outbound packet(s) were attempted while offline. Rules and counters:" >&2
+  iptables -L OUTPUT -v -n -x >&2
+  ip6tables -L OUTPUT -v -n -x >&2
+  exit 3
+fi
+if [ "$status" -ne 0 ]; then
+  echo "::error::The command failed offline (exit code $status)." >&2
+fi
+exit "$status"
