@@ -145,7 +145,8 @@ test("vault store: secret fields go to the secret store, and the file holds only
     assert.deepEqual([c.brand, c.last4, c.expMonth, c.expYear], ["Visa", "4242", 8, 2031]);
     assert.equal(p.title, "Pat Lee");
     const file = readFileSync(join(dir, "vault.json"), "utf8");
-    for (const secret of [PASSWORD, NUMBER, CVC, EMAIL, "555-0100", "1 Main St", "recovery codes"]) {
+    // The code as a JSON value: three digits on their own turn up in random ids.
+    for (const secret of [PASSWORD, NUMBER, `"${CVC}"`, EMAIL, "555-0100", "1 Main St", "recovery codes"]) {
       assert.ok(!file.includes(secret), `vault.json holds ${secret}`);
     }
     assert.equal(vault.secretsOf(l.id).password, PASSWORD);
