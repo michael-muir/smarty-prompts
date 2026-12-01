@@ -15,7 +15,7 @@ import {
   shellTool,
   ToolInputError,
   writeFileTool,
-} from "../src/agent/tools.ts";
+} from "../src/tools/index.ts";
 
 const dirs: string[] = [];
 const tempDir = () => {

@@ -7,10 +7,10 @@ import { after, test } from "node:test";
 import { closeUnansweredCalls, LoopProvider } from "../src/agent/loop.ts";
 import type { ChatMessage } from "../src/agent/model.ts";
 import { SessionStore } from "../src/agent/sessions.ts";
-import { shellTool, type Tool } from "../src/agent/tools.ts";
 import { BotRegistry } from "../src/bots.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
+import { shellTool, type Tool } from "../src/tools/index.ts";
 import { TranscriptStore } from "../src/transcript.ts";
 import type { ApprovalDecision, RunOutcome, RunRequest, TranscriptEntry } from "../src/types.ts";
 import { type ContractScenario, describeProviderContract, Recorder } from "./contract/provider-contract.ts";
@@ -27,11 +27,11 @@ after(() => {
 });
 
 /** A tool that records its calls. Not read-only unless asked, so it needs approval. */
-function fakeTool(name: string, opts: { readOnly?: boolean; run?: Tool["run"] } = {}): Tool & { ran: number } {
+function fakeTool(name: string, opts: { approval?: Tool["approval"]; run?: Tool["run"] } = {}): Tool & { ran: number } {
   const tool = {
     ran: 0,
     spec: { name, description: `The ${name} tool`, inputSchema: { type: "object", properties: {} } },
-    readOnly: opts.readOnly ?? false,
+    approval: opts.approval ?? "ask",
     summarize: () => `Doing ${name}`,
     run: async (input: Record<string, unknown>, ctx: Parameters<Tool["run"]>[1]) => {
       tool.ran++;
@@ -136,7 +136,7 @@ const lastToolResult = (messages: ChatMessage[]) =>
   messages.filter((m): m is Extract<ChatMessage, { role: "tool" }> => m.role === "tool").at(-1);
 
 test("read-only tools run without asking", async () => {
-  const look = fakeTool("look", { readOnly: true });
+  const look = fakeTool("look", { approval: "none" });
   const model = new ScriptedModel([calls([{ id: "c1", name: "look", input: {} }]), says("Seen it.")]);
   const { run } = setup(model, [look]);
   const { outcome, rec } = await run("look around");
@@ -165,7 +165,7 @@ test("a denial reaches the model as a tool result, and the tool doesn't run", as
 
 test("an unknown tool and a throwing tool are reported to the model, not thrown", async () => {
   const broken = fakeTool("broken", {
-    readOnly: true,
+    approval: "none",
     run: async () => {
       throw new Error("kaboom");
     },
@@ -190,7 +190,7 @@ test("an unknown tool and a throwing tool are reported to the model, not thrown"
 });
 
 test("the step limit ends a run that never stops calling tools", async () => {
-  const look = fakeTool("look", { readOnly: true });
+  const look = fakeTool("look", { approval: "none" });
   const forever = calls([{ id: "again", name: "look", input: {} }]);
   const model = new ScriptedModel([], forever);
   const { run } = setup(model, [look], 3);
@@ -278,7 +278,7 @@ test("closeUnansweredCalls fills missing results right after their tool calls", 
 
 test("the model sees the tools and a system prompt with the instructions and the OS", async () => {
   const model = new ScriptedModel([says("Hello.")]);
-  const { run } = setup(model, [fakeTool("act"), fakeTool("look", { readOnly: true })]);
+  const { run } = setup(model, [fakeTool("act"), fakeTool("look", { approval: "none" })]);
   await run("hi");
   const req = model.requests[0];
   assert.deepEqual(
@@ -353,7 +353,7 @@ test("a model error mid-stream still closes the streamed text and keeps it in th
 });
 
 test("blank or repeated tool call ids are made unique", async () => {
-  const look = fakeTool("look", { readOnly: true });
+  const look = fakeTool("look", { approval: "none" });
   const model = new ScriptedModel([
     calls([
       { id: "", name: "look", input: {} },
@@ -388,7 +388,7 @@ test("a reused tool call id isn't treated as answered by an earlier result", () 
 });
 
 test("tool call ids stay unique across runs of the same session", async () => {
-  const look = fakeTool("look", { readOnly: true });
+  const look = fakeTool("look", { approval: "none" });
   const model = new ScriptedModel([
     calls([{ id: "call_0", name: "look", input: {} }]),
     says("Once."),
@@ -414,7 +414,7 @@ test("the system prompt names the shell of the configured shell tool", async () 
 });
 
 test("a tool call whose arguments couldn't be parsed is reported, not run", async () => {
-  const look = fakeTool("look", { readOnly: true });
+  const look = fakeTool("look", { approval: "none" });
   const model = new ScriptedModel([
     calls([{ id: "c1", name: "look", input: { _invalid_arguments: "Arguments were not valid JSON: {oops" } }]),
     says("Let me fix that."),

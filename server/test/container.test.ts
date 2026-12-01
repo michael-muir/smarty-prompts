@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { shellTool } from "../src/agent/tools.ts";
 import {
   BOX_HOME,
   ContainerComputers,
@@ -22,6 +21,7 @@ import {
   WORKSPACE_LABEL,
 } from "../src/container/computers.ts";
 import { ContainerCli, type RunResult } from "../src/container/runtime.ts";
+import { shellTool } from "../src/tools/index.ts";
 import type { SandboxRef } from "../src/types.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "container-test-"));

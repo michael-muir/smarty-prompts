@@ -6,7 +6,6 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { defaultShell } from "../agent/shell.ts";
-import { shellTool } from "../agent/tools.ts";
 import {
   CardRequestError,
   describeAnswer,
@@ -18,6 +17,7 @@ import {
 import { type HostedTool, runTools, type ToolAccess } from "../hosted-tools.ts";
 import { callLocalTool, type LocalToolDef } from "../local/tools.ts";
 import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
+import { shellTool } from "../tools/index.ts";
 import type {
   CardKind,
   ConnectorAccess,

@@ -5,7 +5,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { askUserTool } from "../src/agent/tools.ts";
 import { BotRegistry } from "../src/bots.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
@@ -13,6 +12,7 @@ import { createHttpServer } from "../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
 import { FakeProvider } from "../src/providers/fake.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
+import { askUserTool } from "../src/tools/index.ts";
 import { TranscriptStore } from "../src/transcript.ts";
 import type { EntryBody, ProviderId, TranscriptEntry } from "../src/types.ts";
 
@@ -187,7 +187,7 @@ test("ask_user: returns the answer, refuses bad options, and says so when nobody
   assert.equal(nobody.ok, false);
   const stopped = await askUserTool.run({ question: "Q", options: ["a", "b"] }, { ...ctx, ask: async () => undefined });
   assert.deepEqual(stopped, { ok: false, output: "The run was stopped before the user answered." });
-  assert.equal(askUserTool.readOnly, true, "asking needs no approval");
+  assert.equal(askUserTool.approval, "none", "asking needs no approval");
 });
 
 test("restart: runs, cards, text and steps left mid-flight are closed when the gateway starts", async () => {

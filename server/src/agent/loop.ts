@@ -4,6 +4,16 @@
 import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
+import {
+  connectorTools,
+  defaultTools,
+  type RunShape,
+  roomTools,
+  type Tool,
+  ToolInputError,
+  vaultTools,
+} from "../tools/index.ts";
+import { type ApprovalPolicy, defaultPolicy } from "../tools/policy.ts";
 import type {
   AgentProvider,
   CardRequest,
@@ -18,15 +28,6 @@ import type {
 } from "../types.ts";
 import { type ChatMessage, INVALID_ARGUMENTS, type ModelAdapter, type ToolCall } from "./model.ts";
 import type { SessionStore } from "./sessions.ts";
-import {
-  connectorTools,
-  defaultTools,
-  type RunShape,
-  roomTools,
-  type Tool,
-  ToolInputError,
-  vaultTools,
-} from "./tools.ts";
 
 export const DEFAULT_MAX_STEPS = 25;
 const STOPPED_BEFORE_RUNNING = "The run was stopped before this tool ran.";
@@ -199,7 +200,7 @@ export function offeredTools(own: Iterable<Tool>, req: RunRequest, cb: RunCallba
 export type ToolResultMessage = Extract<ChatMessage, { role: "tool" }>;
 
 /**
- * Runs one tool call for a run: emits its status, asks for approval when the tool isn't read-only, and returns the
+ * Runs one tool call for a run: emits its status, passes the approval policy (#164), and returns the
  * result cleared of the bot's secrets. Shared by every agent loop (ours and Pi's).
  */
 export async function runToolCall(
@@ -207,6 +208,7 @@ export async function runToolCall(
   offered: Tool[],
   req: RunRequest,
   cb: RunCallbacks,
+  policy: ApprovalPolicy = defaultPolicy(),
 ): Promise<ToolResultMessage> {
   const tool = offered.find((t) => t.spec.name === call.name);
   // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20). The vault's own
@@ -236,16 +238,14 @@ export async function runToolCall(
     return result(`Invalid input: ${invalid}`, true);
   }
 
-  if (!tool.readOnly) {
-    const decision = await cb.requestApproval({ tool: call.name, summary, input: call.input }, req.signal);
-    if (req.signal.aborted) {
-      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-      return result(STOPPED_BEFORE_RUNNING, true);
-    }
-    if (!decision.allow) {
-      cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
-      return result(`The user denied this: ${decision.reason}`, true);
-    }
+  const decision = await policy.decide(tool, { tool: call.name, summary, input: call.input }, req, cb);
+  if (req.signal.aborted) {
+    cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+    return result(STOPPED_BEFORE_RUNNING, true);
+  }
+  if (!decision.allow) {
+    cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
+    return result(`The user denied this: ${decision.reason}`, true);
   }
 
   try {

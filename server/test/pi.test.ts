@@ -7,8 +7,8 @@ import { after, before, test } from "node:test";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { capabilitiesOf, discoverModels, parseConnection, toPiModel } from "../src/agent/connections.ts";
 import { SessionStore } from "../src/agent/sessions.ts";
-import type { Tool } from "../src/agent/tools.ts";
 import { PiProvider } from "../src/providers/pi.ts";
+import type { Tool } from "../src/tools/index.ts";
 import type { ConnectionKind, ModelConnection, ProviderEvent, RunRequest } from "../src/types.ts";
 import { type ContractScenario, describeProviderContract } from "./contract/provider-contract.ts";
 import type { EmulatorRequest, Script, Turn } from "./emulators/model/script.ts";
@@ -23,7 +23,7 @@ const tempDir = () => {
 
 const doThing: Tool = {
   spec: { name: "do_thing", description: "Does a thing", inputSchema: { type: "object", properties: {} } },
-  readOnly: false,
+  approval: "ask",
   summarize: () => "Doing the thing",
   run: async () => ({ ok: true, output: "thing done with sk-secret-123" }),
 };

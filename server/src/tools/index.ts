@@ -1,0 +1,37 @@
+// Gateway tools (#164): every built-in tool, available to every model through the shared tool runner.
+import { askUserTool, showCardTool } from "./ask.ts";
+import { editFileTool, listFilesTool, readFileTool, searchFilesTool, writeFileTool } from "./files.ts";
+import { peerTools } from "./hand_off.ts";
+import { localTools } from "./local.ts";
+import { routineTools } from "./routines.ts";
+import { requestSecretTool } from "./secrets.ts";
+import { shellTool } from "./shell.ts";
+import type { Tool } from "./types.ts";
+
+export * from "./ask.ts";
+export * from "./connectors.ts";
+export * from "./files.ts";
+export * from "./hand_off.ts";
+export * from "./local.ts";
+export * from "./routines.ts";
+export * from "./secrets.ts";
+export * from "./shell.ts";
+export * from "./types.ts";
+export * from "./vault.ts";
+
+export function defaultTools(): Tool[] {
+  return [
+    ...localTools,
+    ...peerTools,
+    ...routineTools,
+    readFileTool,
+    listFilesTool,
+    searchFilesTool,
+    writeFileTool,
+    editFileTool,
+    shellTool(),
+    askUserTool,
+    showCardTool,
+    requestSecretTool,
+  ];
+}
