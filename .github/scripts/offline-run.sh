@@ -25,6 +25,8 @@ ip link set lo up
 # A dummy network with a default route: an outbound packet reaches the firewall (and is counted) instead of failing
 # with "network unreachable" before anything sees it.
 ip link add offline0 type dummy
+# The kernel's own IPv6 housekeeping on the new link (router solicitations) isn't an attempt by the command.
+sysctl -q -w net.ipv6.conf.offline0.router_solicitations=0 net.ipv6.conf.offline0.accept_ra=0
 ip link set offline0 up
 ip addr add 10.255.0.1/24 dev offline0
 ip route add default via 10.255.0.2 dev offline0
@@ -33,6 +35,10 @@ ip -6 route add default via fd00:ff::2 dev offline0
 
 for t in iptables ip6tables; do
   "$t" -A OUTPUT -o lo -j ACCEPT
+  if [ "$t" = ip6tables ]; then
+    # Neighbour discovery (router and neighbour solicitations and adverts) is the kernel's, never the command's.
+    for type in 133 134 135 136 143; do ip6tables -A OUTPUT -p icmpv6 --icmpv6-type "$type" -j ACCEPT; done
+  fi
   "$t" -A OUTPUT -j LOG --log-prefix "offline-attempt: "
   "$t" -A OUTPUT -j REJECT
 done
