@@ -53,6 +53,11 @@ jobs:
             libxshmfence1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 \
             libcairo2 xdg-utils libgtk-3-0t64 libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
 
+      # Electron fetches its binary on first use: do that while online.
+      - name: Electron binary
+        shell: bash
+        run: cd app && xvfb-run -a node ./node_modules/electron/cli.js --version
+
       # The check itself must catch an attempt: a connection and a lookup each have to fail it.
       - name: Self-check
         shell: bash
