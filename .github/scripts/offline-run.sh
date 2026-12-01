@@ -13,6 +13,8 @@ if [ "$#" -ne 2 ]; then
 fi
 
 if [ "${OFFLINE_INSIDE:-}" != 1 ]; then
+  # Lets the namespace's LOG rule reach the kernel log, so a failure can say where it tried to go.
+  sysctl -q -w net.netfilter.nf_log_all_netns=1 || true
   exec env OFFLINE_INSIDE=1 unshare --net --mount -- "$0" "$@"
 fi
 
@@ -31,6 +33,7 @@ ip -6 route add default via fd00:ff::2 dev offline0
 
 for t in iptables ip6tables; do
   "$t" -A OUTPUT -o lo -j ACCEPT
+  "$t" -A OUTPUT -j LOG --log-prefix "offline-attempt: "
   "$t" -A OUTPUT -j REJECT
 done
 
@@ -53,6 +56,8 @@ if [ "$attempts" -gt 0 ]; then
   echo "::error::${attempts} outbound packet(s) were attempted while offline. Rules and counters:" >&2
   iptables -L OUTPUT -v -n -x >&2
   ip6tables -L OUTPUT -v -n -x >&2
+  echo "Where they went (kernel log):" >&2
+  dmesg | grep "offline-attempt:" | tail -n 50 >&2 || true
   exit 3
 fi
 if [ "$status" -ne 0 ]; then
