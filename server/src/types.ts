@@ -355,6 +355,8 @@ export interface RunRequest {
   /** Model roles for this run (#165): the account's, under the bot's, under the routine's. */
   roles?: Partial<ModelRoles>;
   approvals?: ApprovalMode;
+  /** This run resumes one the app cut off (#22): a provider may restore what it pinned at a pause (#165). */
+  resuming?: true;
   signal: AbortSignal;
 }
 
@@ -644,6 +646,8 @@ export interface RoutineChange {
   schedule?: string | null;
   webhook?: boolean;
   paused?: boolean;
+  /** Model roles for this routine's runs (#165); null removes them. Set by the user, never by a bot's tools. */
+  roles?: Partial<ModelRoles> | null;
 }
 
 /** How a routine tool asks the user before it changes anything. */

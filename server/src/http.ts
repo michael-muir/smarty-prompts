@@ -17,7 +17,10 @@
 //   GET   /usage?days=7|30|90             token and cost totals per day and per bot
 //   GET   /bots
 //   POST  /bots                          {name, avatar?: {shape, color}}    -> 201 with the bot
-//   PATCH /bots/:id                      {name?, provider?, model?, baseUrl?, pinned?, hidden?, avatar?, main?: true}
+//   PATCH /bots/:id                      {name?, provider?, model?, baseUrl?, pinned?, hidden?, avatar?, main?: true,
+//                                         roles? (null clears), approvals? ("ask" | "automatic" | null)}
+//   GET   /models/roles                  {roles, approvals}: the account's model roles (#165)
+//   PUT   /models/roles                  {roles? (null clears), approvals?} -> 200 {roles, approvals}; 400 with why
 //   DELETE /bots/:id                                    -> 204; 409 for the main bot or while it's running
 //   GET   /bots/:id/transcript?since=N   entries changed after updatedSeq N
 //   GET   /bots/:id/events?since=N       Server-Sent Events: backlog, then live entries, in updatedSeq order;
@@ -37,7 +40,7 @@
 //   GET   /routines                      every bot's routines
 //   GET   /bots/:id/routines             one bot's routines
 //   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?} -> 201 with the routine; 400 with why not
-//   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?}
+//   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?, roles?}
 //   DELETE /bots/:id/routines/:rid                      -> 204
 //   POST  /bots/:id/routines/:rid/run                   -> 202 {runId}; 409 while the bot is busy
 //
@@ -80,6 +83,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
+import { isApprovalMode, parseRoles, type RolesStore } from "./agent/roles-store.ts";
 import { decideAccess, isPublicRoute, type Who } from "./auth/access.ts";
 import { SignInLimiter } from "./auth/limits.ts";
 import { hashPassword, passwordProblem, verifyPassword } from "./auth/passwords.ts";
@@ -183,6 +187,8 @@ export interface HttpDeps {
   computers?: ComputerManager;
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
+  /** Account-level model roles and approval mode (#165). */
+  modelRoles?: RolesStore;
   /** Requests for the user's own computer, and its helper's answers (#30). */
   local?: LocalExecutor;
   /** Routines (#33), and where their webhooks listen ("http://127.0.0.1:<port>") once they do. */
@@ -296,6 +302,20 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
     }
   }
+  if (url.pathname === "/models/roles" && (method === "GET" || method === "PUT")) {
+    if (!d.modelRoles) return send(res, 404, { error: "There are no model roles here." });
+    if (method === "GET") return send(res, 200, d.modelRoles.get());
+    const body = await readJson(req);
+    const current = d.modelRoles.get();
+    const roles = body.roles === undefined ? current.roles : body.roles === null ? {} : parseRoles(body.roles);
+    if (typeof roles === "string") return send(res, 400, { error: roles });
+    if (body.approvals !== undefined && !isApprovalMode(body.approvals)) {
+      return send(res, 400, { error: 'approvals must be "ask" or "automatic"' });
+    }
+    const next = { roles, approvals: isApprovalMode(body.approvals) ? body.approvals : current.approvals };
+    d.modelRoles.set(next);
+    return send(res, 200, next);
+  }
   if (method === "GET" && url.pathname === "/computer") {
     return send(res, 200, d.computerStatus ?? { mode: "folder", reason: "containers aren't set up" });
   }
@@ -382,6 +402,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       patch.main = true;
     }
     if (typeof body.model === "string") patch.model = body.model.trim() || undefined;
+    if (body.roles !== undefined) {
+      const roles = body.roles === null ? {} : parseRoles(body.roles);
+      if (typeof roles === "string") return send(res, 400, { error: roles });
+      patch.roles = Object.keys(roles).length ? roles : undefined;
+    }
+    if (body.approvals !== undefined) {
+      if (body.approvals !== null && !isApprovalMode(body.approvals)) {
+        return send(res, 400, { error: 'approvals must be "ask", "automatic" or null' });
+      }
+      patch.approvals = body.approvals ?? undefined;
+    }
     if (typeof body.baseUrl === "string") {
       if (body.baseUrl && !isHttpUrl(body.baseUrl)) return send(res, 400, { error: "baseUrl must be an http(s) URL" });
       patch.baseUrl = body.baseUrl || undefined;
@@ -1134,6 +1165,11 @@ function readRoutineChange(b: Record<string, unknown>): RoutineChange | string {
     if (v === undefined) continue;
     if (typeof v !== "boolean") return `${key} must be true or false`;
     change[key] = v;
+  }
+  if (b.roles !== undefined) {
+    const roles = b.roles === null ? null : parseRoles(b.roles);
+    if (typeof roles === "string") return roles;
+    change.roles = roles && Object.keys(roles).length ? roles : null;
   }
   return change;
 }

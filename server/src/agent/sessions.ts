@@ -1,6 +1,6 @@
 // Conversation history for an agent loop, one JSON file per session under <dataDir>/<folder>/ (default sessions/).
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChatMessage } from "./model.ts";
 
@@ -37,6 +37,27 @@ export class SessionStore<M = ChatMessage> {
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(messages));
     renameSync(tmp, file);
+  }
+
+  /** A small JSON note kept beside a session (e.g. what a paused run pinned), or undefined. */
+  loadNote(id: string, name: string): unknown {
+    const file = this.noteFile(id, name);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+  }
+
+  saveNote(id: string, name: string, data: unknown): void {
+    const file = this.noteFile(id, name);
+    writeFileSync(`${file}.tmp`, JSON.stringify(data));
+    renameSync(`${file}.tmp`, file);
+  }
+
+  deleteNote(id: string, name: string): void {
+    rmSync(this.noteFile(id, name), { force: true });
+  }
+
+  private noteFile(id: string, name: string): string {
+    if (!/^[a-z]{1,20}$/.test(name)) throw new Error(`Invalid note name ${name}`);
+    return this.file(id).replace(/\.json$/, `.${name}.json`);
   }
 
   private file(id: string): string {

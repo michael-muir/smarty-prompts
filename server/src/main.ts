@@ -1,5 +1,6 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
 import { join, resolve } from "node:path";
+import { RolesStore } from "./agent/roles-store.ts";
 import { readLine, resetPassword } from "./auth/reset.ts";
 import { AuthStore } from "./auth/store.ts";
 import { checkBind, httpWarning } from "./bind.ts";
@@ -145,6 +146,9 @@ if (movesToConfirm.size > 0) {
 // Routines (#33): their webhook tokens go in the same store as bot secrets.
 const routines = new RoutineStore(dataDir, secretStore);
 gateway.useRoutines(routines);
+// Account-level model roles and approval mode (#165).
+const modelRoles = new RolesStore(dataDir);
+gateway.useModelRoles(modelRoles);
 const scheduler = new RoutineScheduler({
   store: routines,
   run: (routine, trigger, opts) => {
@@ -186,6 +190,7 @@ const server = createHttpServer({
   computerStatus,
   computers,
   computerSettings,
+  modelRoles,
   local,
   routines,
   connectors,
