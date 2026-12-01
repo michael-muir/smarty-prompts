@@ -34,7 +34,33 @@ curl localhost:8787/bots/smarty/events      # live stream (SSE)
 
 The fake provider also understands `/tool` (an approval card), `/slow` (to test interrupt) and `/fail`.
 
+## Run it on its own
+
+`node src/main.ts` (from `server/`) runs the gateway without the desktop app. Settings come from the environment:
+
+| Variable | Default | What |
+|---|---|---|
+| `PORT` | `8787` | Port for the API |
+| `GATEWAY_HOST` | `127.0.0.1` | Address to listen on. Anything but loopback needs `GATEWAY_TOKEN`, or the gateway won't start |
+| `GATEWAY_TOKEN` | none | Every API request then needs `Authorization: Bearer <token>` |
+| `GATEWAY_ALLOWED_ORIGINS` | none | Extra browser origins allowed to call the API, comma-separated |
+| `DATA_DIR` | `../data` | Bots, transcripts, settings |
+| `WEB_DIR` | none | A web app build to serve at `/` (its files need no token) |
+| `BOT_COMPUTER` | detect | `folder` gives bots plain folders instead of containers |
+| `SECRET_STORE` | detect | `keychain` or `file` (an encrypted file in `DATA_DIR`) |
+
+As a container (not the bot computer image in `container/`):
+
+```bash
+docker build -t smarty-gateway server
+docker run -p 8787:8787 -v smarty-data:/data -e GATEWAY_TOKEN=<a long random token> smarty-gateway
+curl -H "Authorization: Bearer <token>" localhost:8787/api/v1/health
+```
+
 ## API
+
+Every path below also answers under `/api/v1` (`/api/v1/bots` is `/bots`). New clients should use `/api/v1`; the
+unprefixed paths stay for now.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
@@ -53,7 +79,8 @@ The fake provider also understands `/tool` (an approval card), `/slow` (to test 
 | POST | `/bots/:id/approvals/:entryId` | `{allow, reason?}` | Answers an approval card |
 
 If `GATEWAY_TOKEN` is set, every request needs `Authorization: Bearer <token>`. The server listens on
-127.0.0.1 only, because agents can run commands on this machine.
+127.0.0.1 unless `GATEWAY_HOST` says otherwise (and then only with a token), because agents can run commands on
+this machine.
 
 ### Live updates and resuming
 

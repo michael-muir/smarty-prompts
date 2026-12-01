@@ -1,5 +1,6 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
 import { join, resolve } from "node:path";
+import { checkBind } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
@@ -36,6 +37,14 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 
 const dataDir = resolve(process.env.DATA_DIR || "../data");
 const port = Number(process.env.PORT || 8787);
+const host = process.env.GATEWAY_HOST || "127.0.0.1";
+const token = process.env.GATEWAY_TOKEN || undefined;
+const webDir = process.env.WEB_DIR ? resolve(process.env.WEB_DIR) : undefined;
+const refusedBind = checkBind(host, token);
+if (refusedBind) {
+  console.error(refusedBind);
+  process.exit(1);
+}
 
 const bots = new BotRegistry(dataDir);
 const store = new TranscriptStore(dataDir);
@@ -134,7 +143,8 @@ const server = createHttpServer({
   connectors,
   vault,
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
-  token: process.env.GATEWAY_TOKEN || undefined,
+  token,
+  ...(webDir ? { webDir } : {}),
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((o) => o.trim())
@@ -147,9 +157,10 @@ if (!credentials.key("claude")) {
   );
 }
 
-// Localhost only: the agent can run commands on this machine.
-server.listen(port, "127.0.0.1", () => {
-  console.log(`SmartyPrompts gateway on http://127.0.0.1:${port} (data: ${dataDir})`);
+// Localhost unless GATEWAY_HOST says otherwise, and then only with a token (checked above): agents run commands here.
+server.listen(port, host, () => {
+  const web = webDir ? `, web app: ${webDir}` : "";
+  console.log(`SmartyPrompts gateway on http://${host}:${port} (data: ${dataDir}${web})`);
   // The CLI providers take seconds to list their models; have the lists ready before the picker opens.
   modelLists.warm(["codex", "cursor"]);
   sleep?.start();

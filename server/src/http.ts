@@ -134,6 +134,7 @@ import {
 } from "./types.ts";
 import { summarizeUsage, USAGE_PERIODS } from "./usage.ts";
 import { VaultError, type VaultStore } from "./vault/store.ts";
+import { apiPath, serveWeb } from "./web-static.ts";
 
 const MAX_BODY = 1_000_000;
 const HEARTBEAT_MS = 15_000;
@@ -184,6 +185,8 @@ export interface HttpDeps {
   connectors?: { store: ConnectorStore; hub: ConnectorHub };
   /** The vault (#35). */
   vault?: VaultStore;
+  /** The web app's build, served at / (#159). */
+  webDir?: string;
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -203,8 +206,12 @@ export function createHttpServer(given: HttpDeps): Server {
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promise<void> {
+  // The web app loads before it has a token, so its files come first; they are public by design.
+  if (d.webDir && (await serveWeb(req, res, d.webDir))) return;
   if (d.token && !authorized(req, d.token)) return send(res, 401, { error: "Unauthorized" });
   const url = new URL(req.url ?? "/", "http://localhost");
+  // /api/v1/… is the versioned API; the unprefixed paths stay as aliases until every client moves (#159).
+  url.pathname = apiPath(url.pathname);
   const parts = url.pathname.split("/").filter(Boolean);
   const method = req.method ?? "GET";
 
@@ -699,7 +706,10 @@ export function refuseForeignRequest(req: IncomingMessage, allowedOrigins: strin
   const hasBody = Number(req.headers["content-length"] ?? 0) > 0 || req.headers["transfer-encoding"] !== undefined;
   const type = req.headers["content-type"] ?? "";
   // An upload's bytes (#30): a web page can't send this type without asking first, and the origin check holds.
-  const fileUpload = method === "PUT" && /^\/local\/files\//.test(req.url ?? "") && type === "application/octet-stream";
+  const fileUpload =
+    method === "PUT" &&
+    /^\/local\/files\//.test(apiPath(new URL(req.url ?? "/", "http://localhost").pathname)) &&
+    type === "application/octet-stream";
   if (MUTATING.has(method) && hasBody && !type.startsWith("application/json") && !fileUpload) {
     return "Send JSON (content-type: application/json)";
   }
