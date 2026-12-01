@@ -8,6 +8,7 @@ import { SCENES } from "../src/main/review-fixtures.ts";
 /** id → file in reference/screens, or null when that screen has no reference shot. */
 const EXPECTED: Readonly<Record<string, string | null>> = {
   welcome: "03-onb1.png",
+  "choose-server": null,
   "onboarding-model": "04-onb2.png",
   "onboarding-name": null,
   chat: "06-main-welcome.png",

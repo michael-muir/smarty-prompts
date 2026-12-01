@@ -208,3 +208,21 @@
     text-align: center;
   }
 }
+
+/* ---------- Where bots run (issue 161) ---------- */
+.server-choice .choice {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.server-choice-title {
+  display: block;
+  color: var(--color-text);
+}
+
+.server-choice-note {
+  display: block;
+  margin-top: var(--space-0-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}

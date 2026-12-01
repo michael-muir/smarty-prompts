@@ -36,6 +36,17 @@ export interface UpdateControls {
   onStatus(listener: (status: UpdateStatus) => void): () => void;
 }
 
+/** How this device reaches its bots (issue 161): this computer's gateway, or a server's. */
+export type WhereChoice =
+  | { kind: "local" }
+  | { kind: "sign-in"; url: string; name: string; password: string }
+  | { kind: "code"; url: string; code: string };
+
+/** Choosing where the bots run, where the app can run them itself (desktop). The app restarts on success. */
+export interface WhereControls {
+  choose(choice: WhereChoice): Promise<{ ok: true } | { ok: false; error: string }>;
+}
+
 /** The window around the UI, where there is one (desktop). */
 export interface WindowControls {
   /** The window going into full screen or out of it. Returns a function that stops listening. */
@@ -52,4 +63,5 @@ export interface Platform {
   readonly settings: LocalSettingsStore;
   readonly updates?: UpdateControls;
   readonly window?: WindowControls;
+  readonly where?: WhereControls;
 }

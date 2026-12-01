@@ -1,9 +1,20 @@
 // Desktop app entry point: starts or attaches to the gateway, opens the window, wires IPC, and runs the
 // `--smoke` check used by CI.
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  type MenuItemConstructorOptions,
+  nativeTheme,
+  safeStorage,
+  session,
+  shell,
+} from "electron";
 import type { GatewayClient } from "../../../packages/client/src/gateway-client.ts";
+import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import { GrantStore } from "../../../server/src/local/grants.ts";
 import { CHANNELS, type ConnectionInfo } from "../shared/ipc.ts";
 import { type GatewayHandle, startGateway } from "./gateway-process.ts";
@@ -12,6 +23,7 @@ import { type HelperSupervisor, superviseHelper } from "./local-helper.ts";
 import { ownPageCheck } from "./own-page.ts";
 import { frameOptions, platformFor } from "./platform/index.ts";
 import { runtimeFor } from "./runtime-paths.ts";
+import { checkServerUrl, DeviceTokenStore, parsePairLink, redeemCode, signIn } from "./server-connect.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
 import type { UpdateController } from "./update-controller.ts";
@@ -83,16 +95,42 @@ const runtime = runtimeFor({
   home: app.getPath("home"),
 });
 const { serverDir } = runtime;
-const gateway: Promise<GatewayClient> = startGateway({
-  serverDir,
-  node: runtime.node,
-  env: runtime.env,
-  signal: startup.signal,
-}).then(
+/** A server this device signed in to keeps its device token here, encrypted by the OS (issue 161). */
+const deviceTokens = new DeviceTokenStore(join(app.getPath("userData"), "device-token.bin"), safeStorage);
+/** Where the bots run, as this start found it: a later change applies on the next start. */
+const where = settings.get().gateway;
+/** Quitting from "Quit and stop bots": a background gateway stops too. */
+let stopBots = false;
+
+async function launch(): Promise<GatewayHandle> {
+  const base = { serverDir, node: runtime.node, env: runtime.env, signal: startup.signal };
+  if (where.mode === "server") {
+    // safeStorage can only decrypt once the app is ready.
+    await app.whenReady();
+    const token = deviceTokens.load();
+    if (!token) {
+      throw new Error(`Sign in to ${where.url} again: Settings, General, Where bots run.`);
+    }
+    return startGateway({ ...base, server: { url: where.url, token } });
+  }
+  if (!settings.get().keepRunning) return startGateway(base);
+  const dataDir = runtime.env.DATA_DIR || join(serverDir, "..", "data");
+  return startGateway({
+    ...base,
+    background: {
+      lockFile: join(dataDir, "gateway.lock"),
+      logFile: join(app.getPath("logs"), "gateway.log"),
+      version: app.getVersion(),
+    },
+  });
+}
+
+const gateway: Promise<GatewayClient> = launch().then(
   (h) => {
     handle = h;
     connection = { ok: true, url: h.client.baseUrl, spawned: h.spawned };
-    if (!stoppingGateway) {
+    // A server's bots don't act on this computer until that has its own consent (issue 161).
+    if (!stoppingGateway && where.mode === "local") {
       helper = superviseHelper({
         serverDir,
         node: runtime.node,
@@ -126,7 +164,43 @@ async function stopGateway(): Promise<void> {
   await gateway.catch(() => {});
   // The helper first: it says bye to the gateway while it's still there.
   await helper?.stop();
-  if (handle?.spawned) await handle.stop();
+  // A background gateway keeps the bots (and their routines) running unless asked to stop with them.
+  if (handle?.detached && settings.get().keepRunning && !stopBots) return;
+  if (handle?.spawned || handle?.detached) await handle.stop();
+}
+
+/** Signs in to a server or goes back to this computer, then restarts the app with the choice. */
+async function chooseWhere(choice: WhereChoice): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    if (choice.kind === "local") {
+      deviceTokens.clear();
+      settings.set({ gateway: { mode: "local" }, onboarded: true });
+    } else {
+      if (!deviceTokens.canKeep()) {
+        return { ok: false, error: "This computer has no safe place for the sign-in, so it can't use a server yet." };
+      }
+      const link = choice.kind === "code" ? parsePairLink(choice.code) : undefined;
+      const checked = checkServerUrl(link?.url ?? choice.url);
+      if (!checked.ok) return { ok: false, error: checked.reason };
+      const label = hostname() || "Desktop";
+      const signal = AbortSignal.timeout(20_000);
+      const issued =
+        choice.kind === "sign-in"
+          ? await signIn(checked.url, choice.name, choice.password, label, fetch, signal)
+          : await redeemCode(checked.url, link?.code ?? choice.code, label, fetch, signal);
+      deviceTokens.save(issued.token);
+      settings.set({ gateway: { mode: "server", url: checked.url, deviceId: issued.deviceId }, onboarded: true });
+    }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  // A local gateway this app runs stops; the new choice takes over on the restart.
+  stopBots = true;
+  setTimeout(() => {
+    app.relaunch();
+    app.quit();
+  }, 200);
+  return { ok: true };
 }
 
 const isOwnPage = ownPageCheck(rendererUrl, rendererFile);
@@ -199,10 +273,11 @@ function buildMenu(): Menu {
             { role: "hideOthers" },
             { role: "unhide" },
             { type: "separator" },
+            ...stopItems(),
             { role: "quit" },
           ],
         }
-      : { label: "File", submenu: [openSettings, { type: "separator" }, { role: "quit" }] };
+      : { label: "File", submenu: [openSettings, { type: "separator" }, ...stopItems(), { role: "quit" }] };
   const template: MenuItemConstructorOptions[] = [
     first,
     { role: "editMenu" },
@@ -210,6 +285,20 @@ function buildMenu(): Menu {
     { role: "windowMenu" },
   ];
   return Menu.buildFromTemplate(template);
+}
+
+/** "Quit and stop bots", while bots keep running after the app closes (issue 161). */
+function stopItems(): MenuItemConstructorOptions[] {
+  if (where.mode !== "local" || !settings.get().keepRunning) return [];
+  return [
+    {
+      label: "Quit and Stop Bots",
+      click: () => {
+        stopBots = true;
+        app.quit();
+      },
+    },
+  ];
 }
 
 /** Made once the app is ready: electron-updater reads the app's details when it's first used. */
@@ -257,6 +346,7 @@ registerIpc({
     install: () => updates?.install() ?? false,
   },
   isOwnPage,
+  where: { choose: chooseWhere },
   openExternal: (url) => shell.openExternal(url),
   onReady: (botCount) => {
     if (SMOKE) void exitSmoke(0, `smoke: ok ${botCount} bots`);
@@ -267,6 +357,7 @@ registerIpc({
       const next = settings.set(patch);
       applySettings();
       if (patch.autoUpdate !== undefined) updates?.setAuto(patch.autoUpdate);
+      if (patch.keepRunning !== undefined) Menu.setApplicationMenu(buildMenu());
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send(CHANNELS.settingsChanged, next);
       return next;
     },
