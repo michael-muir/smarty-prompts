@@ -3,6 +3,8 @@
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
 import { type GatewayClient, GatewayError } from "../../../packages/client/src/gateway-client.ts";
 import type { StreamState } from "../../../packages/client/src/subscribe.ts";
+import { type AppSettings, checkSettingsPatch } from "../../../packages/contracts/src/settings.ts";
+import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type { GrantStore } from "../../../server/src/local/grants.ts";
 import type { ApprovalNote } from "../../../server/src/local/helper.ts";
 import { suggestRule } from "../../../server/src/local/rules.ts";
@@ -17,8 +19,6 @@ import {
   isSignInUrl,
   type StreamEvent,
 } from "../shared/ipc.ts";
-import { type AppSettings, checkSettingsPatch } from "../shared/settings.ts";
-import type { UpdateStatus } from "../shared/updates.ts";
 
 type Handlers = {
   [K in CallName]: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]>;

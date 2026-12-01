@@ -2,7 +2,7 @@
 // tells the app's windows how it's going (#134).
 import { app, Notification, shell } from "electron";
 import electronUpdater from "electron-updater";
-import type { UpdateStatus } from "../shared/updates.ts";
+import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import { UpdateController } from "./update-controller.ts";
 import { CHECK_EVERY_MS, isNewer, offReason, updatePlan } from "./update-plan.ts";
 
