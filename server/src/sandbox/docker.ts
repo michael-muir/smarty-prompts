@@ -6,6 +6,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { type ContainerComputers, containerName } from "../container/computers.ts";
 import type { ContainerCli } from "../container/runtime.ts";
 import { sandboxKill, sandboxSpawn } from "../container/sandbox.ts";
+import { ExecPageBrowser } from "./browser.ts";
 import type {
   ExecRequest,
   ExecResult,
@@ -14,6 +15,7 @@ import type {
   SandboxEntry,
   SandboxFiles,
   SandboxHandle,
+  SandboxPageBrowser,
   SandboxProvider,
 } from "./types.ts";
 
@@ -26,6 +28,8 @@ export class DockerSandboxProvider implements SandboxProvider {
   readonly id = "docker";
   readonly files: SandboxFiles = hostFolderFiles;
   readonly desktop: SandboxDesktop;
+  /** The image's Chromium, over DevTools inside the container (#169). */
+  readonly pageBrowser: SandboxPageBrowser = new ExecPageBrowser(this);
   private readonly computers: ContainerComputers;
   private readonly cli: ContainerCli;
 
