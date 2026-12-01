@@ -166,3 +166,35 @@ Not in this PR (next parts):
 | FR-AG-4 | `roles: with automatic approvals, the approval model can allow a call without a card` |
 | FR-AG-5 | `roles: a main model without images hands screen work to the computer-use model` |
 | Settings merge, verdict parsing | `roles: settings merge field by field, and the judge only allows an explicit allow` |
+## As built (part 2, server only)
+
+- **Restart-safe pauses (FR-AG-6):**
+  - Before any wait on the user (an approval card, a question card or another card), the Pi provider saves the
+    conversation so far and emits a checkpoint.
+  - It also writes `pi-sessions/<id>.pause.json`: the waiting call's id and the pinned models (connection,
+    model, thinking). Keys are never written; they are read again on resume.
+  - The note is cleared when the wait ends. It stays when the run is stopped mid-wait, which covers a crash and
+    the app quitting.
+  - When the gateway resumes a cut-off run (#22), it sets `RunRequest.resuming`. The provider then:
+    - runs on the pinned models, with today's keys matched by connection;
+    - answers the waiting call under its own id ("didn't run, ask again if still needed");
+    - answers any later calls in that turn as not run.
+  - Nothing that already ran is repeated. A normal next message ignores and clears the note.
+  - "Takeover" waits arrive with 7-11 and use the same hook.
+- **Account roles:** `agent/roles-store.ts` keeps `RolesStore` in `<dataDir>/model-roles.json`, holding
+  `{roles, approvals}`. `parseRoles` validates input: known provider ids, model names, thinking off/low/medium/high,
+  up to 8 models per list.
+- **Merging:** `Gateway.rolesFor` merges roles account < bot < routine. The approval mode is the bot's, else the
+  account's.
+- **Routes** (also under `/api/v1`):
+  - `GET /models/roles` and `PUT /models/roles {roles?, approvals?}`;
+  - `PATCH /bots/:id` accepts `roles` and `approvals` (null clears them);
+  - `PATCH /bots/:id/routines/:rid` accepts `roles`.
+  - A bot's own routine tools can't set roles.
+- **Out:** the Settings UI for roles and approval mode (later, after the responsive UI work).
+
+| Check | Shown by |
+| --- | --- |
+| FR-AG-6 | `pause: a run cut off at an approval resumes on its pinned model, answering the waiting call by its id` |
+| Account roles, routes, merge, routine roles | `roles routes: account roles and a bot's roles merge into runs, with a routine's on top` |
+| Input validation | `roles input: valid roles parse, bad ones say why` |
