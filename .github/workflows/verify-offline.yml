@@ -87,10 +87,11 @@ jobs:
             export BOT_COMPUTER=folder
             # "Check spelling while typing" off: spell-check is the one feature that reaches out by itself (on Linux
             # it downloads its dictionaries), and the user can turn it off (FR-IND-2).
-            profile="$(mktemp -d)"
-            echo "{\"spellcheck\": false}" > "$profile/settings.json"
+            export XDG_CONFIG_HOME="$(mktemp -d)"
+            mkdir -p "$XDG_CONFIG_HOME/SmartyPrompts"
+            echo "{\"spellcheck\": false}" > "$XDG_CONFIG_HOME/SmartyPrompts/settings.json"
             npm --prefix app run build
             cd app
             xvfb-run -a -s "-screen 0 1280x1024x24" node ./node_modules/electron/cli.js . --smoke \
-              --user-data-dir="$profile" --no-sandbox --disable-gpu --disable-dev-shm-usage
+              --no-sandbox --disable-gpu --disable-dev-shm-usage
           '

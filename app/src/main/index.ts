@@ -52,8 +52,15 @@ function applySettings(): void {
   nativeTheme.themeSource = s.theme;
   for (const win of BrowserWindow.getAllWindows())
     win.setBackgroundColor(windowBackground(nativeTheme.shouldUseDarkColors));
-  session.defaultSession.setSpellCheckerEnabled(s.spellcheck);
+  // Off means off: with no languages Chromium has no dictionary to fetch (Linux downloads them), not only no
+  // underlines (#178). On again gets the languages it started with back.
+  const spell = session.defaultSession;
+  spellLanguages ??= spell.getSpellCheckerLanguages();
+  spell.setSpellCheckerEnabled(s.spellcheck);
+  spell.setSpellCheckerLanguages(s.spellcheck ? spellLanguages : []);
 }
+/** The spell checker's languages before the app changed them. */
+let spellLanguages: string[] | undefined;
 
 let handle: GatewayHandle | undefined;
 /** This computer's side of the local executor: the helper's audit log and the user's rules (#30, #31). */
