@@ -34,56 +34,57 @@ one approval policy, so the rules are the same whichever loop or model runs the 
 
 ## Design
 
+As built (this replaces the first draft, which had a `reach()` field and moved every card into the policy):
+
 ```ts
 // server/src/tools/types.ts
-interface GatewayTool {
-  spec: ToolSpec;                       // name, description, JSON schema
-  /** What the call touches, for the policy. */
-  reach(input, shape): "workspace" | "outside" | "none";
+type ToolApproval = "none" | "ask" | "self";
+interface Tool {
+  spec: ToolSpec;
+  approval: ToolApproval;   // replaces readOnly
   summarize(input, workspaceDir): string;
-  run(input, ctx: ToolContext): Promise<ToolResult>;   // ctx.signal required
+  run(input, ctx: ToolContext): Promise<ToolResult>;   // ctx.signal
+  // available / specFor / noteFor / promptNote as before
 }
 
 // server/src/tools/policy.ts
-type PolicyDecision = { allow: true; via: "read-only" | "grant" | "user" | "model" } | { allow: false; reason: string };
-interface ApprovalPolicy {
-  decide(call: { tool: string; input; summary; reach }, ctx: { req: RunRequest; cb: RunCallbacks }): Promise<PolicyDecision>;
-}
+type PolicyDecision = { allow: true; via: "read-only" | "tool" | "user" | "model" } | { allow: false; reason: string };
+type ApprovalJudge = (call: ApprovalRequest, signal: AbortSignal) => Promise<"allow" | "ask">;
+interface ApprovalPolicy { decide(tool, call, req, cb): Promise<PolicyDecision> }
+function defaultPolicy(judge?: ApprovalJudge): ApprovalPolicy;
 ```
 
-The default policy:
+`runToolCall` (shared by the built-in loop and Pi) calls `policy.decide` before running any tool. The default
+policy works like this:
 
-1. A read-only call inside the workspace is allowed.
-2. A call outside the bot's sandbox (local computer, connectors, vault, routines) needs a standing grant (the
-   `local/grants.ts` rules) or an approval card (NFR-SEC-2).
-3. Anything else asks the user through `requestApproval`, as today.
-4. When the bot's approvals are "automatic", the policy calls a model judge. 7-9 fills this in; until then the
-   mode behaves as "ask".
+1. `none` (read, list and search inside the workspace; `ask_user`, `show_card`, `request_secret`; peers and
+   hand-off): runs.
+2. `self` (the user's computer, connectors, vault, routines): runs, because the tool's own subsystem applies the
+   user's standing grants and rules, or shows its own card. That card says what will happen in that domain (the
+   app, the vault item, the routine), which a generic card can't. Every call outside the bot's sandbox still meets
+   a grant or a card (NFR-SEC-2), and never two.
+3. `ask` (writing, editing, the shell): the judge decides first, if there is one (#165). "allow" runs the call;
+   "ask", or any judge failure, shows the user's card.
 
-The tool groups that ask for approval themselves today (connectors, vault, local, routines) move that step
-into the policy, so no call is asked twice. Every tool takes the run's `AbortSignal`, and a stopped run denies
-any card still pending.
+Every tool runs with the run's `AbortSignal`; a run stopped while a card is pending ends, and the tool never
+runs.
+
+Modules: `types.ts`, `files.ts`, `shell.ts`, `ask.ts`, `secrets.ts`, `local.ts`, `hand_off.ts`, `routines.ts`,
+`connectors.ts`, `vault.ts`, `policy.ts`, `index.ts` (`defaultTools()` and re-exports). `agent/tools.ts` is gone.
 
 ## Test plan
 
 | Acceptance criterion | Shown by |
 | --- | --- |
-| Built-in tools are gateway tools available to every model (FR-SB-1) | The same tool scenario passes on the built-in loop and on Pi (OpenAI, Anthropic and Gemini through the emulator) |
-| Anything outside the sandbox needs a card or a grant (NFR-SEC-2) | Policy unit tests: workspace read allowed; workspace write asks; local, connector, vault and routine calls ask unless a grant matches; a denied call never runs |
-| No double approval | One card per call for connector, vault, local and routine tools |
-| Stop | A run stopped while a card is pending ends within 2 s, and the tool does not run |
-| No regressions | Existing `agent-tools`, `local-tools`, `connectors`, `vault` and `routines` tests pass unchanged or are moved |
+| Built-in tools are gateway tools available to every model (FR-SB-1) | Both loops call `runToolCall`; the provider contract suites pass for the built-in loop and for Pi (OpenAI, Anthropic and Gemini through the emulator) |
+| Anything outside the sandbox needs a card or a grant (NFR-SEC-2) | `tool layer: tools acting outside the sandbox approve through their own cards`, plus the existing `local-tools`, `connectors`, `vault` and `routines` tests |
+| Policy | `policy: read-only and self-approving tools run without the policy's card`, `policy: other tools ask the user ...`, `policy: a judge can allow ...` |
+| A denied call never runs; Stop during a card | `agent-loop` tests and the contract interrupt tests |
+| No regressions | the whole server suite passes |
 
-## Open owner decisions (carried from #163)
+## Owner decisions (answered)
 
-- **Pi as the default for API models, and session migration.** If Pi takes over the `openai`, `xai`,
-  `openrouter`, `ollama`, `lmstudio` and `gemini` ids, the built-in loop's saved sessions (`sessions/`) need
-  converting to Pi messages (`pi-sessions/`), or those bots start a fresh conversation. This spec works either
-  way, because both loops call the same tools and policy.
-- **Chat Completions vs Responses API for OpenAI.** This decides how tool results that contain images reach
-  OpenAI models. It doesn't change the tool layer itself.
-
-## Risks
-
-- A large move touches many tests. It is done in steps (move, then policy, then remove per-tool approvals),
-  each step passing `npm run verify`.
+- **Pi is the default runtime for API-model bots** (`openai`, `xai`, `openrouter`, `ollama`, `lmstudio`,
+  `gemini`), with their saved sessions migrated. That change is separate; the tool layer is the same under both
+  loops.
+- **OpenAI uses Chat Completions for now.** Moving to the Responses API is still an open question.
