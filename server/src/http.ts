@@ -8,6 +8,10 @@
 //   POST  /bots/:id/computer/touch       the live view is open: not idle
 //   GET   /bots/:id/computer             {kind: "folder"} | {kind: "container", state, desktop?}
 //   POST  /bots/:id/computer/wake        the same, after starting it (desktop: {url, password})
+//   POST  /bots/:id/screen/view          {path, password, expiresAt, control: false}: a 60 s single-use view capability
+//   POST  /bots/:id/screen/control       Take control, and a control capability (the bot's screen actions pause)
+//   POST  /bots/:id/screen/handback      Hand back: control capabilities and sockets end
+//   GET   /api/v1/bots/:id/screen?cap=   the WebSocket to the desktop (#167)
 //   GET   /providers                     [{id, label, local, configured, needsKey, keySource}] (never a key)
 //   GET   /providers/:id/models          {models}  (409 when not set up, 502 when it can't be reached)
 //   PUT   /providers/:id/key             {key}  -> 204, saved in the OS keychain (never returned)
@@ -106,6 +110,8 @@ import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { RoomError, roomLog } from "./rooms/store.ts";
 import { RoutineError, type RoutineStore } from "./routines/store.ts";
+import type { ControlLeases } from "./sandbox/desktop.ts";
+import type { ScreenGateway } from "./sandbox/screen.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
 import { SecretStoreUnavailableError } from "./secrets.ts";
 import type { TranscriptStore } from "./transcript.ts";
@@ -181,6 +187,8 @@ export interface HttpDeps {
   computerStatus?: ComputerStatus;
   /** Bots' computers, for their status and desktops (#106). */
   computers?: ComputerManager;
+  /** The screen gateway and who controls each bot's screen (#167). */
+  screen?: { gateway: ScreenGateway; leases: ControlLeases };
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
   /** Requests for the user's own computer, and its helper's answers (#30). */
@@ -243,7 +251,7 @@ export function createHttpServer(given: HttpDeps): Server {
     ...(deps.allowedOrigins ?? []),
     ...(given.publicUrl ? [new URL(given.publicUrl).origin] : []),
   ];
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const refused = refuseForeignRequest(req, allowedOrigins, publicHost ? [publicHost] : []);
     if (refused) return send(res, 403, { error: refused });
     handle(req, res, deps).catch((err) => {
@@ -252,6 +260,18 @@ export function createHttpServer(given: HttpDeps): Server {
       else res.end();
     });
   });
+  // The screen WebSocket (#167): its capability is its authorization, so it needs no bearer token.
+  server.on("upgrade", (req, socket, head) => {
+    const refused = refuseForeignRequest(req, allowedOrigins, publicHost ? [publicHost] : []);
+    if (refused || !deps.screen) {
+      socket.end(
+        `HTTP/1.1 ${refused ? "403 Forbidden" : "404 Not Found"}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+      );
+      return;
+    }
+    deps.screen.gateway.handleUpgrade(req, socket, head);
+  });
+  return server;
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promise<void> {
@@ -357,6 +377,31 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   const bot = parts[1] ? d.bots.get(parts[1]) : undefined;
   if (!bot) return send(res, 404, { error: "Unknown bot" });
   const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
+  // The screen gateway (#167): view and control capabilities, Take control and Hand back.
+  if (parts[2] === "screen" && parts.length === 4 && method === "POST") {
+    if (!d.screen) return send(res, 404, { error: "This gateway has no screens." });
+    const { gateway, leases } = d.screen;
+    const capability = async (kind: "view" | "control") => {
+      const gone = new AbortController();
+      res.on("close", () => gone.abort());
+      const { token, expiresAt, password } = await gateway.session(bot.id, kind, gone.signal);
+      const path = `/api/v1/bots/${bot.id}/screen?cap=${token}`;
+      return { path, password, expiresAt, control: kind === "control" };
+    };
+    try {
+      if (parts[3] === "view") return send(res, 200, await capability("view"));
+      if (parts[3] === "control") {
+        leases.takeControl(bot.id);
+        return send(res, 200, await capability("control"));
+      }
+    } catch (err) {
+      return send(res, 502, { error: err instanceof Error ? err.message : String(err) });
+    }
+    if (parts[3] === "handback") {
+      leases.handBack(bot.id);
+      return send(res, 200, { ok: true });
+    }
+  }
 
   if (parts.length === 2 && method === "PATCH") {
     const body = await readJson(req);
