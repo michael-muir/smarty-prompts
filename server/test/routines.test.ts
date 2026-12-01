@@ -567,7 +567,8 @@ test("webhooks: the right token starts a run with the payload; anything else is 
     assert.ok(message?.kind === "user_message" && message.routine?.trigger === "webhook");
     assert.ok(t.provider.requests[0]?.prompt.includes('{"event":"push"}'));
 
-    const wrong = await post(`/hooks/${r.id}/${token.slice(0, -1)}x`);
+    // A different last character: "x" alone would be the real token whenever it ends in x.
+    const wrong = await post(`/hooks/${r.id}/${token.slice(0, -1)}${token.endsWith("x") ? "y" : "x"}`);
     const unknown = await post(`/hooks/nope/${token}`);
     assert.equal(wrong.status, 404);
     assert.equal(unknown.status, 404);
