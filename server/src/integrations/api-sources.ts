@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redact, type SecretStore } from "../secrets.ts";
+import { accessFrom } from "./runs.ts";
 import type {
   AccountLabel,
   AppRef,
@@ -11,6 +12,7 @@ import type {
   ConnectionRef,
   ConnectStep,
   IntegrationProvider,
+  RunPrepared,
   ToolResult,
   ToolSpec,
 } from "./types.ts";
@@ -94,6 +96,17 @@ export class ApiSourceStore {
       throw err;
     }
     return saved;
+  }
+
+  /** Sets the bots allowed to use a source; undefined lets every bot (FR-IN-5). */
+  setBots(id: string, bots: string[] | undefined): ApiSource {
+    const current = this.get(id);
+    if (!current) throw new Error("There's no such API source.");
+    const { bots: _old, ...rest } = current;
+    const next: ApiSource = bots ? { ...rest, bots } : rest;
+    this.sources = this.sources.map((s) => (s.id === id ? next : s));
+    this.save();
+    return next;
   }
 
   remove(id: string): void {
@@ -212,6 +225,25 @@ export class ApiSourceIntegrations implements IntegrationProvider {
     const s = conn.provider === this.id ? this.store.get(conn.id) : undefined;
     if (!s || s.kind !== this.id) throw new Error(`There's no ${this.id} connection "${conn.id.slice(0, 80)}".`);
     return s;
+  }
+
+  async prepare(botId: string, signal: AbortSignal): Promise<RunPrepared> {
+    signal.throwIfAborted();
+    const mine = this.store.list().filter((s) => s.kind === this.id && (!s.bots || s.bots.includes(botId)));
+    const apps = await Promise.all(
+      mine.map(async (s) => {
+        const conn = { provider: this.id, id: s.id };
+        return {
+          id: s.id,
+          name: s.name,
+          tools: await this.tools(conn, signal),
+          call: (tool: string, args: Record<string, unknown>, opts: Omit<CallContext, "botId">) =>
+            this.call(conn, tool, args, { ...opts, botId }),
+        };
+      }),
+    );
+    const access = accessFrom(apps);
+    return access ? { access, missing: [] } : { missing: [] };
   }
 
   async tools(conn: ConnectionRef, signal: AbortSignal): Promise<ToolSpec[]> {

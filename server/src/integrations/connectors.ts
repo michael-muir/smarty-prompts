@@ -13,6 +13,7 @@ import type {
   ConnectionRef,
   ConnectStep,
   IntegrationProvider,
+  RunPrepared,
   ToolResult,
   ToolSpec,
 } from "./types.ts";
@@ -30,13 +31,18 @@ export class ConnectorIntegrations implements IntegrationProvider {
   private readonly hub: ConnectorHub;
   private readonly entries: readonly CatalogEntry[];
   readonly catalog?: (query: CatalogQuery, signal: AbortSignal) => Promise<CatalogApp[]>;
+  /** The hub prepares builtin and MCP connectors together, so only builtin offers it: nothing appears twice. */
+  readonly prepare?: (botId: string, signal: AbortSignal) => Promise<RunPrepared>;
 
   constructor(id: "builtin" | "mcp", deps: Deps) {
     this.id = id;
     this.store = deps.store;
     this.hub = deps.hub;
     this.entries = deps.catalog ?? CATALOG;
-    if (id === "builtin") this.catalog = async (query, signal) => this.list(query, signal);
+    if (id === "builtin") {
+      this.catalog = async (query, signal) => this.list(query, signal);
+      this.prepare = (botId, signal) => this.hub.prepare(botId, signal);
+    }
   }
 
   private list(query: CatalogQuery, signal: AbortSignal): CatalogApp[] {

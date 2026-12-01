@@ -1,0 +1,203 @@
+// The integrations routes (#171-#173), under /api/v1/integrations: the catalog, API sources and catalog connections,
+// the optional catalogs' credentials, and per-bot access. Only http.ts calls this; keys are never sent back.
+import type { SecretStore } from "../secrets.ts";
+import type { ApiAuth, ApiSourceStore } from "./api-sources.ts";
+import { allApps } from "./catalog.ts";
+import type { CatalogConnectionStore } from "./catalog-store.ts";
+import { COMPOSIO_SECRET, PIPEDREAM_SECRET } from "./index.ts";
+import { parsePipedreamCredentials } from "./pipedream.ts";
+import type { AppRef, IntegrationProvider, IntegrationProviderId } from "./types.ts";
+
+export interface IntegrationRouteDeps {
+  providers: ReadonlyMap<IntegrationProviderId, IntegrationProvider>;
+  apiSources: ApiSourceStore;
+  catalogConnections: CatalogConnectionStore;
+  secrets: SecretStore;
+  /** Whether a bot id exists, for per-bot access. */
+  isBot(id: string): boolean;
+}
+
+export type RouteResult = { status: number; body?: unknown };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const bad = (error: string): RouteResult => ({ status: 400, body: { error } });
+const AUTH_SCHEMES = ["none", "bearer", "header", "query"] as const;
+
+function readAuth(v: unknown): ApiAuth | string | undefined {
+  if (v === undefined) return undefined;
+  if (!isRecord(v)) return "auth must be {scheme, name?}";
+  const scheme = AUTH_SCHEMES.find((s) => s === v.scheme);
+  if (!scheme) return "auth.scheme must be none, bearer, header or query";
+  if (v.name !== undefined && (typeof v.name !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(v.name))) {
+    return "auth.name must be a header or parameter name";
+  }
+  return { scheme, ...(typeof v.name === "string" ? { name: v.name } : {}) };
+}
+
+/** An app to connect from request input: only the sources these routes manage. */
+function readApp(v: unknown): AppRef | string {
+  if (!isRecord(v)) return "app must be an object";
+  if (v.provider === "composio" || v.provider === "pipedream") {
+    if (typeof v.appId !== "string" || !/^[A-Za-z0-9_.-]{1,100}$/.test(v.appId)) return "app.appId must be an app slug";
+    return { provider: v.provider, appId: v.appId };
+  }
+  if (v.provider === "openapi" || v.provider === "graphql") {
+    if (typeof v.url !== "string" || !/^https?:\/\//.test(v.url)) return "app.url must be an http(s) URL";
+    const auth = readAuth(v.auth);
+    if (typeof auth === "string") return auth;
+    if (v.secret !== undefined && (typeof v.secret !== "string" || v.secret.length > 4000))
+      return "app.secret must be text";
+    if (v.provider === "openapi" && v.baseUrl !== undefined) {
+      if (typeof v.baseUrl !== "string" || !/^https?:\/\//.test(v.baseUrl)) return "app.baseUrl must be an http(s) URL";
+    }
+    const common = {
+      url: v.url,
+      ...(auth ? { auth } : {}),
+      ...(typeof v.secret === "string" && v.secret ? { secret: v.secret } : {}),
+    };
+    return v.provider === "openapi"
+      ? { provider: "openapi", ...common, ...(typeof v.baseUrl === "string" ? { baseUrl: v.baseUrl } : {}) }
+      : { provider: "graphql", ...common };
+  }
+  return "app.provider must be openapi, graphql, composio or pipedream";
+}
+
+const configured = (secrets: SecretStore, account: string): boolean => {
+  try {
+    return Boolean(secrets.get(account));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Handles one request under /integrations (`rest` is what follows it), or undefined when no route matches.
+ * `query` is the URL's search params; `body` the parsed JSON body (read by http.ts).
+ */
+export async function integrationRoute(
+  d: IntegrationRouteDeps,
+  method: string,
+  rest: string[],
+  query: URLSearchParams,
+  readBody: () => Promise<Record<string, unknown>>,
+  signal: AbortSignal,
+): Promise<RouteResult | undefined> {
+  const [first, second, third, fourth] = rest;
+
+  if (method === "GET" && first === "catalog" && rest.length === 1) {
+    const text = (query.get("q") ?? "").slice(0, 200);
+    return { status: 200, body: { apps: await allApps([...d.providers.values()], text ? { text } : {}, signal) } };
+  }
+
+  if (method === "GET" && first === "sources" && rest.length === 1) {
+    return {
+      status: 200,
+      body: {
+        sources: [...d.providers.keys()],
+        composio: { configured: configured(d.secrets, COMPOSIO_SECRET) },
+        pipedream: { configured: configured(d.secrets, PIPEDREAM_SECRET) },
+      },
+    };
+  }
+
+  if (method === "GET" && first === "connections" && rest.length === 1) {
+    return {
+      status: 200,
+      body: {
+        connections: [
+          ...d.apiSources.list().map((s) => ({
+            id: s.id,
+            provider: s.kind,
+            name: s.name,
+            url: s.url,
+            tools: s.tools.length,
+            bots: s.bots ?? null,
+          })),
+          ...d.catalogConnections.list().map((c) => ({
+            id: c.id,
+            provider: c.provider,
+            name: c.name,
+            app: c.app,
+            bots: c.bots ?? null,
+          })),
+        ],
+      },
+    };
+  }
+
+  if (method === "POST" && first === "connect" && rest.length === 1) {
+    const body = await readBody();
+    const app = readApp(body.app);
+    if (typeof app === "string") return bad(app);
+    if (typeof body.account !== "string" || !body.account.trim() || body.account.length > 80) {
+      return bad("account must be a short name");
+    }
+    const provider = d.providers.get(app.provider);
+    if (!provider) return bad(`There's no ${app.provider} source here.`);
+    try {
+      return { status: 200, body: await provider.connect(app, body.account, signal) };
+    } catch (err) {
+      return bad(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  if (first === "connections" && second && third && rest.length >= 3) {
+    const provider = second;
+    const id = third;
+    const api = provider === "openapi" || provider === "graphql" ? d.apiSources.get(id) : undefined;
+    const cat = provider === "composio" || provider === "pipedream" ? d.catalogConnections.get(id) : undefined;
+    const found = (api && api.kind === provider) || (cat && cat.provider === provider);
+    if (!found) return { status: 404, body: { error: "There's no such connection." } };
+
+    if (method === "DELETE" && rest.length === 3) {
+      if (api) d.apiSources.remove(id);
+      else d.catalogConnections.remove(id);
+      return { status: 204 };
+    }
+    if (method === "PUT" && fourth === "bots" && rest.length === 4) {
+      const body = await readBody();
+      const bots = body.bots;
+      if (bots !== null && (!Array.isArray(bots) || bots.length > 200 || !bots.every((b) => typeof b === "string"))) {
+        return bad("bots must be a list of bot ids, or null for every bot");
+      }
+      const list = bots === null ? undefined : [...new Set(bots as string[])];
+      const unknown = list?.find((b) => !d.isBot(b));
+      if (unknown) return bad(`There's no bot "${unknown.slice(0, 80)}".`);
+      if (api) d.apiSources.setBots(id, list);
+      else d.catalogConnections.update(id, { bots: list });
+      return { status: 200, body: { bots: list ?? null } };
+    }
+  }
+
+  if (first === "keys" && rest.length === 2 && (second === "composio" || second === "pipedream")) {
+    const account = second === "composio" ? COMPOSIO_SECRET : PIPEDREAM_SECRET;
+    if (method === "DELETE") {
+      d.secrets.delete(account);
+      return { status: 204 };
+    }
+    if (method === "PUT") {
+      const body = await readBody();
+      if (second === "composio") {
+        if (typeof body.key !== "string" || !body.key.trim() || body.key.length > 500) return bad("key must be text");
+        d.secrets.set(account, body.key.trim());
+      } else {
+        const value = JSON.stringify({
+          clientId: body.clientId,
+          clientSecret: body.clientSecret,
+          projectId: body.projectId,
+          environment: body.environment,
+        });
+        if (
+          !parsePipedreamCredentials(value) ||
+          (body.environment !== "development" && body.environment !== "production")
+        ) {
+          return bad("Give clientId, clientSecret, projectId (proj_…) and environment (development or production).");
+        }
+        d.secrets.set(account, value);
+      }
+      return { status: 200, body: { configured: true } };
+    }
+  }
+
+  return undefined;
+}

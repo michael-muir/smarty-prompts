@@ -10,6 +10,7 @@ import {
   resultText,
   str,
 } from "./catalog-store.ts";
+import { accessFrom, type RunApp } from "./runs.ts";
 import type {
   AccountLabel,
   AppRef,
@@ -19,6 +20,7 @@ import type {
   ConnectionRef,
   ConnectStep,
   IntegrationProvider,
+  RunPrepared,
   ToolResult,
   ToolSpec,
 } from "./types.ts";
@@ -134,6 +136,33 @@ export class ComposioIntegrations implements IntegrationProvider {
       throw new Error(resultText(`Composio: ${errorMessage(parsed) || `HTTP ${res.status}`}`, [key]));
     }
     return parsed;
+  }
+
+  async prepare(botId: string, signal: AbortSignal): Promise<RunPrepared> {
+    // Off without credentials: nothing to offer and nothing to say.
+    if (!this.opts.key()) return { missing: [] };
+    const mine = this.opts.store.list().filter((c) => c.provider === this.id && (!c.bots || c.bots.includes(botId)));
+    const missing: RunPrepared["missing"] = [];
+    const apps: RunApp[] = [];
+    await Promise.all(
+      mine.map(async (c) => {
+        const conn = { provider: this.id, id: c.id };
+        try {
+          apps.push({
+            id: c.id,
+            name: c.name,
+            tools: await this.tools(conn, signal),
+            call: (tool, args, opts) => this.call(conn, tool, args, { ...opts, botId }),
+          });
+        } catch (err) {
+          missing.push({ name: c.name, why: err instanceof Error ? err.message : "it isn't connected" });
+        }
+      }),
+    );
+    // Same order every run, whichever answered first.
+    apps.sort((a, b) => mine.findIndex((c) => c.id === a.id) - mine.findIndex((c) => c.id === b.id));
+    const access = accessFrom(apps);
+    return access ? { access, missing } : { missing };
   }
 
   async catalog(query: CatalogQuery, signal: AbortSignal): Promise<CatalogApp[]> {
