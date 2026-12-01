@@ -1,5 +1,6 @@
 // The IntegrationProvider contract (#171, TRD §2.7): what every source of connected apps supplies.
 import type { NewConnector, RunCallbacks, ToolPermission } from "../types.ts";
+import type { ApiAuth } from "./api-sources.ts";
 
 export type IntegrationProviderId = "builtin" | "mcp" | "openapi" | "graphql" | "composio" | "pipedream";
 
@@ -23,7 +24,11 @@ export type AppRef =
       transport: NewConnector["transport"];
       env?: Record<string, string>;
       headers?: Record<string, string>;
-    };
+    }
+  /** An OpenAPI 3 document (JSON) and its key (#172); the key goes to the secret store. */
+  | { provider: "openapi"; url: string; baseUrl?: string; auth?: ApiAuth; secret?: string }
+  /** A GraphQL endpoint and its key (#172). */
+  | { provider: "graphql"; url: string; auth?: ApiAuth; secret?: string };
 
 /** The connection's name, as the user tells accounts apart ("Linear (work)"). */
 export type AccountLabel = string;
