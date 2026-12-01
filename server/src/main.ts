@@ -19,6 +19,7 @@ import { endAllNow } from "./providers/stdio-rpc.ts";
 import { RoomStore } from "./rooms/store.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
+import { WorkspaceStore } from "./sandbox/workspaces.ts";
 import {
   chooseSecretBackend,
   FileKeyStore,
@@ -47,6 +48,15 @@ if (refusedBind) {
 }
 
 const bots = new BotRegistry(dataDir);
+// Each bot's files move to DATA_DIR/workspaces/<bot> (#168): copied and checked first; the old folder is renamed,
+// not deleted, until a run of that bot succeeds.
+const workspaceStore = new WorkspaceStore(dataDir);
+const migrated = await workspaceStore.migrate(
+  bots.list().map((b) => b.id),
+  AbortSignal.timeout(30 * 60_000),
+);
+if (migrated.moved.length > 0) console.log(`Moved the files of ${migrated.moved.length} bot(s) to their new folder.`);
+const movesToConfirm = new Set(workspaceStore.pendingMoves().map((m) => m.botId));
 const store = new TranscriptStore(dataDir);
 // Keys and bot secrets: the OS keychain, or an encrypted file on a Linux machine without one (#118).
 const secretBackend = chooseSecretBackend(
@@ -94,6 +104,16 @@ const providers = defaultProviders(dataDir, credentials);
 const modelLists = new ModelLists(providers);
 const secretStore = secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore();
 const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(secretStore));
+if (movesToConfirm.size > 0) {
+  gateway.subscribeActivity((activity) => {
+    for (const a of activity) {
+      if (a.lastRun !== "finished" || !movesToConfirm.delete(a.botId)) continue;
+      workspaceStore
+        .confirmMove(a.botId)
+        .catch((err: unknown) => console.warn(`Couldn't delete ${a.botId}'s old files after the move:`, err));
+    }
+  });
+}
 // Routines (#33): their webhook tokens go in the same store as bot secrets.
 const routines = new RoutineStore(dataDir, secretStore);
 gateway.useRoutines(routines);
