@@ -124,7 +124,8 @@ routines and peers work in rooms unchanged:
 | `POST /rooms/:id/interrupt` | 202; 409 when idle |
 | `POST /rooms/:id/approvals/:entryId`, `/choices/:entryId`, `/cards/:entryId` | Answers, as for a bot |
 
-Activity: `GET /activity` and its stream gain `rooms: { id, working }[]`, so the sidebar shows which rooms are busy.
+Activity: a room's turn is a run of its bot, so the bot activity stream fires as each turn starts and ends. The app
+reads `GET /rooms` then, whose `working` says which room is answering. The activity shape is unchanged.
 
 ### App
 

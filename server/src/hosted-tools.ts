@@ -7,12 +7,14 @@ import { callLocalTool, inputSchema, LOCAL_TOOLS, type LocalParam, type LocalToo
 export { inputSchema } from "./local/tools.ts";
 
 import { PEER_TOOLS } from "./peers/tools.ts";
+import { ROOM_TOOLS } from "./rooms/tools.ts";
 import { ROUTINE_TOOLS } from "./routines/tools.ts";
 import type {
   ConnectorAccess,
   LocalAccess,
   LocalMachine,
   PeerAccess,
+  RoomAccess,
   RoutineAccess,
   RunCallbacks,
   RunRequest,
@@ -28,12 +30,14 @@ export interface ToolAccess {
   connectors?: ConnectorAccess;
   /** Only loop and Claude runs get it: their commands can take the values, and their output can be redacted. */
   vault?: VaultAccess;
+  /** A turn in a group chat (#37). */
+  room?: RoomAccess;
   requestApproval: RunCallbacks["requestApproval"];
 }
 
 /** What a run's hosted tools reach, from its request. */
 export const hostedAccess = (
-  req: Pick<RunRequest, "local" | "peers" | "routines" | "connectors" | "vault">,
+  req: Pick<RunRequest, "local" | "peers" | "routines" | "connectors" | "vault" | "room">,
   requestApproval: RunCallbacks["requestApproval"],
 ): ToolAccess => ({
   ...(req.local ? { local: req.local } : {}),
@@ -41,6 +45,7 @@ export const hostedAccess = (
   ...(req.routines ? { routines: req.routines } : {}),
   ...(req.connectors ? { connectors: req.connectors } : {}),
   ...(req.vault ? { vault: req.vault } : {}),
+  ...(req.room ? { room: req.room } : {}),
   requestApproval,
 });
 
@@ -74,7 +79,7 @@ export const HOSTED_TOOLS: readonly HostedTool[] = [...LOCAL_TOOLS.map(fromLocal
  * The vault tools (#35) are kept apart from HOSTED_TOOLS: Codex declares every hosted tool when its thread starts, and
  * a Codex run can't use a vault value (its commands' environment is fixed, and their output isn't redacted).
  */
-const ALL_TOOLS: readonly HostedTool[] = [...HOSTED_TOOLS, ...VAULT_TOOLS];
+const ALL_TOOLS: readonly HostedTool[] = [...HOSTED_TOOLS, ...VAULT_TOOLS, ...ROOM_TOOLS];
 
 export const hostedToolNamed = (name: string): HostedTool | undefined => ALL_TOOLS.find((d) => d.name === name);
 

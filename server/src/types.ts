@@ -164,6 +164,8 @@ export interface TranscriptEntry {
   runId?: string;
   /** In a thread: the id of the thread's root entry, in the main conversation. Absent in the main conversation. */
   threadId?: string;
+  /** In a group chat (#37): the bot whose run wrote this entry. Absent for the user's messages and the room's own. */
+  speaker?: string;
   /** Rolled back: kept in the log, shown nowhere, and forgotten by the bot. */
   hidden?: true;
   /** The user's reactions to this message, in the order added, each once (from `REACTIONS`). */
@@ -340,6 +342,8 @@ export interface RunRequest {
   connectors?: ConnectorAccess;
   /** The user's vault (#35): listing it, and using an item after the user approves. Loop and Claude runs only. */
   vault?: VaultAccess;
+  /** A turn in a group chat (#37): handing the conversation to another bot in the room. */
+  room?: RoomAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   signal: AbortSignal;
@@ -815,4 +819,45 @@ export interface VaultAccess {
     reason: string,
     opts: { signal: AbortSignal; requestApproval: RunCallbacks["requestApproval"] },
   ): Promise<{ ok: boolean; text: string }>;
+}
+
+// Group chats (#37): rooms where several of the user's bots answer in turn.
+
+/** A room as rooms.json keeps it. `sessions` and `seen` are per bot: its own session here, and what it was told. */
+export interface Room {
+  id: string;
+  name: string;
+  botIds: string[];
+  leadId: string;
+  createdAt: number;
+  sessions: Record<string, ConversationSession>;
+  /** The room chat's seq up to which each bot has been told what happened. */
+  seen: Record<string, number>;
+}
+
+/** A room as the API shows it: `working` is the bot answering now, if one is. */
+export interface PublicRoom {
+  id: string;
+  name: string;
+  botIds: string[];
+  leadId: string;
+  createdAt: number;
+  working: string | null;
+}
+
+export interface NewRoom {
+  name: string;
+  botIds: string[];
+  leadId?: string;
+}
+
+export interface RoomChange {
+  name?: string;
+  botIds?: string[];
+  leadId?: string;
+}
+
+/** A bot's turn in a room: it may hand the conversation to another bot there. */
+export interface RoomAccess {
+  handOff(bot: string, message: string): { ok: boolean; text: string };
 }

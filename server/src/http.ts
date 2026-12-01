@@ -58,6 +58,16 @@
 //   PUT   /vault/:id                     VaultInput (a missing password, number or code keeps the saved one)
 //   DELETE /vault/:id                                   -> 204, with its secrets
 //
+// Group chats (#37). A room's chat works like a bot's: the same entries, stream and card answers.
+//   GET   /rooms                         every room {id, name, botIds, leadId, createdAt, working}
+//   POST  /rooms                         {name, botIds, leadId?} -> 201; 400 with why not
+//   PATCH /rooms/:id                     {name?, botIds?, leadId?}
+//   DELETE /rooms/:id                                   -> 204, with its chat; 409 while it's answering
+//   GET   /rooms/:id/transcript?since=N, /rooms/:id/events?since=N
+//   POST  /rooms/:id/messages            {text, clientNonce?, cardKinds?} -> 202 {entryId}; 409 while answering
+//   POST  /rooms/:id/interrupt                          -> 202, 409 when idle
+//   POST  /rooms/:id/approvals/:entryId, /choices/:entryId, /cards/:entryId   answers, as for a bot
+//
 // The local executor (#30): the helper on the user's computer pulls requests and sends results.
 //   GET   /local/status                  {online, machine?: {name, platform, shell}}
 //   POST  /local/hello                   {machineId, name, platform, shell, localRoot, capabilities} -> {session}
@@ -90,6 +100,7 @@ import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
+import { RoomError, roomLog } from "./rooms/store.ts";
 import { RoutineError, type RoutineStore } from "./routines/store.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
 import { SecretStoreUnavailableError } from "./secrets.ts";
@@ -112,6 +123,7 @@ import {
   type NewConnector,
   type ProviderSummary,
   type PublicBot,
+  type RoomChange,
   type RoutineChange,
   TOOL_PERMISSIONS,
   type ToolPermission,
@@ -242,6 +254,10 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
   if (parts[0] === "connectors") return handleConnectors(req, res, d, parts.slice(1), method);
   if (parts[0] === "vault") return handleVault(req, res, d, parts.slice(1), method);
+  if (parts[0] === "rooms") {
+    const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
+    return handleRooms(req, res, d, parts.slice(1), method, since);
+  }
   if (parts[0] === "routines" && parts.length === 1 && method === "GET") {
     const routines = d.routines;
     const base = d.webhookBase?.();
@@ -349,28 +365,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     case "GET transcript":
       return send(res, 200, d.store.list(bot.id, since));
 
-    case "GET events": {
-      res.writeHead(200, {
-        "content-type": "text/event-stream",
-        "cache-control": "no-cache",
-        connection: "keep-alive",
-      });
-      // retry: how soon a browser EventSource reconnects. Then something at once, so the client knows it's live.
-      res.write("retry: 2000\n: connected\n\n");
-      // id = updatedSeq: EventSource sends it back as Last-Event-ID, so a plain browser client resumes by itself.
-      const write = (e: TranscriptEntry) => res.write(`id: ${e.updatedSeq}\ndata: ${JSON.stringify(e)}\n\n`);
-      // Backlog and live entries in updatedSeq order, set up in the same tick so nothing falls in between.
-      for (const e of d.store.changedSince(bot.id, since)) write(e);
-      // A deleted bot's stream ends, so the client stops showing a chat that no longer exists.
-      const unsubscribe = d.store.subscribe(bot.id, write, () => res.end());
-      const heartbeat = setInterval(() => res.write(": ping\n\n"), d.heartbeatMs ?? HEARTBEAT_MS);
-      // `res` closes when the client disconnects (req "close" can fire once the request body is read).
-      res.on("close", () => {
-        unsubscribe();
-        clearInterval(heartbeat);
-      });
-      return;
-    }
+    case "GET events":
+      return streamLog(res, d, bot.id, since);
 
     case "POST messages": {
       const body = await readJson(req);
@@ -484,6 +480,128 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       }
       return send(res, 404, { error: "Not found" });
   }
+}
+
+/** A chat's entries as Server-Sent Events: a bot's, or a room's (#37). */
+function streamLog(res: ServerResponse, d: Deps, logId: string, since: number): void {
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+  });
+  // retry: how soon a browser EventSource reconnects. Then something at once, so the client knows it's live.
+  res.write("retry: 2000\n: connected\n\n");
+  // id = updatedSeq: EventSource sends it back as Last-Event-ID, so a plain browser client resumes by itself.
+  const write = (e: TranscriptEntry) => res.write(`id: ${e.updatedSeq}\ndata: ${JSON.stringify(e)}\n\n`);
+  // Backlog and live entries in updatedSeq order, set up in the same tick so nothing falls in between.
+  for (const e of d.store.changedSince(logId, since)) write(e);
+  // A deleted chat's stream ends, so the client stops showing a chat that no longer exists.
+  const unsubscribe = d.store.subscribe(logId, write, () => res.end());
+  const heartbeat = setInterval(() => res.write(": ping\n\n"), d.heartbeatMs ?? HEARTBEAT_MS);
+  // `res` closes when the client disconnects (req "close" can fire once the request body is read).
+  res.on("close", () => {
+    unsubscribe();
+    clearInterval(heartbeat);
+  });
+}
+
+/** Group chats' routes (#37): `rest` is what follows /rooms. */
+async function handleRooms(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  rest: string[],
+  method: string,
+  since: number,
+): Promise<void> {
+  const g = d.gateway;
+  try {
+    if (rest.length === 0 && method === "GET") return send(res, 200, g.listRooms());
+    if (rest.length === 0 && method === "POST") {
+      const body = await readJson(req);
+      const room = readRoom(body, true);
+      if (typeof room === "string") return send(res, 400, { error: room });
+      return send(res, 201, g.createRoom({ name: room.name ?? "", botIds: room.botIds ?? [], ...room }));
+    }
+    const id = rest[0];
+    const room = id ? g.listRooms().find((r) => r.id === id) : undefined;
+    if (!id || !room) return send(res, 404, { error: "No such group chat" });
+    const logId = roomLog(id);
+    const route = `${method} ${rest.slice(1).join("/")}`;
+    if (route === "PATCH ") {
+      const change = readRoom(await readJson(req), false);
+      if (typeof change === "string") return send(res, 400, { error: change });
+      return send(res, 200, g.updateRoom(id, change));
+    }
+    if (route === "DELETE ") {
+      g.deleteRoom(id);
+      res.writeHead(204).end();
+      return;
+    }
+    if (route === "GET transcript") return send(res, 200, d.store.list(logId, since));
+    if (route === "GET events") return streamLog(res, d, logId, since);
+    if (route === "POST messages") {
+      const body = await readJson(req);
+      if (typeof body.text !== "string" || !body.text.trim()) return send(res, 400, { error: "text is required" });
+      const nonce = body.clientNonce;
+      if (nonce !== undefined && !(typeof nonce === "string" && nonce.length > 0 && nonce.length <= 100)) {
+        return send(res, 400, { error: "clientNonce must be a string of 1 to 100 characters" });
+      }
+      const kinds = Array.isArray(body.cardKinds) ? [...new Set(body.cardKinds.filter(isCardKind))] : [];
+      const { entry } = g.sendRoomMessage(id, body.text, nonce, kinds);
+      return send(res, 202, { entryId: entry.id });
+    }
+    if (route === "POST interrupt") {
+      return g.interruptRoom(id) ? send(res, 202, { ok: true }) : send(res, 409, { error: "Nothing is running" });
+    }
+    const entryId = rest[2];
+    if (method === "POST" && rest.length === 3 && entryId) {
+      const body = await readJson(req);
+      if (rest[1] === "approvals") {
+        if (typeof body.allow !== "boolean") return send(res, 400, { error: "allow must be true or false" });
+        const reason = typeof body.reason === "string" ? body.reason : "";
+        const ok = g.answerApproval(logId, entryId, body.allow ? { allow: true } : { allow: false, reason });
+        return ok ? send(res, 200, { ok: true }) : send(res, 404, { error: "No pending approval with that id" });
+      }
+      if (rest[1] === "choices") {
+        if (typeof body.answer !== "string") return send(res, 400, { error: "answer must be a string" });
+        const result = g.answerChoice(logId, entryId, body.answer);
+        if (result === "invalid") return send(res, 400, { error: "That answer isn't one of the choices" });
+        return result === "ok"
+          ? send(res, 200, { ok: true })
+          : send(res, 404, { error: "No pending choice with that id" });
+      }
+      if (rest[1] === "cards") {
+        const r = g.answerCard(logId, entryId, body.answer);
+        if (r.result === "invalid") return send(res, 400, { error: r.error });
+        if (r.result === "unavailable") return send(res, 503, { error: r.error });
+        return r.result === "ok"
+          ? send(res, 200, { ok: true })
+          : send(res, 404, { error: "No waiting card with that id" });
+      }
+    }
+  } catch (err) {
+    if (err instanceof RoomError) return send(res, 400, { error: err.message });
+    if (err instanceof BotBusyError) return send(res, 409, { error: err.message });
+    throw err;
+  }
+  return send(res, 404, { error: "Not found" });
+}
+
+/** A room's fields from a request body, or what's wrong with them; the gateway checks the values. */
+function readRoom(body: Record<string, unknown>, isNew: boolean): RoomChange | string {
+  const { name, botIds, leadId } = body;
+  if (isNew ? typeof name !== "string" : name !== undefined && typeof name !== "string") return "name must be a string";
+  if (isNew ? !Array.isArray(botIds) : botIds !== undefined && !Array.isArray(botIds)) return "botIds must be a list";
+  if (Array.isArray(botIds) && (botIds.length > 50 || !botIds.every((b) => typeof b === "string"))) {
+    return "botIds must be a list of bot ids";
+  }
+  if (leadId !== undefined && typeof leadId !== "string") return "leadId must be a string";
+  return {
+    ...(typeof name === "string" ? { name } : {}),
+    ...(Array.isArray(botIds) ? { botIds: botIds as string[] } : {}),
+    ...(typeof leadId === "string" ? { leadId } : {}),
+  };
 }
 
 async function handleProviders(

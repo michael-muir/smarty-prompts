@@ -15,6 +15,7 @@ import {
 import { labelPath } from "../display-path.ts";
 import { describeResult, inputSchema, LOCAL_TOOLS } from "../local/tools.ts";
 import { PEER_TOOLS } from "../peers/tools.ts";
+import { ROOM_TOOLS } from "../rooms/tools.ts";
 import { ROUTINE_TOOLS } from "../routines/tools.ts";
 import { redact } from "../secrets.ts";
 import type {
@@ -23,6 +24,7 @@ import type {
   LocalMachine,
   LocalResult,
   PeerAccess,
+  RoomAccess,
   RoutineAccess,
   RunCallbacks,
   VaultAccess,
@@ -612,6 +614,19 @@ export function vaultTools(access: VaultAccess, requestApproval: RunCallbacks["r
     summarize: (input) => def.summary(input),
     async run(input, ctx) {
       const r = await def.call(input, { vault: access, requestApproval }, ctx.signal);
+      return { ok: r.ok, output: r.text };
+    },
+  }));
+}
+
+/** The group chat tool (#37): handing off asks nobody, it only queues another bot's turn. */
+export function roomTools(access: RoomAccess): Tool[] {
+  return ROOM_TOOLS.map((def) => ({
+    spec: { name: def.name, description: def.description(undefined), inputSchema: inputSchema(def) },
+    readOnly: true,
+    summarize: (input) => def.summary(input),
+    async run(input, ctx) {
+      const r = await def.call(input, { room: access, requestApproval: noApproval }, ctx.signal);
       return { ok: r.ok, output: r.text };
     },
   }));

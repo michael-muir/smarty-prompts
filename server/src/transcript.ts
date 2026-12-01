@@ -33,7 +33,12 @@ export class TranscriptStore {
   append(
     botId: string,
     body: EntryBody,
-    { id = randomUUID(), runId, threadId }: { id?: string; runId?: string; threadId?: string } = {},
+    {
+      id = randomUUID(),
+      runId,
+      threadId,
+      speaker,
+    }: { id?: string; runId?: string; threadId?: string; speaker?: string } = {},
   ): TranscriptEntry {
     const log = this.log(botId);
     if (log.entries.has(id)) throw new Error(`Transcript entry ${id} already exists`);
@@ -46,6 +51,7 @@ export class TranscriptStore {
       body,
       ...(runId ? { runId } : {}),
       ...(threadId ? { threadId } : {}),
+      ...(speaker ? { speaker } : {}),
       createdAt: now,
       updatedAt: now,
     };
