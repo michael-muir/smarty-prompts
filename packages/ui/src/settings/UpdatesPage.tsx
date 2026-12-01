@@ -1,13 +1,10 @@
 // Settings › Updates (issue 134): automatic updates on or off, the version with how its updates stand, and the button
 // that checks, restarts to install, or (macOS) opens the download.
+
 import { useEffect, useState } from "react";
-import type { AppSettings } from "../../../../app/src/shared/settings.ts";
-import {
-  UPDATE_BUTTON_LABEL,
-  type UpdateStatus,
-  updateButton,
-  updateText,
-} from "../../../../app/src/shared/updates.ts";
+import type { AppSettings } from "../../../contracts/src/settings.ts";
+import { UPDATE_BUTTON_LABEL, type UpdateStatus, updateButton, updateText } from "../../../contracts/src/updates.ts";
+import { platform } from "../platform.ts";
 import { Row, Section, Switch } from "./controls.tsx";
 import { versionText } from "./settings-state.ts";
 
@@ -56,7 +53,9 @@ export function UpdatesPage({
       onRestart().catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
       return;
     }
-    const run = button === "check" ? window.desktop.updates.check() : window.desktop.updates.install();
+    const updates = platform().updates;
+    if (!updates) return;
+    const run = button === "check" ? updates.check() : updates.install();
     run.catch((err: unknown) => {
       console.warn("Update action failed:", err);
       setError(button === "check" ? "Couldn't start a check. Try again in a moment." : "Couldn't start the update.");

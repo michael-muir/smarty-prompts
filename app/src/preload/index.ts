@@ -1,7 +1,7 @@
 // The bridge between the sandboxed renderer and main: exposes `window.desktop` and nothing else.
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron";
+import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import { type AppSettings, CHANNELS, type DesktopApi, type StreamEvent } from "../shared/ipc.ts";
-import type { UpdateStatus } from "../shared/updates.ts";
 
 let nextStream = 0;
 

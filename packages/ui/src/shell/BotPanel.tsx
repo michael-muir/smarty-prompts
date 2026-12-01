@@ -1,4 +1,5 @@
 // The right-hand bot panel: the open bot's avatar and name (editable), its computer, its model and its routines.
+
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { modelLabel } from "../../../../server/src/model-label.ts";
 import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../contracts/src/index.ts";
@@ -6,6 +7,7 @@ import { botColor, botShape } from "../bot-colors.ts";
 import { ComputerView } from "../computer/ComputerView.tsx";
 import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.ts";
 import { call } from "../gateway.ts";
+import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
@@ -88,10 +90,12 @@ export function BotPanel({
   }, [refreshComputer]);
   useEffect(() => {
     let live = true;
-    window.desktop.connection().then(
-      (info) => live && setLocalGateway(info.ok && gatewayIsLocal(info.url)),
-      (err: unknown) => console.warn("Couldn't read the gateway's address:", err),
-    );
+    platform()
+      .gateway.connection()
+      .then(
+        (info) => live && setLocalGateway(info.ok && gatewayIsLocal(info.url)),
+        (err: unknown) => console.warn("Couldn't read the gateway's address:", err),
+      );
     return () => {
       live = false;
     };

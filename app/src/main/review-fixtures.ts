@@ -1,5 +1,6 @@
 // The core screens the visual review captures, and the fixture data the app renders for them.
 import type { ProviderTest } from "../../../packages/client/src/gateway-client.ts";
+import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type {
   BotActivity,
   ProviderSummary,
@@ -11,7 +12,6 @@ import type {
   VaultDetails,
   VaultItem,
 } from "../../../server/src/types.ts";
-import type { UpdateStatus } from "../shared/updates.ts";
 
 /** The reference shots in reference/screens are all this size. */
 export const CAPTURE_WIDTH = 1040;

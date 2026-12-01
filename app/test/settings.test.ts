@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { checkSettingsPatch, DEFAULT_SETTINGS, parseSettings } from "../../packages/contracts/src/settings.ts";
 import { adoptOldSettings, SettingsStore } from "../src/main/settings.ts";
-import { checkSettingsPatch, DEFAULT_SETTINGS, parseSettings } from "../src/shared/settings.ts";
 
 test("settings: a missing or bad file gives the defaults, field by field", () => {
   assert.deepEqual(parseSettings(undefined), DEFAULT_SETTINGS);

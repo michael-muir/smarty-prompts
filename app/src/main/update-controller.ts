@@ -1,6 +1,6 @@
 // Keeps the app's update status (#134) and decides when to check, apart from Electron so it can be tested: the
 // updater's events become statuses, and every change goes to the windows.
-import type { UpdateStatus } from "../shared/updates.ts";
+import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 
 /** What the updater reports while it checks, downloads and finishes. */
 export type UpdaterEvent =
