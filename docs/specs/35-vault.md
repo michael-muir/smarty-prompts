@@ -197,26 +197,35 @@ password, card number or security code.
 ## Interfaces
 
 ```ts
-type VaultKind = "login" | "card" | "contact";
-interface CardAddress { line1: string; line2?: string; city: string; region?: string; postalCode: string; country: string }
-interface PublicVaultItem {
+// server/src/types.ts
+const VAULT_KINDS = ["login", "card", "contact"] as const; type VaultKind
+interface VaultAddress { line1: string; line2?: string; city: string; region?: string; postalCode: string; country: string }
+interface VaultItem {                                // vault.json and every list: no secret, no private detail
   id: string; kind: VaultKind; title: string; createdAt: number; updatedAt: number;
-  grants: string[];                                  // bot ids; always [] for cards
-  login?: { username: string; sites: string[]; hasNotes: boolean };
-  card?: { brand: string; last4: string; expMonth: number; expYear: number; holder: string; hasBilling: boolean };
-  contact?: { name: string };
+  grants: string[];                                  // bots that may use it without asking; always [] for a card
+  username?: string; sites?: string[];               // login
+  brand?: string; last4?: string; expMonth?: number; expYear?: number; holder?: string;   // card
+  name?: string;                                     // contact
 }
-type NewVaultItem =
-  | { kind: "login"; title: string; username: string; password: string; sites: string[]; notes?: string; grants?: string[] }
-  | { kind: "card"; title: string; holder: string; number: string; expMonth: number; expYear: number; cvc: string; billing?: CardAddress }
-  | { kind: "contact"; title: string; name: string; email?: string; phone?: string; address?: CardAddress; grants?: string[] };
-type VaultChange = Partial<...per kind, minus kind...>   // secret fields: absent = keep, "" = clear (optional ones only)
+interface VaultDetails { notes?: string; billing?: VaultAddress; email?: string; phone?: string; address?: VaultAddress }
+interface VaultInput {                               // a new item, or a whole edit of one
+  kind: VaultKind; title: string; grants?: string[];
+  username?: string; password?: string; sites?: string[]; notes?: string;
+  holder?: string; number?: string; expMonth?: number; expYear?: number; cvc?: string; billing?: VaultAddress;
+  name?: string; email?: string; phone?: string; address?: VaultAddress;
+}                                                    // on an edit, a missing password, number or code keeps the saved one
 interface VaultAccess {
   list(): string;
   use(ref: string, site: string | undefined, reason: string, opts: { signal: AbortSignal; requestApproval }):
     Promise<{ ok: boolean; text: string }>;
 }
 RunRequest.vault?: VaultAccess
+botInstructions(bot, { vault?: boolean })
+
+// server/src/vault/
+class VaultStore { list; get; find; details; secretsOf; create; update; remove; removeBot }
+vaultAccess(store, botId, grantRun): VaultAccess; question(item, site, reason): { prompt; detail }; slugOf(title)
+VAULT_TOOLS: list_vault, use_vault_item          // kept out of HOSTED_TOOLS, so Codex never declares them
 ```
 
 ## Test plan
