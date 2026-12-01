@@ -1,0 +1,45 @@
+[
+  {
+    "source": "Transcribed from E2B's API reference (POST /sandboxes, Sandbox), 2026-12-01; not captured live. Replace with a real capture when a key is available.",
+    "request": { "method": "POST", "path": "/sandboxes", "body": { "templateID": "base", "timeout": 3600 } },
+    "response": {
+      "status": 201,
+      "body": {
+        "templateID": "base",
+        "sandboxID": "iabc123",
+        "clientID": "6532622b",
+        "envdVersion": "0.2.0",
+        "envdAccessToken": "token",
+        "domain": null,
+        "cpuCount": 2,
+        "memoryMB": 512
+      }
+    }
+  },
+  {
+    "source": "Transcribed from E2B's API reference (POST /filesystem.Filesystem/ListDir, EntryInfo), 2026-12-01; not captured live.",
+    "request": {
+      "method": "POST",
+      "path": "envd:/filesystem.Filesystem/ListDir",
+      "body": { "path": "/home/user", "depth": 1 }
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "entries": [
+          {
+            "name": "notes.txt",
+            "type": "FILE_TYPE_FILE",
+            "path": "/home/user/notes.txt",
+            "size": 5,
+            "mode": 420,
+            "permissions": "-rw-r--r--",
+            "owner": "user",
+            "group": "user",
+            "modifiedTime": "2025-01-01T00:00:00Z"
+          }
+        ]
+      }
+    }
+  }
+]
