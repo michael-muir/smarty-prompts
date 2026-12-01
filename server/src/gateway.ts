@@ -1,5 +1,6 @@
 // The gateway: runs a bot's chosen provider and turns its events into transcript entries.
 import { randomUUID } from "node:crypto";
+import { defaultShell } from "./agent/shell.ts";
 import { Waiters } from "./approvals.ts";
 import type { BotRegistry } from "./bots.ts";
 import { checkCardAnswer } from "./cards.ts";
@@ -1038,7 +1039,11 @@ export class Gateway {
       const granted: Record<string, string> = {};
       const vault =
         this.vault && !NO_VAULT.has(provider.id)
-          ? vaultAccess(this.vault, bot.id, (vars) => Object.assign(granted, vars))
+          ? vaultAccess(this.vault, bot.id, (vars) => Object.assign(granted, vars), {
+              // In the bot's container commands run in bash; on the host, in this computer's shell.
+              powershell: !computer.sandbox && defaultShell().name === "PowerShell",
+              ...(provider.id === "claude" ? { via: "run_command" } : {}),
+            })
           : undefined;
       outcome = await provider.run(
         {

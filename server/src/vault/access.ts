@@ -37,6 +37,20 @@ export function slugOf(title: string): string {
   return s === "" ? "ITEM" : /^[0-9]/.test(s) ? `I${s}` : s;
 }
 
+/** How the run's commands are written: PowerShell reads a variable as $env:NAME; Claude runs them with run_command. */
+export interface VaultShell {
+  powershell: boolean;
+  /** The tool whose commands get the values, when only one does (Claude's run_command, not its own Bash). */
+  via?: string;
+}
+
+/** Where a value is, in words the model can act on. */
+function whereIs(names: string[], shell: VaultShell): string {
+  const refs = names.map((n) => (shell.powershell ? `$env:${n}` : `$${n}`));
+  const commands = shell.via ? `commands you run with ${shell.via}` : "commands you run";
+  return `${refs.join(" and ")} in the ${commands}`;
+}
+
 /**
  * The vault for one run of one bot. `grantRun` adds approved values to the run's environment (and so to what's
  * redacted); they last until the run ends.
@@ -45,6 +59,7 @@ export function vaultAccess(
   store: VaultStore,
   botId: string,
   grantRun: (vars: Readonly<Record<string, string>>) => void,
+  shell: VaultShell = { powershell: false },
 ): VaultAccess {
   // Each item's variable prefix in this run, so two items with one slug don't share variables.
   const prefixes = new Map<string, string>();
@@ -85,9 +100,12 @@ export function vaultAccess(
         return { ok: false, text: `Say which site you'll use the ${KIND_WORDS[item.kind]} on, like github.com.` };
       }
 
-      const granted = item.kind !== "card" && item.grants.includes(botId);
+      // A standing grant covers a login only on its saved sites: anywhere else, the user is asked.
+      const granted =
+        item.grants.includes(botId) &&
+        (item.kind === "contact" || (item.kind === "login" && site !== undefined && (item.sites ?? []).includes(site)));
       if (!granted) {
-        const q = question(item, site, reason);
+        const q = question(item, site, reason, { notes: store.secretsOf(item.id).notes !== undefined });
         const decision = await opts.requestApproval(
           {
             tool: "use_vault_item",
@@ -115,7 +133,7 @@ export function vaultAccess(
             text: [
               `You can use the login "${now.title}" on ${site} for the rest of this run.`,
               now.username ? `Username: ${now.username}` : "It has no username saved.",
-              `The password is in the environment variable ${prefix}_PASSWORD of the commands you run. Never print it.`,
+              `The password is in ${whereIs([`${prefix}_PASSWORD`], shell)}. Never print it or write it to a file.`,
               secrets.notes ? `Notes: ${secrets.notes}` : undefined,
               site && now.sites?.length && !now.sites.includes(site)
                 ? `It's saved for ${now.sites.join(", ")}, not ${site}.`
@@ -134,8 +152,8 @@ export function vaultAccess(
               `You can use the ${now.brand} card ending ${now.last4} on ${site} for the rest of this run.`,
               `Name on the card: ${now.holder}. Expires ${expiry(now)} (month ${now.expMonth}, year ${now.expYear}).`,
               secrets.billing ? `Billing address: ${addressLine(secrets.billing)}` : "No billing address is saved.",
-              `The number is in ${prefix}_NUMBER and the security code in ${prefix}_CVC, environment variables of the ` +
-                "commands you run. Never print them. Ask again for each purchase.",
+              `The number and security code are in ${whereIs([`${prefix}_NUMBER`, `${prefix}_CVC`], shell)}. ` +
+                "Never print them or write them to a file. Ask again for each purchase.",
             ].join("\n"),
           };
         }
@@ -162,6 +180,7 @@ export function question(
   item: VaultItem,
   site: string | undefined,
   reason: string,
+  saved: { notes?: boolean } = {},
 ): { prompt: string; detail: string } {
   const why = clip(reason) || "No reason given.";
   switch (item.kind) {
@@ -169,7 +188,9 @@ export function question(
       const elsewhere = site && item.sites?.length && !item.sites.includes(site) ? " (not one of its saved sites)" : "";
       return {
         prompt: `Use your login "${item.title}"${item.username ? ` (${item.username})` : ""} on ${site}${elsewhere}?`,
-        detail: `${why} The bot's commands get the password; the AI never sees it.`,
+        detail: `${why} The bot's commands get the password; the AI never sees it${
+          saved.notes ? ", but it does see the login's notes." : "."
+        }`,
       };
     }
     case "card":

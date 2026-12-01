@@ -17,7 +17,7 @@ import {
 } from "../cards.ts";
 import { type HostedTool, runTools, type ToolAccess } from "../hosted-tools.ts";
 import { callLocalTool, type LocalToolDef } from "../local/tools.ts";
-import { redact } from "../secrets.ts";
+import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
 import type {
   CardKind,
   ConnectorAccess,
@@ -119,10 +119,11 @@ export function redactDeep(value: unknown, secrets: Readonly<Record<string, stri
  * before the model sees it. It never fails open: output it can't check is replaced.
  */
 export function redactingHook(secrets: () => Readonly<Record<string, string>>) {
-  return async (input: { hook_event_name: string; tool_response?: unknown }) => {
+  return async (input: { hook_event_name: string; tool_name?: string; tool_response?: unknown }) => {
     if (input.hook_event_name !== "PostToolUse") return {};
     try {
-      const values = secrets();
+      // The vault's own answer holds no vault value; cutting a 3-digit code out of its numbers would give it away.
+      const values = input.tool_name === `mcp__${CARD_SERVER}__${VAULT_USE_TOOL}` ? withoutVault(secrets()) : secrets();
       if (Object.keys(values).length === 0) return {};
       const cleaned = redactDeep(input.tool_response, values);
       if (cleaned === input.tool_response) return {};

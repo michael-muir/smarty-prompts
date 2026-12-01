@@ -150,13 +150,15 @@ export class VaultStore {
 
   /** A deleted bot loses every standing grant. */
   removeBot(botId: string): void {
-    let changed = false;
-    for (const item of this.items.values()) {
-      if (!item.grants.includes(botId)) continue;
-      item.grants = item.grants.filter((b) => b !== botId);
-      changed = true;
+    const before = [...this.items.values()].filter((i) => i.grants.includes(botId));
+    if (before.length === 0) return;
+    for (const item of before) this.items.set(item.id, { ...item, grants: item.grants.filter((b) => b !== botId) });
+    try {
+      this.save();
+    } catch (err) {
+      for (const item of before) this.items.set(item.id, item);
+      throw err;
     }
-    if (changed) this.save();
   }
 
   /** Checks a whole input and works out what to keep, before anything is written. */
@@ -188,7 +190,8 @@ export class VaultStore {
         if (!cvc || !/^\d{3,4}$/.test(cvc)) throw new VaultError("The security code is 3 or 4 digits.");
         const holder = optionalText(input.holder, "name on the card", 100);
         if (!holder) throw new VaultError("Give the name on the card.");
-        const { expMonth, expYear } = checkExpiry(input.expMonth, input.expYear, this.now());
+        // A saved card that has since expired can still be renamed: only a new or changed expiry must be ahead.
+        const { expMonth, expYear } = checkExpiry(input.expMonth, input.expYear, this.now(), old?.item);
         const billing = input.billing ? checkAddress(input.billing, "billing address") : undefined;
         const last4 = number.slice(-4);
         const title = input.title.trim() === "" ? `${brand} ending ${last4}` : checkTitle(input.title);
@@ -205,7 +208,8 @@ export class VaultStore {
         const address = input.address ? checkAddress(input.address, "address") : undefined;
         if (!name && !email && !phone && !address)
           throw new VaultError("Give at least a name, email, phone or address.");
-        const title = input.title.trim() === "" && name ? checkTitle(name) : checkTitle(input.title);
+        // Without a title, the name is one, cut to fit.
+        const title = input.title.trim() === "" && name ? name.slice(0, MAX_TITLE).trim() : checkTitle(input.title);
         return {
           item: { kind, title, grants, ...(name ? { name } : {}) },
           secrets: { ...(email ? { email } : {}), ...(phone ? { phone } : {}), ...(address ? { address } : {}) },
@@ -315,13 +319,19 @@ export function brandOf(number: string): string {
   return "Card";
 }
 
-function checkExpiry(month: unknown, year: unknown, now: Date): { expMonth: number; expYear: number } {
+function checkExpiry(
+  month: unknown,
+  year: unknown,
+  now: Date,
+  saved?: VaultItem,
+): { expMonth: number; expYear: number } {
   const m = Number(month);
   let y = Number(year);
   if (!Number.isInteger(m) || m < 1 || m > 12 || !Number.isInteger(y)) {
     throw new VaultError("Give the expiry as a month and year, like 08/29.");
   }
   if (y < 100) y += 2000;
+  if (saved?.expMonth === m && saved.expYear === y) return { expMonth: m, expYear: y };
   if (y < now.getFullYear() || (y === now.getFullYear() && m < now.getMonth() + 1)) {
     throw new VaultError("That card has expired.");
   }

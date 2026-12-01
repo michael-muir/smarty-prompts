@@ -15,6 +15,7 @@ import { botInstructions, Gateway } from "../src/gateway.ts";
 import { HOSTED_TOOLS, offeredTools } from "../src/hosted-tools.ts";
 import { createHttpServer } from "../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
+import { redactingHook } from "../src/providers/claude-cards.ts";
 import { codexDynamicTools } from "../src/providers/codex.ts";
 import { FakeProvider } from "../src/providers/fake.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
@@ -179,6 +180,14 @@ test("vault store: card checks, sites, edits that keep secrets, removal and gran
     assert.throws(() => vault.create(login({ password: "" })), /password/);
     assert.throws(() => vault.create(login({ sites: ["not a site"] })), /isn't a web address/);
     assert.throws(() => vault.create({ kind: "contact", title: "Empty" }), /at least/);
+    const long = vault.create({ kind: "contact", title: "", name: "N".repeat(80) });
+    assert.equal(long.title.length, 60, "a long name is cut to make the title");
+    // A card that has since expired can still be renamed.
+    const old = vault.create(card({ expMonth: 12, expYear: 2026 }));
+    vault.now = () => new Date(2027, 5, 1);
+    assert.equal(vault.update(old.id, card({ title: "Old card", expMonth: 12, expYear: 2026 })).title, "Old card");
+    assert.throws(() => vault.update(old.id, card({ expMonth: 1, expYear: 2027 })), /expired/);
+    vault.now = () => new Date(2026, 11, 1);
     assert.equal(siteHost("WWW.Example.com/path"), "example.com");
     assert.equal(siteHost("localhost"), undefined);
 
@@ -211,6 +220,11 @@ test("vault store: card checks, sites, edits that keep secrets, removal and gran
 test("redact: VAULT_ values are cut from 3 characters, and bots can't name a secret VAULT_", () => {
   assert.equal(redact("code 737 ok", { VAULT_VISA_CVC: "737" }), "code [secret VAULT_VISA_CVC] ok");
   assert.equal(redact("pin 737", { PIN: "737" }), "pin 737", "other short values are left alone");
+  assert.equal(
+    redact("2029 4202 x202 202.", { VAULT_V_CVC: "202" }),
+    "2029 4202 x202 [secret VAULT_V_CVC].",
+    "a short value is cut only where it stands alone",
+  );
   assert.match(secretNameProblem("VAULT_X") ?? "", /reserved/);
   assert.equal(slugOf("GitHub"), "GITHUB");
   assert.equal(slugOf("Work e-mail (main)"), "WORK_E_MAIL_MAIN");
@@ -246,7 +260,8 @@ test("vault: an approved login's password reaches the bot's commands in the same
     assert.match(vaultCard ?? "", /Use your login "GitHub" \(pat\) on github\.com\? To sign in/);
     const results = toolResults(model);
     assert.match(results[0] ?? "", /"GitHub" \(id .+\): login for pat on github\.com/);
-    assert.match(results[1] ?? "", /VAULT_GITHUB_PASSWORD/);
+    const ref = defaultShell().name === "PowerShell" ? "$env:VAULT_GITHUB_PASSWORD" : "$VAULT_GITHUB_PASSWORD";
+    assert.ok((results[1] ?? "").includes(`${ref} in the commands you run`), "written for this computer's shell");
     assert.match(results[1] ?? "", /Username: pat/);
     assert.match(results[2] ?? "", /\[secret VAULT_GITHUB_PASSWORD\]/, "the command had the password");
     assert.ok(!(results[3] ?? "").includes("[secret"), "the next run's command doesn't have it");
@@ -265,7 +280,12 @@ test("vault: a card asks every time and gives its number and code to commands on
     input: { item, site, reason: "To pay" },
   });
   const model = new ScriptedModel([
-    calls([use("c1", "Visa ending 4242"), use("c2", "Visa ending 4242"), use("c3", "GitHub", "github.com")]),
+    calls([
+      use("c1", "Visa ending 4242"),
+      use("c2", "Visa ending 4242"),
+      use("c3", "GitHub", "github.com"),
+      use("c5", "GitHub", "evil.example"),
+    ]),
     calls([
       {
         id: "c4",
@@ -282,15 +302,43 @@ test("vault: a card asks every time and gives its number and code to commands on
     const run = await t.gateway.sendMessage("nova", "Buy it");
     const cards = await approveAll(t, run.done);
     const vaultCards = cards.filter((c) => c.startsWith("use_vault_item"));
-    assert.equal(vaultCards.length, 2, "the card asked twice and the granted login not at all");
+    assert.equal(vaultCards.length, 3, "the card asked twice, the granted login only off its saved sites");
     assert.match(vaultCards[0] ?? "", /Use your Visa ending 4242 on shop\.example\.com\?/);
+    assert.match(vaultCards[2] ?? "", /on evil\.example \(not one of its saved sites\)\?/);
     const results = toolResults(model);
     assert.match(results[0] ?? "", /Billing address: 1 Main St, Springfield, 12345, US/);
     assert.match(results[0] ?? "", /Expires 08\/31/);
-    assert.match(results[3] ?? "", /\[secret VAULT_VISA_ENDING_4242_NUMBER\]/);
-    assert.match(results[3] ?? "", /\[secret VAULT_VISA_ENDING_4242_CVC\]/);
+    assert.match(results[4] ?? "", /\[secret VAULT_VISA_ENDING_4242_NUMBER\]/);
+    assert.match(results[4] ?? "", /\[secret VAULT_VISA_ENDING_4242_CVC\]/);
     const sent = JSON.stringify(model.requests);
     assert.ok(!sent.includes(NUMBER) && !sent.includes(`"${CVC}"`), "the model never had the number or code");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("vault: a short security code isn't given away by cutting it out of the card's own numbers", async () => {
+  const model = new ScriptedModel([
+    calls([{ id: "c1", name: "use_vault_item", input: { item: "Visa ending 4242", site: "a.example", reason: "x" } }]),
+    calls([{ id: "c2", name: "shell", input: { command: `${echo("VAULT_VISA_ENDING_4242_CVC")}; echo 2029` } }]),
+    says("OK."),
+  ]);
+  const t = setup(model);
+  try {
+    t.vault.create(
+      card({
+        cvc: "202",
+        expYear: 2029,
+        billing: { line1: "202 Main St", city: "Springfield", postalCode: "12345", country: "US" },
+      }),
+    );
+    const run = await t.gateway.sendMessage("nova", "Pay");
+    await approveAll(t, run.done);
+    const results = toolResults(model);
+    assert.match(results[0] ?? "", /year 2029/);
+    assert.match(results[0] ?? "", /Billing address: 202 Main St/, "the vault's own answer is left whole");
+    assert.match(results[1] ?? "", /\[secret VAULT_VISA_ENDING_4242_CVC\]/);
+    assert.match(results[1] ?? "", /2029/, "a longer number holding the code is left alone");
   } finally {
     t.cleanup();
   }
@@ -391,6 +439,27 @@ test("vault approval text: the question, then the reason and what the bot gets",
     prompt: 'Use your login "GitHub" (pat) on gitlab.com (not one of its saved sites)?',
     detail: "To sign in The bot's commands get the password; the AI never sees it.",
   });
+  assert.match(question(item, "github.com", "x", { notes: true }).detail, /it does see the login's notes/);
+});
+
+test("claude: the redacting hook leaves the vault's own answer whole, and cuts its values everywhere else", async () => {
+  const hook = redactingHook(() => ({ VAULT_V_CVC: "202", TOKEN: "abcd1234" }));
+  const answer = "Expires 08/29. Billing address: 202 Main St. abcd1234";
+  const own = await hook({
+    hook_event_name: "PostToolUse",
+    tool_name: "mcp__smarty__use_vault_item",
+    tool_response: answer,
+  });
+  assert.equal(
+    (own as { hookSpecificOutput?: { updatedToolOutput?: unknown } }).hookSpecificOutput?.updatedToolOutput,
+    "Expires 08/29. Billing address: 202 Main St. [secret TOKEN]",
+    "bot secrets are still cut from it",
+  );
+  const other = await hook({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_response: "code 202" });
+  assert.equal(
+    (other as { hookSpecificOutput?: { updatedToolOutput?: unknown } }).hookSpecificOutput?.updatedToolOutput,
+    "code [secret VAULT_V_CVC]",
+  );
 });
 
 // ---------- HTTP

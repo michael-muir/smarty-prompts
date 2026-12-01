@@ -3,7 +3,7 @@
 // read-only), feeds the results back, and repeats until the model answers without tools.
 import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
-import { redact } from "../secrets.ts";
+import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
 import type {
   AgentProvider,
   CardRequest,
@@ -188,12 +188,15 @@ export class LoopProvider implements AgentProvider {
 
   private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {
     const tool = this.offered(req, cb).find((t) => t.spec.name === call.name);
-    // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20).
+    // Every result is cleared of the bot's secrets before the model or the transcript sees it (#20). The vault's own
+    // answer holds no vault value, and cutting a 3-digit code out of its numbers would give the code away (#35).
+    const secrets = () =>
+      call.name === VAULT_USE_TOOL ? withoutVault(req.secrets?.() ?? {}) : (req.secrets?.() ?? {});
     const result = (output: string, isError: boolean): ChatMessage => ({
       role: "tool",
       toolCallId: call.id,
       name: call.name,
-      output: redact(output, req.secrets?.() ?? {}),
+      output: redact(output, secrets()),
       isError,
     });
     const summary = tool ? safeSummary(tool, call.input, req.workspaceDir) : `Using ${call.name}`;

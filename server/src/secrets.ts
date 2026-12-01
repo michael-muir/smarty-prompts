@@ -69,9 +69,17 @@ export function secretNameProblem(name: unknown): string | undefined {
 
 /**
  * A vault value (#35) is cut from 3 characters: a card's security code is 3 digits, and these values live for one
- * run only, so hiding a stray "123" in that run's output is the safer trade.
+ * run only, so hiding a stray "123" in that run's output is the safer trade. A value that short is cut only where it
+ * stands alone: cut inside a longer number ("2029", "4242") it would give itself away.
  */
 const MIN_VAULT_REDACTED = 3;
+
+/** The vault tool whose answer the app writes itself, holding no vault value (#35); it isn't redacted for them. */
+export const VAULT_USE_TOOL = "use_vault_item";
+
+/** The secrets without the run's vault values (#35). */
+export const withoutVault = (secrets: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(secrets).filter(([name]) => !name.startsWith("VAULT_")));
 
 /** Replaces every value in `text` with "[secret NAME]", longest first so one value inside another can't leak. */
 export function redact(text: string, secrets: Readonly<Record<string, string>>): string {
@@ -79,9 +87,16 @@ export function redact(text: string, secrets: Readonly<Record<string, string>>):
     .filter(([name, value]) => value.length >= (name.startsWith("VAULT_") ? MIN_VAULT_REDACTED : MIN_REDACTED))
     .sort(([, a], [, b]) => b.length - a.length);
   let out = text;
-  for (const [name, value] of pairs) out = out.split(value).join(`[secret ${name}]`);
+  for (const [name, value] of pairs) {
+    out =
+      value.length < MIN_REDACTED
+        ? out.replace(new RegExp(`(?<![0-9A-Za-z])${escapeRegExp(value)}(?![0-9A-Za-z])`, "g"), `[secret ${name}]`)
+        : out.split(value).join(`[secret ${name}]`);
+  }
   return out;
 }
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export interface SecretStore {
   get(account: string): string | undefined;

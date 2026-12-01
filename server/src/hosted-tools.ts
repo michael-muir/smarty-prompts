@@ -1,6 +1,7 @@
 // The app's own tools that every bot's AI gets, whatever runs it: the user's computer (#112), the user's other bots
-// (#131), the bot's routines (#33), its connected apps (#34) and the user's vault (#35). Defined once here; the built-in loop, Claude's MCP
-// server, Codex's dynamic tools and Cursor's MCP server (#114) wrap them.
+// (#131), the bot's routines (#33), its connected apps (#34) and the user's vault (#35, loop and Claude only).
+// Defined once here; the built-in loop, Claude's MCP server, Codex's dynamic tools and Cursor's MCP server (#114)
+// wrap them.
 import { callLocalTool, inputSchema, LOCAL_TOOLS, type LocalParam, type LocalToolDef } from "./local/tools.ts";
 
 export { inputSchema } from "./local/tools.ts";

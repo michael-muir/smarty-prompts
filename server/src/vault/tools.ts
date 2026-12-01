@@ -27,8 +27,9 @@ export const VAULT_TOOLS: readonly HostedTool[] = [
     description: () =>
       "Use an item from the user's vault: a login to sign in to a site, a payment card to pay on one, or contact " +
       "info to fill in a form. The user approves on a card (every time for a payment card). For a login or card, " +
-      "the secret parts become environment variables of the commands you run for the rest of this run, like " +
-      "$VAULT_GITHUB_PASSWORD; you get their names, never the values. Never print them or write them to a file.",
+      "the secret parts become environment variables, like VAULT_GITHUB_PASSWORD, of the commands you run for the " +
+      "rest of this run (with run_command, if you have it); the answer says how to write them. You get their " +
+      "names, never the values. Never print them or write them to a file.",
     params: {
       item: { type: "string", description: "The item's id or name, from list_vault.", required: true },
       site: {
