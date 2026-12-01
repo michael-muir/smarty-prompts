@@ -1,0 +1,181 @@
+// The gateway calls and streams every app shell offers the UI, by name, with their argument and result types.
+import { isLocalAction } from "../../../server/src/local/rules.ts";
+import type { SearchResult } from "../../../server/src/search.ts";
+import type { BotPatch, ProviderTest, UsageReport } from "../../client/src/gateway-client.ts";
+import type { StreamState } from "../../client/src/subscribe.ts";
+import type {
+  ApprovalDecision,
+  BotActivity,
+  BotComputerStatus,
+  CardAnswerIn,
+  CardKind,
+  CatalogEntry,
+  ComputerSettings,
+  ComputerStatus,
+  ConnectorChange,
+  Feedback,
+  LocalCardInput,
+  LocalExecution,
+  LocalGrants,
+  LocalStatus,
+  NewBot,
+  NewConnector,
+  NewRoom,
+  NewRoutine,
+  ProviderId,
+  ProviderSummary,
+  PublicBot,
+  PublicConnector,
+  PublicRoom,
+  PublicRoutine,
+  RoomChange,
+  RoutineChange,
+  TranscriptEntry,
+  VaultDetails,
+  VaultInput,
+  VaultItem,
+} from "./index.ts";
+
+const isString = (v: unknown): v is string => typeof v === "string";
+
+/** Every gateway call the renderer may make, by name. */
+export interface Calls {
+  listBots: { args: []; result: PublicBot[] };
+  /** Creates a bot on the main bot's model. */
+  createBot: { args: [input: NewBot]; result: PublicBot };
+  updateBot: { args: [botId: string, patch: BotPatch]; result: PublicBot };
+  /** Deletes the bot, its transcript and its computer. */
+  deleteBot: { args: [botId: string]; result: undefined };
+  transcript: { args: [botId: string, since: number]; result: TranscriptEntry[] };
+  /** Returns the id of the user entry the message became. With `threadId`, the message goes in that thread. */
+  sendMessage: {
+    args: [botId: string, text: string, clientNonce?: string, threadId?: string, cardKinds?: CardKind[]];
+    result: string;
+  };
+  /** Answers a widget or form card. */
+  answerCard: { args: [botId: string, entryId: string, answer: CardAnswerIn]; result: undefined };
+  interrupt: { args: [botId: string]; result: undefined };
+  /** Starts the bot's conversation over; the old one stays readable. */
+  startFresh: { args: [botId: string]; result: undefined };
+  /** Resumes a reply the app cut off, in the same conversation (#22). */
+  resumeRun: { args: [botId: string, runId: string, cardKinds?: CardKind[]]; result: undefined };
+  /** Rolls back to before one of the user's messages; returns its text. */
+  rollBack: { args: [botId: string, entryId: string]; result: string };
+  /** Adds or removes a reaction on a message; returns its reactions now. */
+  react: { args: [botId: string, entryId: string, emoji: string, on: boolean]; result: string[] };
+  /** Rates a bot message; null clears the rating. */
+  rate: { args: [botId: string, entryId: string, vote: Feedback | null]; result: undefined };
+  answerApproval: { args: [botId: string, entryId: string, decision: ApprovalDecision]; result: undefined };
+  answerChoice: { args: [botId: string, entryId: string, answer: string]; result: undefined };
+  listProviders: { args: []; result: ProviderSummary[] };
+  /** Each bot's latest message, and the messages that contain the query (#23). */
+  search: { args: [query: string]; result: SearchResult };
+  /** Token and cost totals for the last 7, 30 or 90 days. */
+  usage: { args: [days: number]; result: UsageReport };
+  /** Which kind of computer bots get (#100). */
+  computerStatus: { args: []; result: ComputerStatus };
+  /** A bot's computer, for its panel card (#107). */
+  botComputer: { args: [botId: string]; result: BotComputerStatus };
+  /** Connected apps (#34). */
+  listConnectors: { args: []; result: PublicConnector[] };
+  connectorCatalog: { args: []; result: CatalogEntry[] };
+  addConnector: { args: [input: NewConnector]; result: PublicConnector };
+  updateConnector: { args: [id: string, change: ConnectorChange]; result: PublicConnector };
+  removeConnector: { args: [id: string]; result: undefined };
+  refreshConnector: { args: [id: string]; result: PublicConnector };
+  /** Starts signing in: main opens the browser itself (an https page, or one on this computer). */
+  signInConnector: { args: [id: string]; result: { opened: true } | { ready: true } };
+  signOutConnector: { args: [id: string]; result: PublicConnector };
+  listRooms: { args: []; result: PublicRoom[] };
+  createRoom: { args: [input: NewRoom]; result: PublicRoom };
+  updateRoom: { args: [id: string, change: RoomChange]; result: PublicRoom };
+  deleteRoom: { args: [id: string]; result: undefined };
+  sendRoomMessage: {
+    args: [id: string, text: string, clientNonce: string, cardKinds: CardKind[]];
+    result: string;
+  };
+  interruptRoom: { args: [id: string]; result: undefined };
+  answerRoomApproval: { args: [id: string, entryId: string, decision: ApprovalDecision]; result: undefined };
+  answerRoomChoice: { args: [id: string, entryId: string, answer: string]; result: undefined };
+  answerRoomCard: { args: [id: string, entryId: string, answer: CardAnswerIn]; result: undefined };
+  listVault: { args: []; result: VaultItem[] };
+  vaultItem: { args: [id: string]; result: { item: VaultItem; details: VaultDetails } };
+  addVaultItem: { args: [input: VaultInput]; result: VaultItem };
+  updateVaultItem: { args: [id: string, input: VaultInput]; result: VaultItem };
+  removeVaultItem: { args: [id: string]; result: undefined };
+  /** Routines (#33): one bot's, or every bot's without an id. */
+  listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
+  createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };
+  updateRoutine: { args: [botId: string, routineId: string, change: RoutineChange]; result: PublicRoutine };
+  deleteRoutine: { args: [botId: string, routineId: string]; result: undefined };
+  runRoutine: { args: [botId: string, routineId: string]; result: undefined };
+  /** The live view is open: the computer isn't idle. */
+  touchBotComputer: { args: [botId: string]; result: undefined };
+  /** How long an idle computer waits before it sleeps. */
+  computerSettings: { args: []; result: ComputerSettings };
+  setComputerSettings: { args: [settings: ComputerSettings]; result: ComputerSettings };
+  /** Whether this computer's helper is connected to the gateway (#31). */
+  localStatus: { args: []; result: LocalStatus };
+  /** The standing rules for this computer, kept on it. */
+  localGrants: { args: []; result: LocalGrants };
+  setLocalExecution: { args: [execution: LocalExecution]; result: LocalGrants };
+  removeLocalRule: { args: [ruleId: string]; result: LocalGrants };
+  /**
+   * Answers a card asking to act on this computer. An allow is passed to the helper first (and, with `remember`, kept
+   * as a rule), so the request it lets through finds it there.
+   */
+  answerLocalApproval: {
+    args: [botId: string, entryId: string, decision: ApprovalDecision, card: LocalCardInput, remember: boolean];
+    result: undefined;
+  };
+  answerRoomLocalApproval: {
+    args: [
+      roomId: string,
+      botId: string,
+      entryId: string,
+      decision: ApprovalDecision,
+      card: LocalCardInput,
+      remember: boolean,
+    ];
+    result: undefined;
+  };
+  /** Wakes a bot's computer for the live view; its result carries the desktop's address and password. */
+  wakeBotComputer: { args: [botId: string]; result: BotComputerStatus };
+  listModels: { args: [provider: ProviderId]; result: string[] };
+  testProvider: { args: [provider: ProviderId, baseUrl?: string, cached?: boolean]; result: ProviderTest };
+  setKey: { args: [provider: ProviderId, key: string]; result: undefined };
+  deleteKey: { args: [provider: ProviderId]; result: undefined };
+}
+
+export type CallName = keyof Calls;
+
+/** Errors cross IPC as data: Electron would otherwise flatten them into "Error invoking remote method…". */
+export type CallResult<T> = { ok: true; value: T } | { ok: false; error: { message: string; status: number } };
+
+export type StreamEvent =
+  | { kind: "entry"; entry: TranscriptEntry }
+  /** Every bot's activity (activity streams only). */
+  | { kind: "activity"; bots: BotActivity[] }
+  | { kind: "state"; state: StreamState }
+  /** The connection dropped and will be retried. */
+  | { kind: "error"; message: string }
+  /** The stream stopped for good (closed, or refused by the gateway). */
+  | { kind: "ended"; error?: string };
+
+export type ConnectionInfo = { ok: true; url: string; spawned: boolean } | { ok: false; error: string };
+
+/** A local approval card's input: the action and the computer it's for. */
+export function isLocalCard(v: unknown): v is LocalCardInput {
+  if (!v || typeof v !== "object") return false;
+  const c = v as { local?: unknown; machine?: unknown };
+  const m = c.machine as Record<string, unknown> | null | undefined;
+  return (
+    isLocalAction(c.local) &&
+    !!m &&
+    typeof m === "object" &&
+    isString(m.name) &&
+    isString(m.platform) &&
+    isString(m.localRoot) &&
+    m.localRoot !== ""
+  );
+}

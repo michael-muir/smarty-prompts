@@ -1,8 +1,8 @@
 // What an approval card about the user's own computer (issue 31) says: its question, and the "Always allow" choice
 // with the rule it would make. Apart from React so it can be tested.
 
-import { isLocalCard } from "../../../../app/src/shared/ipc.ts";
 import { describeAction, LOCAL_TOOL, suggestRule } from "../../../../server/src/local/rules.ts";
+import { isLocalCard } from "../../../contracts/src/gateway-calls.ts";
 import type { EntryBody, LocalCardInput } from "../../../contracts/src/index.ts";
 
 type Approval = Extract<EntryBody, { kind: "approval" }>;

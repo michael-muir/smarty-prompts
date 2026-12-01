@@ -4,8 +4,8 @@ import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme } from "electron";
 import type { BotPatch } from "../../../packages/client/src/gateway-client.ts";
+import { type AppSettings, checkSettingsPatch, DEFAULT_SETTINGS } from "../../../packages/contracts/src/settings.ts";
 import { CHANNELS, checkCall, checkStreamOpen } from "../shared/ipc.ts";
-import { type AppSettings, checkSettingsPatch, DEFAULT_SETTINGS } from "../shared/settings.ts";
 import { ownPageCheck } from "./own-page.ts";
 import { frameOptions, platformFor } from "./platform/index.ts";
 import {

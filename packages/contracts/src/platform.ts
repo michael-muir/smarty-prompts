@@ -1,0 +1,55 @@
+// What an app shell (desktop, web, mobile) gives the UI. packages/ui reaches the gateway and the device only
+// through this, so each shell supplies one implementation.
+import type { CallName, CallResult, Calls, ConnectionInfo, StreamEvent } from "./gateway-calls.ts";
+import type { AppSettings } from "./settings.ts";
+import type { UpdateStatus } from "./updates.ts";
+
+/** The gateway as the UI sees it: named calls and streams. The shell holds the address and the token. */
+export interface GatewayPort {
+  call<K extends CallName>(name: K, ...args: Calls[K]["args"]): Promise<CallResult<Calls[K]["result"]>>;
+  connection(): Promise<ConnectionInfo>;
+  /** Streams a bot's transcript from after `since`. Returns a function that stops it. */
+  subscribe(botId: string, since: number, onEvent: (event: StreamEvent) => void): () => void;
+  /** Streams a group chat's entries, as subscribe does a bot's. */
+  subscribeRoom(roomId: string, since: number, onEvent: (event: StreamEvent) => void): () => void;
+  /** Streams which bots are running: a snapshot now and on every change. Returns a function that stops it. */
+  activity(onEvent: (event: StreamEvent) => void): () => void;
+}
+
+/** The app's own settings on this device: theme, onboarding and the like. */
+export interface LocalSettingsStore {
+  get(): Promise<AppSettings>;
+  /** Saves a change and returns the full settings; rejects if the change isn't valid. */
+  set(patch: Partial<AppSettings>): Promise<AppSettings>;
+  onChange(listener: (settings: AppSettings) => void): () => void;
+  /** Something outside the UI (a menu, a notice) asked to open Settings, on the updates page or the first. */
+  onOpen(listener: (page?: "updates") => void): () => void;
+}
+
+/** App updates, where the shell installs them itself (desktop). */
+export interface UpdateControls {
+  get(): Promise<UpdateStatus>;
+  /** Runs a check; its progress comes through onStatus. */
+  check(): Promise<void>;
+  /** Restarts to install a downloaded update, or opens the release page. False when there's none to install. */
+  install(): Promise<boolean>;
+  onStatus(listener: (status: UpdateStatus) => void): () => void;
+}
+
+/** The window around the UI, where there is one (desktop). */
+export interface WindowControls {
+  /** The window going into full screen or out of it. Returns a function that stops listening. */
+  onFullScreen(listener: (fullScreen: boolean) => void): () => void;
+}
+
+export interface Platform {
+  readonly kind: "desktop" | "web" | "mobile";
+  readonly gateway: GatewayPort;
+  /** The running app's version ("0.1.0-rc.2"). */
+  version(): Promise<string>;
+  /** The UI is up and listed the bots (the desktop smoke test waits for this). */
+  ready(botCount: number): void;
+  readonly settings: LocalSettingsStore;
+  readonly updates?: UpdateControls;
+  readonly window?: WindowControls;
+}

@@ -1,5 +1,5 @@
 // Which kind of update each system gets, and whether a release is newer (#46), apart from Electron for tests.
-import type { OffReason } from "../shared/updates.ts";
+import type { OffReason } from "../../../packages/contracts/src/updates.ts";
 
 /**
  * - `auto`: download in the background and install on quit (Windows, and Linux's AppImage).

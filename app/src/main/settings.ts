@@ -2,7 +2,7 @@
 // through a temporary file, so a crash mid-write can't leave half a file.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type AppSettings, parseSettings } from "../shared/settings.ts";
+import { type AppSettings, parseSettings } from "../../../packages/contracts/src/settings.ts";
 
 /** Copies a settings file saved under the app's old name, if there's one and nothing is saved under the new name. */
 export function adoptOldSettings(oldFile: string, newFile: string): void {

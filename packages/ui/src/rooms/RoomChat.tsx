@@ -1,15 +1,17 @@
 // A group chat (issue 37): its chat with each bot under its name, @ suggestions, and the room's menu.
+
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { AppSettings } from "../../../../app/src/shared/settings.ts";
 import type { StreamState } from "../../../client/src/subscribe.ts";
 import { TranscriptView } from "../../../client/src/transcript-view.ts";
 import type { CardAnswerIn, PublicBot, PublicRoom, TranscriptEntry } from "../../../contracts/src/index.ts";
+import type { AppSettings } from "../../../contracts/src/settings.ts";
 import { RENDERED_CARD_KINDS } from "../chat/Card.tsx";
 import type { RowContext } from "../chat/ChatRow.tsx";
 import { Composer } from "../chat/Composer.tsx";
 import { conversation, isConfirmed, type PendingMessage } from "../chat/rows.ts";
 import { Transcript } from "../chat/Transcript.tsx";
 import { call } from "../gateway.ts";
+import { platform } from "../platform.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 import { PopupMenu } from "../shell/PopupMenu.tsx";
@@ -53,7 +55,7 @@ export function RoomChat({
   const members = useMemo(() => roomBots(room, bots), [room, bots]);
 
   useEffect(() => {
-    return window.desktop.subscribeRoom(room.id, view.cursor, (event) => {
+    return platform().gateway.subscribeRoom(room.id, view.cursor, (event) => {
       if (event.kind === "entry") view.apply(event.entry);
       else if (event.kind === "state") {
         setStream(event.state);

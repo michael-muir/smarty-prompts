@@ -1,6 +1,6 @@
 // The small update pill above the composer (issue 136): download progress, then "Update ready" with Restart. It sits
 // in a zero-height row, so it floats just above the composer however tall that grows, and takes no room in the chat.
-import type { UpdatePill as Pill } from "../../../../app/src/shared/updates.ts";
+import type { UpdatePill as Pill } from "../../../contracts/src/updates.ts";
 
 export function UpdatePill({ pill, onAction, onHide }: { pill: Pill; onAction(): void; onHide(): void }) {
   return (

@@ -1,5 +1,6 @@
 // The app's main screen: the bot sidebar, the open bot's chat, and the bot panel. App owns what's shared between
 // them (the bots, the selection, every bot's activity, new replies, the panel); Chat owns one conversation.
+
 import {
   type ReactNode,
   type RefObject,
@@ -10,11 +11,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { ConnectionInfo } from "../../../app/src/shared/ipc.ts";
-import { type AppSettings, DEFAULT_SETTINGS } from "../../../app/src/shared/settings.ts";
-import { restartWarning, sidebarUpdate, type UpdateStatus, updatePill } from "../../../app/src/shared/updates.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
 import { TranscriptView } from "../../client/src/transcript-view.ts";
+import type { ConnectionInfo } from "../../contracts/src/gateway-calls.ts";
 import type {
   AvatarColor,
   AvatarShape,
@@ -26,6 +25,8 @@ import type {
   PublicRoom,
   TranscriptEntry,
 } from "../../contracts/src/index.ts";
+import { type AppSettings, DEFAULT_SETTINGS } from "../../contracts/src/settings.ts";
+import { restartWarning, sidebarUpdate, type UpdateStatus, updatePill } from "../../contracts/src/updates.ts";
 import { botColor } from "./bot-colors.ts";
 import { RENDERED_CARD_KINDS } from "./chat/Card.tsx";
 import type { RowContext } from "./chat/ChatRow.tsx";
@@ -34,6 +35,7 @@ import { conversation, isConfirmed, type PendingMessage, replyCounts, waitingThr
 import { Transcript } from "./chat/Transcript.tsx";
 import { call } from "./gateway.ts";
 import { Onboarding } from "./onboarding/Onboarding.tsx";
+import { platform } from "./platform.ts";
 import { RoomChat } from "./rooms/RoomChat.tsx";
 import { RoomDialog } from "./rooms/RoomDialog.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
@@ -114,7 +116,7 @@ export function App() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const info = await window.desktop.connection();
+      const info = await platform().gateway.connection();
       if (!live) return;
       setConnection(info);
       if (!info.ok) return;
@@ -122,7 +124,7 @@ export function App() {
       if (!live) return;
       setBots(list);
       setSelected((current) => current ?? list[0]?.id);
-      window.desktop.ready(list.length);
+      platform().ready(list.length);
       // Only labels for the panel: a failure here mustn't block the chat.
       call("listProviders").then(
         (p) => {
@@ -139,16 +141,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    window.desktop.version().then(setVersion, (err: unknown) => {
-      console.warn("Couldn't read the app's version:", err);
-      setVersion(null);
-    });
+    platform()
+      .version()
+      .then(setVersion, (err: unknown) => {
+        console.warn("Couldn't read the app's version:", err);
+        setVersion(null);
+      });
   }, []);
 
   useEffect(() => {
+    const updates = platform().updates;
+    if (!updates) return;
     let live = true;
-    const stop = window.desktop.updates.onStatus(setUpdateStatus);
-    window.desktop.updates.get().then(
+    const stop = updates.onStatus(setUpdateStatus);
+    updates.get().then(
       (s) => {
         if (live) setUpdateStatus(s);
       },
@@ -171,7 +177,8 @@ export function App() {
     installing.current = true;
     let started: boolean;
     try {
-      started = await window.desktop.updates.install();
+      // A shell without updates never shows an update to install.
+      started = (await platform().updates?.install()) ?? false;
     } catch (err) {
       console.warn("Couldn't start the update:", err);
       throw new Error("Couldn't start the update. Try again in a moment.");
@@ -207,16 +214,18 @@ export function App() {
   useEffect(() => setPillError(undefined), [updateStatus]);
 
   useEffect(() => {
-    window.desktop.settings.get().then(
-      (s) => {
-        setSettings(s);
-        setSettingsLoaded(true);
-      },
-      // Without them, onboarding stays off: better than asking someone who set up long ago.
-      (err: unknown) => console.warn("Couldn't read settings:", err),
-    );
-    const stopChange = window.desktop.settings.onChange(setSettings);
-    const stopOpen = window.desktop.settings.onOpen((page) =>
+    platform()
+      .settings.get()
+      .then(
+        (s) => {
+          setSettings(s);
+          setSettingsLoaded(true);
+        },
+        // Without them, onboarding stays off: better than asking someone who set up long ago.
+        (err: unknown) => console.warn("Couldn't read settings:", err),
+      );
+    const stopChange = platform().settings.onChange(setSettings);
+    const stopOpen = platform().settings.onOpen((page) =>
       setSettingsOpen((open) => (page ? { page } : (open ?? { page: "general" }))),
     );
     return () => {
@@ -227,7 +236,7 @@ export function App() {
 
   const changeSettings = useCallback(async (patch: Partial<AppSettings>) => {
     try {
-      setSettings(await window.desktop.settings.set(patch));
+      setSettings(await platform().settings.set(patch));
       setSettingsError(undefined);
     } catch (err) {
       setSettingsError(`Couldn't save the setting: ${message(err)}`);
@@ -238,7 +247,7 @@ export function App() {
   const endOnboarding = useCallback(async () => {
     setSettingsOpen(undefined); // a Settings shortcut pressed during the flow mustn't pop up over the chat
     try {
-      setSettings(await window.desktop.settings.set({ onboarded: true }));
+      setSettings(await platform().settings.set({ onboarded: true }));
     } catch (err) {
       console.error("Couldn't save that onboarding is done:", err);
       setSettings((s) => ({ ...s, onboarded: true }));
@@ -259,7 +268,7 @@ export function App() {
   }, []);
   useEffect(() => {
     if (!connected) return;
-    return window.desktop.activity((event) => {
+    return platform().gateway.activity((event) => {
       if (event.kind === "activity") {
         const before = activityNow.current;
         activityNow.current = event.bots;
@@ -786,7 +795,7 @@ function Chat({
 
   useEffect(() => {
     // Resume from what's already held, so a re-subscribe (StrictMode, a reload of this view) repeats nothing.
-    return window.desktop.subscribe(bot.id, view.cursor, (event) => {
+    return platform().gateway.subscribe(bot.id, view.cursor, (event) => {
       if (event.kind === "entry") {
         view.apply(event.entry);
       } else if (event.kind === "state") {

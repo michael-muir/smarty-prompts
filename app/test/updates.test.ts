@@ -2,8 +2,6 @@
 // events and the user's presses into statuses.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UpdateController, type UpdateDeps } from "../src/main/update-controller.ts";
-import { offReason } from "../src/main/update-plan.ts";
 import {
   restartWarning,
   sidebarUpdate,
@@ -11,7 +9,9 @@ import {
   updateButton,
   updatePill,
   updateText,
-} from "../src/shared/updates.ts";
+} from "../../packages/contracts/src/updates.ts";
+import { UpdateController, type UpdateDeps } from "../src/main/update-controller.ts";
+import { offReason } from "../src/main/update-plan.ts";
 
 const MIN = 60_000;
 
