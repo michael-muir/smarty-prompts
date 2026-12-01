@@ -8,8 +8,6 @@
 A desktop agent app, its interface modeled on Grok Bot's, where each bot can run on a different model
 backend: Claude, OpenAI-compatible APIs (OpenAI, xAI, OpenRouter), local models (Ollama, LM Studio) or Gemini.
 
-Created in [T3 Code](https://t3.codes).
-
 ![SmartyPrompts with five bots in the sidebar: Nova's chat plans a trip to Lisbon, with its steps, a day-by-day table and a packing list from another bot, and Nova's panel shows it runs on Claude.](assets/screenshot.png)
 
 ## Repository layout
