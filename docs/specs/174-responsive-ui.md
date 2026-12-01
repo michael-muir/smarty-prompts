@@ -6,18 +6,18 @@ Design: TRD §2.8, `design/source/mobile/` · References: `reference/screens/mob
 ## Goal
 
 The same `packages/ui` screens work on a phone and in a narrow window, as the reference screens show, so the web and
-mobile shells can use them. The desktop at 1100px and wider doesn't change at all.
+mobile shells can use them. The desktop at 1000px and wider doesn't change at all (owner's choice: the desktop review captures are 1040px wide).
 
 ## Scope
 
 - In: the layout rules from `design/source/mobile/mobile.css` and the phone controls from `extras.js` as real
   component code in `packages/ui`:
-  - breakpoint tokens `--bp-phone: 640px` and `--bp-desktop: 1100px`, with matching TypeScript constants
+  - breakpoint tokens `--bp-phone: 640px` and `--bp-desktop: 1000px`, with matching TypeScript constants
   - phone (< 640px): the rail as a drawer opened from a menu button in the chat header; the bot panel and Settings
     full screen; the bot menu and the new-bot dialog as bottom sheets; message actions (reactions, reply in a thread,
     copy, edit, delete: whichever the row already offers) in a bottom sheet opened by a long press; the composer
     above the safe area; phone onboarding spacing
-  - narrow (640–1099px): the rail stays, the bot panel slides over the chat instead of narrowing it
+  - narrow (640–999px): the rail stays, the bot panel slides over the chat instead of narrowing it
   - review captures at 390×844 and 820×1180 beside the matching reference screens
 - Out (and where it goes):
   - "Where should your bots run?" onboarding step (the first-run choice issue, P-PLAT-2) and the full-screen bot
@@ -28,11 +28,11 @@ mobile shells can use them. The desktop at 1100px and wider doesn't change at al
 ## Design
 
 - **Breakpoints.** CSS custom properties can't be used inside `@media`, so the tokens live in `tokens.css` as the
-  documented source, `packages/ui/src/theme/breakpoints.ts` exports `PHONE_MAX = 639` and `DESKTOP_MIN = 1100`
+  documented source, `packages/ui/src/theme/breakpoints.ts` exports `BP_PHONE = 640` and `BP_DESKTOP = 1000`
   plus `useLayout(): "phone" | "narrow" | "desktop"` (a `matchMedia` hook), and a test checks the CSS media queries
   and the constants agree with the tokens.
 - **CSS.** Each rule moves into the stylesheet of the component it styles (`shell.css`, `chat.css`, settings,
-  onboarding), inside `@media (max-width: 639px)` or `@media (min-width: 640px) and (max-width: 1099px)`. Nothing
+  onboarding), inside `@media (max-width: 639px)` or `@media (min-width: 640px) and (max-width: 999px)`. Nothing
   outside those queries changes, so desktop rendering stays byte for byte the same. Colors, spacing and type come
   from tokens; `prefers-reduced-motion` turns the drawer and sheet transitions off.
 - **Drawer.** `App` keeps `drawerOpen`; a `PhoneMenuButton` in the chat header (hidden above 639px with
@@ -61,7 +61,7 @@ mobile shells can use them. The desktop at 1100px and wider doesn't change at al
 
 | Acceptance criterion | Shown by |
 | --- | --- |
-| Breakpoint tokens | `breakpoints.test.ts`: tokens, constants and every `@media` width in `packages/ui` agree; `layoutFor` edges (639, 640, 1099, 1100) |
+| Breakpoint tokens | `breakpoints.test.ts`: tokens, constants and every `@media` width in `packages/ui` agree; `layoutFor` edges (639, 640, 999, 1000) |
 | Drawer, sheets, long press | `long-press.test.ts` (fires after the hold, cancels on move or early release, ignores mouse, suppresses the click); review captures |
 | Phone and narrow layouts match the references | Manual: the new captures beside `reference/screens/mobile` and `narrow` in `review/out/index.html`, differences noted in the PR |
 | Desktop unchanged | Manual: the 30 existing captures byte-identical to `main`'s (`cmp`) |

@@ -10,7 +10,7 @@
   /* ---- Layout breakpoints (#174). @media can't read these: the stylesheets and theme/breakpoints.ts write the same
      widths out, and breakpoints.test.ts keeps them in step. ---- */
   --bp-phone: 640px; /* narrower is a phone */
-  --bp-desktop: 1100px; /* from here, the desktop layout */
+  --bp-desktop: 1000px; /* from here, the desktop layout */
 
   /* ---- Surfaces ---- */
   --color-app: #121212; /* window background */

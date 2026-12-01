@@ -432,7 +432,7 @@ textarea {
   white-space: nowrap;
 }
 
-/* ---------- Phones and narrow windows (#174). Widths: tokens.css's --bp-phone (640px), --bp-desktop (1100px). ---------- */
+/* ---------- Phones and narrow windows (#174). Widths: tokens.css's --bp-phone (640px), --bp-desktop (1000px). ---------- */
 
 /* The menu button and the drawer's scrim exist only on phones; wider windows keep the rail. */
 .phone-menu-button,
@@ -490,7 +490,7 @@ textarea {
   }
 }
 
-@media (min-width: 640px) and (max-width: 1099px) {
+@media (min-width: 640px) and (max-width: 999px) {
   /* The rail stays; the bot panel slides over the chat instead of narrowing it. */
   .shell[data-panel="open"] {
     grid-template-columns: var(--size-sidebar) minmax(0, 1fr);

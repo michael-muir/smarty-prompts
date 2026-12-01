@@ -1148,7 +1148,7 @@
   }
 }
 
-@media (min-width: 640px) and (max-width: 1099px) {
+@media (min-width: 640px) and (max-width: 999px) {
   .bot-panel {
     position: fixed;
     inset: 0 0 0 auto;

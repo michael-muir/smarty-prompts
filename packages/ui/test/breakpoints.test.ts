@@ -32,11 +32,11 @@ test("breakpoints: every @media width is one of the breakpoints' edges", () => {
   assert.deepEqual(odd, []);
 });
 
-test("breakpoints: phone below 640, narrow up to 1099, desktop from 1100", () => {
+test("breakpoints: phone below 640, narrow up to 999, desktop from 1000", () => {
   assert.equal(layoutFor(390), "phone");
   assert.equal(layoutFor(639), "phone");
   assert.equal(layoutFor(640), "narrow");
-  assert.equal(layoutFor(1099), "narrow");
-  assert.equal(layoutFor(1100), "desktop");
-  assert.equal(layoutFor(1040), "narrow");
+  assert.equal(layoutFor(999), "narrow");
+  assert.equal(layoutFor(1000), "desktop");
+  assert.equal(layoutFor(1040), "desktop");
 });

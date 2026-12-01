@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 /** --bp-phone: a window narrower than this is a phone. */
 export const BP_PHONE = 640;
 /** --bp-desktop: from this width the desktop layout, unchanged. */
-export const BP_DESKTOP = 1100;
+export const BP_DESKTOP = 1000;
 
 export type Layout = "phone" | "narrow" | "desktop";
 
