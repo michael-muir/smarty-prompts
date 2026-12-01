@@ -70,7 +70,8 @@ inputs. In order:
    request must also carry `X-SmartyPrompts: 1` (a header a cross-site form can't add) and pass the existing origin
    check. The cookie is `HttpOnly; SameSite=Strict; Path=/; Secure` (Secure dropped only on loopback HTTP).
 4. Otherwise 401, except the routes that make credentials: `POST /auth/setup` (only while there is no account,
-   and only from loopback), `POST /auth/sign-in`, `POST /pairing/redeem`, and `GET /health`.
+   and only from loopback), `POST /auth/sign-in` and `POST /pairing/redeem`. (`GET /health` keeps needing credentials when a token or an
+   account is set: the desktop app relies on it to tell a gateway that isn't its own.)
 
 Local mode (FR-GW-6): with no account, steps 1 and 2 still work (the desktop app and devices it paired) and nothing
 else does. Without `GATEWAY_TOKEN` and without accounts the gateway stays loopback-only and open to loopback as

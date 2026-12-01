@@ -68,7 +68,6 @@ test("access: local mode is the open loopback gateway only while there's no toke
   assert.equal(decideAccess({ ...base, launchTokenSet: true }).allowed, false);
   assert.equal(decideAccess({ ...base, accountsExist: true }).allowed, false);
   for (const [method, path] of [
-    ["GET", "/health"],
     ["POST", "/auth/sign-in"],
     ["POST", "/auth/setup"],
     ["POST", "/pairing/redeem"],

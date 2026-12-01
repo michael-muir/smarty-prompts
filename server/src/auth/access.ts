@@ -33,7 +33,6 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The routes that make credentials, open to anyone; each checks its own conditions. */
 export function isPublicRoute(method: string, path: string): boolean {
-  if (method === "GET" && path === "/health") return true;
   if (method !== "POST") return false;
   return path === "/auth/setup" || path === "/auth/sign-in" || path === "/pairing/redeem";
 }
@@ -41,7 +40,7 @@ export function isPublicRoute(method: string, path: string): boolean {
 export function decideAccess(i: AccessInput): Access {
   if (i.launchTokenMatches) return { allowed: true, who: { kind: "launch" } };
   if (i.deviceSession) return { allowed: true, who: { kind: "session", session: i.deviceSession } };
-  // A wrong bearer token is an error everywhere, /health too: that's how the app tells a gateway isn't its own.
+  // A wrong bearer token is an error everywhere, even on the public routes.
   if (i.bearerGiven) return { allowed: false, status: 401, error: "Unauthorized" };
   if (i.cookieSession) {
     if (SAFE.has(i.method) || i.csrfHeader)

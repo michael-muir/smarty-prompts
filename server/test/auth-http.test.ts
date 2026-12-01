@@ -190,9 +190,10 @@ test("auth http: the launch token pairs a device with no account; removing it en
   });
 });
 
-test("auth http: a wrong bearer token is refused, /health too, as the app expects", async () => {
+test("auth http: /health needs credentials, as the app expects: it tells a gateway that isn't its own", async () => {
   await withGateway({ token: "launch" }, async (base) => {
     assert.equal((await fetch(`${base}/health`, { headers: { authorization: "Bearer nope" } })).status, 401);
-    assert.equal((await fetch(`${base}/health`)).status, 200);
+    assert.equal((await fetch(`${base}/health`)).status, 401);
+    assert.equal((await fetch(`${base}/health`, { headers: { authorization: "Bearer launch" } })).status, 200);
   });
 });
