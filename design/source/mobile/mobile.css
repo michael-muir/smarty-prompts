@@ -1,0 +1,311 @@
+/* Proposed phone and narrow-window layout, laid over the desktop app's own CSS for reference captures (Phase 7). */
+
+/* The menu button exists only on phones; wider windows keep the rail. */
+.phone-menu-button {
+  display: none;
+}
+
+/* ---------- Phone: under 640px ---------- */
+@media (max-width: 639px) {
+  /* One column: the chat. The rail and the bot panel float over it. */
+  .shell,
+  .shell[data-panel="open"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The rail becomes a drawer, opened from the header's menu button. */
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(320px, 84vw);
+    padding: var(--space-4) var(--space-3);
+    transform: translateX(-100%);
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+  .shell[data-drawer] .sidebar {
+    transform: none;
+  }
+  .shell[data-drawer] .chat::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: var(--color-scrim);
+  }
+
+  /* In the drawer a tile is a row: the face and the bot's name. */
+  .sidebar {
+    align-items: stretch;
+  }
+  .sidebar-top {
+    place-items: center start;
+  }
+  .sidebar .bot-list {
+    align-items: stretch;
+    width: 100%;
+  }
+  .sidebar .bot-list > li {
+    width: 100%;
+  }
+  .sidebar .bot-tile {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding: 0 var(--space-2-5);
+  }
+  .sidebar .bot-tile::after {
+    content: attr(title);
+    font: inherit;
+    font-size: var(--font-size-md, 15px);
+    color: var(--color-text);
+    text-align: left;
+  }
+  .sidebar .tile-badge {
+    right: auto;
+    left: calc(var(--space-3) + 24px);
+  }
+  .sidebar-bottom {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-2);
+  }
+
+  /* Header: menu button on the left, the name pill stays centered. */
+  .chat-header {
+    position: relative;
+  }
+  .phone-menu-button {
+    position: absolute;
+    left: var(--space-3);
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: var(--size-control);
+    height: var(--size-control);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-fill);
+    color: var(--color-text);
+  }
+
+  /* A row may use most of the width. Hover actions and the time column move to the long-press sheet. */
+  .row-content {
+    max-width: 85%;
+  }
+  .chat-row .row-actions,
+  .chat-row .row-time {
+    display: none;
+  }
+
+  /* The composer sits above the home indicator. */
+  .composer {
+    margin: 0 var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The bot panel and Settings take the whole screen. */
+  .bot-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    width: auto;
+    max-width: none;
+    border: 0;
+  }
+  .settings-scrim {
+    padding: 0;
+  }
+  .settings-dialog {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  .settings-content {
+    padding: var(--space-6) var(--space-4);
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    width: auto;
+    border-right: 0;
+    border-bottom: var(--size-hairline) solid var(--color-border);
+    padding: var(--space-2) var(--space-3);
+    scrollbar-width: none;
+  }
+  .settings-nav-item {
+    flex: none;
+  }
+
+  /* Menus and small dialogs become bottom sheets. */
+  .bot-menu,
+  .create-bot-dialog {
+    z-index: 60;
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ---------- Narrow windows and tablets: 640px to 1099px ---------- */
+@media (min-width: 640px) and (max-width: 1099px) {
+  /* The rail stays; the bot panel slides over the chat instead of narrowing it. */
+  .shell[data-panel="open"] {
+    grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+  }
+  .bot-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 50;
+    box-shadow: var(--shadow-panel, 0 0 0 var(--size-hairline) var(--color-border));
+  }
+}
+
+/* ---------- Phone onboarding ---------- */
+@media (max-width: 639px) {
+  .onboarding {
+    padding: var(--space-8) var(--space-4) var(--space-6);
+    overflow-x: hidden;
+  }
+  .onboarding-step,
+  .onboarding-form {
+    width: 100%;
+    min-width: 0;
+  }
+  .onboarding-wordmark {
+    font-size: var(--text-2xl);
+  }
+  .onboarding-tagline {
+    font-size: var(--text-md, var(--text-sm));
+    text-align: center;
+  }
+}
+
+/* ---------- Phone sheets (message actions) ---------- */
+@media (max-width: 639px) {
+  .message-sheet {
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-surface);
+  }
+  .sheet-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: var(--color-scrim);
+  }
+  .sheet-reactions {
+    display: flex;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-3);
+  }
+  .sheet-reaction {
+    width: var(--size-control);
+    height: var(--size-control);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-fill);
+    font-size: 18px;
+  }
+}
+
+/* ---------- New screens (Phase 7), at every width ---------- */
+.server-choice .choice {
+  align-items: flex-start;
+  text-align: left;
+}
+.server-choice-title {
+  display: block;
+  color: var(--color-text);
+}
+.server-choice-note {
+  display: block;
+  margin-top: var(--space-0-5);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.phone-computer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-app);
+}
+.phone-computer-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.phone-computer-top .avatar {
+  width: var(--size-avatar-sm);
+  height: var(--size-avatar-sm);
+}
+.phone-computer-title {
+  flex: 1;
+  color: var(--color-text);
+  font-weight: 600;
+}
+.phone-computer .computer-view-screen {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+}
+.phone-computer .computer-view-screen {
+  background: transparent;
+}
+.phone-computer .phone-desktop {
+  height: auto;
+}
+.phone-desktop {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-lg);
+  background: var(--color-fill-strong);
+}
+.phone-desktop-window {
+  width: 86%;
+  height: 78%;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.phone-desktop-bar {
+  height: 14%;
+  background: var(--color-fill-strong);
+}
+.phone-desktop-page {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.phone-desktop-page span {
+  height: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-fill-strong);
+}
+.phone-desktop-page span:nth-child(2) {
+  width: 70%;
+}
+.phone-desktop-page span:nth-child(3) {
+  width: 45%;
+}
+.phone-computer-note {
+  margin: 0 var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
