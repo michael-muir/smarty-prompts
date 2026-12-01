@@ -1,0 +1,53 @@
+/* Settings › Vault (#35): the bar of tabs, search and New item; the list; the item dialog's paired fields. */
+
+.vault-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.usage-periods.vault-tabs {
+  margin: 0;
+}
+
+.vault-count {
+  color: var(--color-text-tertiary);
+}
+
+.vault-search {
+  flex: 1 1 0;
+  width: auto;
+}
+
+.vault-open {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2-5);
+}
+
+.vault-kind {
+  flex-shrink: 0;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  color: var(--color-text-secondary);
+}
+
+.vault-pair {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.vault-pair > * {
+  flex: 1 1 0;
+}
+
+.vault-address {
+  gap: var(--space-2);
+}
+
+.vault-delete {
+  margin-inline-end: auto;
+  color: var(--color-danger-text);
+}

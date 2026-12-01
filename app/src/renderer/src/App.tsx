@@ -42,6 +42,7 @@ import { RoutinesPage } from "./settings/RoutinesPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
 import { UpdatesPage } from "./settings/UpdatesPage.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
+import { VaultPage } from "./settings/VaultPage.tsx";
 import { Avatar } from "./shell/Avatar.tsx";
 import { ConfirmDialog, DeleteBotDialog } from "./shell/BotMenu.tsx";
 import { BotPanel, PANEL_ID } from "./shell/BotPanel.tsx";
@@ -627,6 +628,8 @@ export function App() {
             <PermissionsPage />
           ) : settingsOpen.page === "apps" ? (
             <ConnectorsPage bots={bots} />
+          ) : settingsOpen.page === "vault" ? (
+            <VaultPage bots={bots} />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
           ) : settingsOpen.page === "usage" ? (

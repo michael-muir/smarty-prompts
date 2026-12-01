@@ -54,6 +54,12 @@ const HANDLERS: Handlers = {
   updateConnector: (c, [id, change]) => c.updateConnector(id, change),
   removeConnector: (c, [id]) => done(c.removeConnector(id)),
   refreshConnector: (c, [id]) => c.refreshConnector(id),
+  // The vault (#35): passed on as they are; nothing here logs them.
+  listVault: (c) => c.listVault(),
+  vaultItem: (c, [id]) => c.vaultItem(id),
+  addVaultItem: (c, [input]) => c.addVaultItem(input),
+  updateVaultItem: (c, [id, input]) => c.updateVaultItem(id, input),
+  removeVaultItem: (c, [id]) => done(c.removeVaultItem(id)),
   signInConnector: async (c, [id], d) => {
     const r = await c.signInConnector(id);
     if (!("authorizeUrl" in r)) return { ready: true };

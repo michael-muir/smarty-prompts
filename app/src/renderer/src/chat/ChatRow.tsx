@@ -13,6 +13,7 @@ import {
 import { routineCardView, routineLabel } from "../routines/routine-form.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { type MenuItem, PopupMenu, ReactionPicker } from "../shell/PopupMenu.tsx";
+import { vaultCardView } from "../vault/vault-view.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Card } from "./Card.tsx";
 import { ChoiceCard } from "./ChoiceCard.tsx";
@@ -164,8 +165,9 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
           />
         );
       }
-      // A routine tool's card (issue 33) reads as its question, with what the routine will do under it.
-      const routine = routineCardView(b);
+      // A routine tool's card (issue 33) reads as its question, with what the routine will do under it; so does a
+      // vault card (issue 35), with the bot's reason and what it will get.
+      const routine = routineCardView(b) ?? vaultCardView(b);
       return (
         <ApprovalCard
           body={b}
