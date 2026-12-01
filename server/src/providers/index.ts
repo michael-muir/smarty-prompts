@@ -11,7 +11,7 @@ import { CursorProvider } from "./cursor.ts";
 import { FakeProvider } from "./fake.ts";
 import { geminiProvider } from "./gemini.ts";
 import { OPENAI_PRESETS, openAICompatibleProvider } from "./openai-compatible.ts";
-import { piPreset } from "./pi-presets.ts";
+import { type PiPresetOptions, type PresetDirectory, piPreset, presetResolver } from "./pi-presets.ts";
 
 export type ProviderRegistry = Map<ProviderId, AgentProvider>;
 
@@ -21,9 +21,9 @@ export function defaultProviders(
   env: NodeJS.ProcessEnv = process.env,
 ): ProviderRegistry {
   const sessions = new SessionStore(dataDir);
-  const apiProviders: AgentProvider[] = [
-    ...OPENAI_PRESETS.map((preset) =>
-      piPreset({
+  const presets: PiPresetOptions[] = [
+    ...OPENAI_PRESETS.map(
+      (preset): PiPresetOptions => ({
         id: preset.id,
         // OpenAI's own API is "openai"; the others speak its Chat Completions dialect.
         kind: preset.id === "openai" ? "openai" : "openai-compatible",
@@ -36,7 +36,7 @@ export function defaultProviders(
         dataDir,
       }),
     ),
-    piPreset({
+    {
       id: "gemini",
       kind: "google",
       baseUrl: env.GEMINI_BASE_URL || GEMINI_BASE_URL,
@@ -46,8 +46,11 @@ export function defaultProviders(
       keyEnv: "GEMINI_API_KEY",
       legacy: geminiProvider(sessions, env, credentials),
       dataDir,
-    }),
+    },
   ];
+  // One directory of every Pi preset, so a bot's model roles can name another provider's model (#165).
+  const directory: PresetDirectory = new Map(presets.map((o) => [o.id, presetResolver(o)]));
+  const apiProviders = presets.map((o) => piPreset(o, directory));
   const providers: AgentProvider[] = [
     new ClaudeProvider(undefined, () => credentials.key("claude")),
     ...apiProviders,

@@ -271,6 +271,10 @@ export interface Bot {
   threadSessions?: Record<string, ConversationSession>;
   /** Names of the secrets the user gave this bot (#20); the values are in the OS keychain, never here. */
   secretNames?: string[];
+  /** Model roles for this bot (#165), over the account's. Pi-backed bots only. */
+  roles?: Partial<ModelRoles>;
+  /** "automatic": the approval model decides tool approvals, asking the user only when it isn't sure (#165). */
+  approvals?: ApprovalMode;
 }
 
 /** Where one conversation (the main one, or a thread) stands with its provider. */
@@ -348,6 +352,9 @@ export interface RunRequest {
   room?: RoomAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
+  /** Model roles for this run (#165): the account's, under the bot's, under the routine's. */
+  roles?: Partial<ModelRoles>;
+  approvals?: ApprovalMode;
   signal: AbortSignal;
 }
 
@@ -365,7 +372,9 @@ export type ProviderEvent =
   /** The complete text of one block (replaces anything streamed so far). */
   | { type: "text"; blockId: string; text: string }
   | { type: "tool_start"; toolUseId: string; tool: string; summary: string }
-  | { type: "tool_end"; toolUseId: string; ok: boolean };
+  | { type: "tool_end"; toolUseId: string; ok: boolean }
+  /** A line for the transcript from the provider, such as a switch to a fallback model (#165). */
+  | { type: "notice"; text: string };
 
 export interface ApprovalRequest {
   tool: string;
@@ -610,6 +619,8 @@ export interface Routine {
   /** The latest scheduled time dealt with: times at or before it never fire (no backfill, missed times run once). */
   lastDueAt: number;
   lastRun?: { at: number; trigger: RoutineTrigger; runId: string; late?: true };
+  /** Model roles for this routine's runs (#165), over the bot's. */
+  roles?: Partial<ModelRoles>;
 }
 
 /** A routine as the API shows it: its schedule in words, when it next runs, and its webhook's URL (never to a model). */
@@ -921,3 +932,22 @@ export interface PairingOffer {
   /** smartyprompts://pair?gateway=<url>&code=<code>, for the QR code. */
   url: string;
 }
+
+/** A model for a role (#165): one of a provider's models, with an optional thinking level. */
+export interface ModelRef {
+  provider: ProviderId;
+  model: string;
+  thinking?: "off" | "low" | "medium" | "high";
+}
+
+/**
+ * Model roles (#165): the main model and its fallbacks in order, the approval model (used when approvals are
+ * automatic), and the computer-use models (for a main model that can't read images).
+ */
+export interface ModelRoles {
+  main: ModelRef[];
+  approval?: ModelRef;
+  computerUse?: ModelRef[];
+}
+
+export type ApprovalMode = "ask" | "automatic";
