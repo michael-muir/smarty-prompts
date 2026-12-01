@@ -5,6 +5,7 @@ import type {
   ProviderSummary,
   PublicBot,
   PublicConnector,
+  PublicRoom,
   PublicRoutine,
   TranscriptEntry,
   VaultDetails,
@@ -334,6 +335,25 @@ const vaultCard: readonly TranscriptEntry[] = [
     },
     state: "pending",
   }),
+];
+
+/** A group chat (issue 37) of the two review bots. */
+export const REVIEW_ROOMS: readonly PublicRoom[] = [
+  { id: "room-trip", name: "Trip planning", botIds: ["smarty", "nova"], leadId: "smarty", createdAt: 0, working: null },
+];
+
+const spoke = (id: string, speaker: string, text: string): TranscriptEntry => ({
+  ...entry(id, { kind: "assistant_text", text, streaming: false }),
+  speaker,
+});
+
+const roomChat: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "We have three days in Portugal in May. Where should we go?" }),
+  spoke("e2", "smarty", "Lisbon makes a good base: easy trains, and day trips to Sintra and Cascais."),
+  entry("e3", { kind: "notice", text: "SmartyPrompt asked Nova to answer." }),
+  spoke("e4", "nova", "If you'd like the coast, add a night in Porto. The train from Lisbon takes under 3 hours."),
+  entry("e5", { kind: "user_message", text: "@Nova can you price the train for two?" }),
+  spoke("e6", "nova", "About €50 return each in second class, booked a week ahead."),
 ];
 
 const chatStart = ".name-pill";
@@ -694,6 +714,34 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [],
     start: chatStart,
     until: ".card",
+  },
+  {
+    id: "room-chat",
+    title: "A group chat",
+    reference: null,
+    note: "Issue 37, our own design: each bot's replies under its name and face, and a hand-off notice.",
+    onboarded: true,
+    entries: roomChat,
+    steps: [
+      { kind: "press", selector: ".room-tile" },
+      { kind: "wait", selector: ".room-speaker" },
+    ],
+    start: chatStart,
+    until: ".room-speaker",
+  },
+  {
+    id: "room-new",
+    title: "New group chat",
+    reference: null,
+    note: "Issue 37: a name, 2 to 8 bots, and the lead who answers when nobody is mentioned.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "press", selector: "[aria-label='New group chat']" },
+      { kind: "wait", selector: ".room-bots" },
+    ],
+    start: chatStart,
+    until: ".room-bots",
   },
   {
     id: "local-approval",

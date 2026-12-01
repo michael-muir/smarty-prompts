@@ -1,7 +1,9 @@
 // The bot sidebar: the working button, the main and pinned bots, a divider, the other bots, each bot's menu, and
 // the connection status.
+import { roomBots, roomLabel } from "../rooms/room-view.ts";
+import "../rooms/rooms.css";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { BotActivity, PublicBot } from "../../../../../server/src/types.ts";
+import type { BotActivity, PublicBot, PublicRoom } from "../../../../../server/src/types.ts";
 import { botColor } from "../bot-colors.ts";
 import { UPDATE_ICON } from "../settings/UpdatesPage.tsx";
 import { Avatar } from "./Avatar.tsx";
@@ -37,8 +39,19 @@ export function Sidebar({
   onMenuAction,
   refocus,
   onRefocus,
+  rooms = [],
+  selectedRoom,
+  onSelectRoom,
+  onNewRoom,
 }: {
   bots: readonly PublicBot[];
+  /** Group chats (issue 37), under the bots. */
+  rooms?: readonly PublicRoom[];
+  /** The open group chat, if one is open instead of a bot's chat. */
+  selectedRoom?: string;
+  onSelectRoom?(roomId: string): void;
+  /** Opens New group chat; the button shows when given. */
+  onNewRoom?(): void;
   selected: string | undefined;
   activity: readonly BotActivity[];
   unread: ReadonlySet<string>;
@@ -134,6 +147,29 @@ export function Sidebar({
         {top.map(tile)}
         {rest.length > 0 && <li className="bot-divider" aria-hidden="true" />}
         {rest.map(tile)}
+        {rooms.length > 0 && <li className="bot-divider" aria-hidden="true" />}
+        {rooms.map((room) => (
+          <li key={room.id}>
+            <button
+              type="button"
+              className="bot-tile room-tile"
+              data-room-id={room.id}
+              aria-current={room.id === selectedRoom ? "page" : undefined}
+              aria-label={roomLabel(room, bots)}
+              title={room.name}
+              onClick={() => onSelectRoom?.(room.id)}
+            >
+              <span className="room-faces" aria-hidden="true">
+                {roomBots(room, bots)
+                  .slice(0, 2)
+                  .map((b) => (
+                    <Avatar key={b.id} avatar={b.avatar} size="small" botId={b.id} />
+                  ))}
+              </span>
+              {room.working && <span className="tile-badge" data-badge="running" aria-hidden="true" />}
+            </button>
+          </li>
+        ))}
       </ul>
       {menu && menuBot && (
         <BotMenu
@@ -185,6 +221,25 @@ export function Sidebar({
             <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
           </svg>
         </button>
+        {onNewRoom && bots.length >= 2 && (
+          <button
+            type="button"
+            className="sidebar-icon-button"
+            aria-label="New group chat"
+            title="New group chat"
+            onClick={onNewRoom}
+          >
+            <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path
+                d="M6 7.5a2 2 0 100-4 2 2 0 000 4zM2 13c.4-2 2-3 4-3s3.6 1 4 3M11 4.5a1.7 1.7 0 110 3.4M12 10c1.2.3 2 1.3 2.2 2.6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        )}
         {hiddenCount > 0 && (
           <button
             type="button"

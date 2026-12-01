@@ -20,13 +20,15 @@ function openStream(open: StreamTopic, onEvent: (event: StreamEvent) => void): (
   };
 }
 
-type StreamTopic = { topic: "transcript"; botId: string; since: number } | { topic: "activity" };
+type StreamTopic = { topic: "transcript"; botId: string; since: number; room?: true } | { topic: "activity" };
 
 const api: DesktopApi = {
   call: (name, ...args) => ipcRenderer.invoke(CHANNELS.call, name, args),
   connection: () => ipcRenderer.invoke(CHANNELS.connection),
   version: () => ipcRenderer.invoke(CHANNELS.version),
   subscribe: (botId, since, onEvent) => openStream({ topic: "transcript", botId, since }, onEvent),
+  subscribeRoom: (roomId, since, onEvent) =>
+    openStream({ topic: "transcript", botId: roomId, since, room: true }, onEvent),
   activity: (onEvent) => openStream({ topic: "activity" }, onEvent),
   ready: (botCount) => ipcRenderer.send(CHANNELS.ready, botCount),
   settings: {

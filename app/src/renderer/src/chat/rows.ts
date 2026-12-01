@@ -29,6 +29,8 @@ export type Row =
       resumable?: boolean;
       /** The hover actions this row offers. */
       actions?: RowActions;
+      /** In a group chat (issue 37): the bot that starts speaking here, shown with its name and face. */
+      speaker?: string;
     }
   | { type: "thinking"; key: string; side: "bot"; group: GroupPos; gap: Gap };
 
@@ -51,6 +53,11 @@ export interface ViewOptions {
   replies?: ReadonlyMap<string, number>;
   /** Threads with a card waiting for the user, by root id (see waitingThreads). */
   waiting?: ReadonlySet<string>;
+  /**
+   * A group chat (issue 37): each bot's replies group on their own and start with its name, and messages offer only
+   * Copy (no threads, roll back, reactions or rating in rooms yet).
+   */
+  room?: boolean;
 }
 
 /**
@@ -199,6 +206,19 @@ function actionsFor(entry: TranscriptEntry, thread: string | undefined): RowActi
   return { react: true, thread: thread === undefined, copy: true, rollBack: mine, rate: !mine && !fromRoutine };
 }
 
+const speakerOf = (e: TranscriptEntry | "thinking") => (e === "thinking" ? undefined : e.speaker);
+
+/** Two rows by the same voice: the user, or one bot in a room. Thinking dots join whoever is speaking. */
+const sameSpeaker = (a: TranscriptEntry | "thinking", b: TranscriptEntry | "thinking") =>
+  a === "thinking" || b === "thinking" || a.speaker === b.speaker;
+
+/** In a room (issue 37) a message can only be copied. */
+function roomActions(entry: TranscriptEntry): RowActions | undefined {
+  const kind = entry.body.kind;
+  if (kind !== "user_message" && kind !== "assistant_text") return undefined;
+  return { react: false, thread: false, copy: true, rollBack: false, rate: false };
+}
+
 export function buildRows(
   entries: readonly TranscriptEntry[],
   now: Date,
@@ -267,9 +287,19 @@ export function buildRows(
     const nextSeparated =
       next && next.entry !== "thinking" && next.entry.createdAt - Math.max(prevAt, at) >= SEPARATOR_GAP_MS;
     const joinsPrev =
-      !separated && prev !== undefined && prev.side === item.side && joins(prev.entry) && joins(item.entry);
+      !separated &&
+      prev !== undefined &&
+      prev.side === item.side &&
+      sameSpeaker(prev.entry, item.entry) &&
+      joins(prev.entry) &&
+      joins(item.entry);
     const joinsNext =
-      next !== undefined && !nextSeparated && next.side === item.side && joins(item.entry) && joins(next.entry);
+      next !== undefined &&
+      !nextSeparated &&
+      next.side === item.side &&
+      sameSpeaker(item.entry, next.entry) &&
+      joins(item.entry) &&
+      joins(next.entry);
     const group: GroupPos = joinsPrev ? (joinsNext ? "middle" : "last") : joinsNext ? "first" : "single";
     const gap: Gap = separated
       ? "none"
@@ -288,7 +318,19 @@ export function buildRows(
       const waiting = view.thread === undefined && view.waiting?.has(item.entry.id);
       const rb = item.entry.body;
       const resumable = rb.kind === "run" && rb.cutOff && !rb.resumed && isLatestCutOff(entries, item.entry);
-      const actions = pendingRow ? undefined : actionsFor(item.entry, view.thread);
+      const actions = pendingRow
+        ? undefined
+        : view.room
+          ? roomActions(item.entry)
+          : actionsFor(item.entry, view.thread);
+      // A bot's name goes above its first row after anyone else's (or a separator).
+      const speaker =
+        view.room &&
+        item.side === "bot" &&
+        item.entry.speaker &&
+        (separated || prev?.side !== "bot" || speakerOf(prev.entry) !== item.entry.speaker)
+          ? item.entry.speaker
+          : undefined;
       rows.push({
         type: "entry",
         key: item.entry.id,
@@ -302,6 +344,7 @@ export function buildRows(
         ...(waiting ? { waiting: true } : {}),
         ...(resumable ? { resumable: true } : {}),
         ...(actions ? { actions } : {}),
+        ...(speaker ? { speaker } : {}),
       });
     }
     prev = item;

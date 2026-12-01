@@ -20,6 +20,7 @@ import type {
   LocalCardInput,
   ProviderSummary,
   PublicBot,
+  PublicRoom,
   TranscriptEntry,
 } from "../../../../server/src/types.ts";
 import type { ConnectionInfo } from "../../shared/ipc.ts";
@@ -33,6 +34,8 @@ import { conversation, isConfirmed, type PendingMessage, replyCounts, waitingThr
 import { Transcript } from "./chat/Transcript.tsx";
 import { call } from "./gateway.ts";
 import { Onboarding } from "./onboarding/Onboarding.tsx";
+import { RoomChat } from "./rooms/RoomChat.tsx";
+import { RoomDialog } from "./rooms/RoomDialog.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { ConnectorsPage } from "./settings/ConnectorsPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
@@ -83,6 +86,10 @@ export function App() {
   const [freshening, setFreshening] = useState<{ bot: PublicBot; busy: boolean; error?: string }>();
   /** Create New Bot is open. */
   const [creating, setCreating] = useState(false);
+  // Group chats (issue 37): every room, the one open (instead of a bot's chat), and New group chat.
+  const [rooms, setRooms] = useState<PublicRoom[]>([]);
+  const [openRoom, setOpenRoom] = useState<string>();
+  const [creatingRoom, setCreatingRoom] = useState(false);
   /** The search palette and the shortcuts sheet (#23). */
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -238,6 +245,13 @@ export function App() {
   }, []);
 
   const connected = connection?.ok === true;
+  const reloadRooms = useCallback(async () => {
+    try {
+      setRooms(await call("listRooms"));
+    } catch (err) {
+      console.warn("Couldn't read the group chats:", err);
+    }
+  }, []);
   useEffect(() => {
     if (!connected) return;
     return window.desktop.activity((event) => {
@@ -246,6 +260,7 @@ export function App() {
         activityNow.current = event.bots;
         noteActivity(before, event.bots);
         setActivity(event.bots);
+        void reloadRooms();
         setUnread((u) => nextUnread(u, before, event.bots, selectedNow.current));
         setActivityError(undefined);
       } else if (event.kind === "ended") {
@@ -256,10 +271,11 @@ export function App() {
         if (event.error) setActivityError(`Bot status stopped updating: ${event.error}`);
       }
     });
-  }, [connected]);
+  }, [connected, reloadRooms]);
 
   const select = useCallback((botId: string) => {
     setSelected(botId);
+    setOpenRoom(undefined);
     setUnread((u) => {
       if (!u.has(botId)) return u;
       const next = new Set(u);
@@ -384,6 +400,7 @@ export function App() {
           : connection.error,
   };
   const bot = bots.find((b) => b.id === selected);
+  const room = openRoom ? rooms.find((r) => r.id === openRoom) : undefined;
   const showPanel = panelOpen && bot !== undefined;
   const mainBot = bots[0];
   const isMac = navigator.platform.startsWith("Mac");
@@ -505,6 +522,10 @@ export function App() {
         onMenuAction={menuAction}
         refocus={refocus}
         onRefocus={setRefocus}
+        rooms={rooms}
+        selectedRoom={openRoom}
+        onSelectRoom={setOpenRoom}
+        onNewRoom={() => setCreatingRoom(true)}
       />
       <main className="chat">
         {connection?.ok === false && (
@@ -520,7 +541,19 @@ export function App() {
               </p>
             ),
         )}
-        {bot ? (
+        {room ? (
+          <RoomChat
+            key={room.id}
+            room={room}
+            bots={bots}
+            settings={settings}
+            onChanged={() => void reloadRooms()}
+            onDeleted={() => {
+              setOpenRoom(undefined);
+              void reloadRooms();
+            }}
+          />
+        ) : bot ? (
           <Chat
             key={bot.id}
             bot={bot}
@@ -547,7 +580,24 @@ export function App() {
           connected && <p className="muted">No bot selected.</p>
         )}
       </main>
-      {showPanel && (
+      {creatingRoom && (
+        <RoomDialog
+          bots={bots}
+          onSave={async (form) => {
+            const made = await call("createRoom", form);
+            setCreatingRoom(false);
+            await reloadRooms();
+            setOpenRoom(made.id);
+          }}
+          onClose={() => {
+            setCreatingRoom(false);
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLButtonElement>("[aria-label='New group chat']")?.focus(),
+            );
+          }}
+        />
+      )}
+      {showPanel && !room && (
         <BotPanel
           bot={bot}
           running={activity.some((a) => a.botId === bot.id && a.running)}

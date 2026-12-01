@@ -54,6 +54,16 @@ const HANDLERS: Handlers = {
   updateConnector: (c, [id, change]) => c.updateConnector(id, change),
   removeConnector: (c, [id]) => done(c.removeConnector(id)),
   refreshConnector: (c, [id]) => c.refreshConnector(id),
+  // Group chats (#37).
+  listRooms: (c) => c.listRooms(),
+  createRoom: (c, [input]) => c.createRoom(input),
+  updateRoom: (c, [id, change]) => c.updateRoom(id, change),
+  deleteRoom: (c, [id]) => done(c.deleteRoom(id)),
+  sendRoomMessage: async (c, [id, text, nonce, kinds]) => (await c.sendRoomMessage(id, text, nonce, kinds)).entryId,
+  interruptRoom: (c, [id]) => done(c.interruptRoom(id)),
+  answerRoomApproval: (c, [id, entryId, decision]) => done(c.answerRoomApproval(id, entryId, decision)),
+  answerRoomChoice: (c, [id, entryId, answer]) => done(c.answerRoomChoice(id, entryId, answer)),
+  answerRoomCard: (c, [id, entryId, answer]) => done(c.answerRoomCard(id, entryId, answer)),
   // The vault (#35): passed on as they are; nothing here logs them.
   listVault: (c) => c.listVault(),
   vaultItem: (c, [id]) => c.vaultItem(id),
@@ -237,6 +247,7 @@ export function registerIpc(deps: IpcDeps): void {
           : client.subscribe(open.botId, {
               ...common,
               since: open.since,
+              ...(open.room ? { room: true } : {}),
               onEntry: (entry) => send({ kind: "entry", entry }),
             }),
       )

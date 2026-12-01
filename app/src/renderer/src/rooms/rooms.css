@@ -1,0 +1,71 @@
+/* Group chats (issue 37): the room's faces in its header and tile, a speaker's name over its replies, @ suggestions,
+   and the dialog's bot list. */
+
+.room-faces {
+  display: inline-flex;
+}
+
+.room-faces > * + * {
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+
+.room-speaker {
+  margin-bottom: var(--space-1);
+}
+
+.room-bots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.room-bot {
+  gap: var(--space-1-5);
+}
+
+/* The suggestions sit just above the composer. */
+.composer:has(.mention-list) {
+  position: relative;
+}
+
+.mention-list {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: var(--space-2);
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-modal);
+}
+
+.mention-option {
+  padding: var(--space-1-5) var(--space-2-5);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.mention-option[aria-selected="true"] {
+  background: var(--color-fill-hover);
+}
+
+.room-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.room-tile .room-faces {
+  flex-direction: column;
+}
+
+.room-tile .room-faces > * + * {
+  margin-inline-start: 0;
+  margin-top: calc(-1 * var(--space-3));
+}

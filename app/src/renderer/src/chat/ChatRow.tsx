@@ -49,6 +49,8 @@ export interface RowContext {
   resumeRun(entry: TranscriptEntry): Promise<unknown>;
   /** Puts text on the clipboard; rejects (and the chat says why) when it can't. */
   copy(text: string): Promise<void>;
+  /** In a group chat (issue 37): each bot's name and face, by id, for the rows it wrote. */
+  speakers?: ReadonlyMap<string, { name: string; avatar: { shape: string; color: string } }>;
 }
 
 /** How long the More button shows "Copied". */
@@ -74,10 +76,21 @@ function ChatRowView({ row, context }: { row: Row; context: RowContext }) {
 
   const { entry } = row;
   const time = new Date(entry.createdAt).toISOString();
+  // In a room, a bot's rows speak as that bot: its cards name it, and its first row shows who it is.
+  const who = entry.speaker ? context.speakers?.get(entry.speaker) : undefined;
+  const ctx = who
+    ? { ...context, botId: entry.speaker ?? context.botId, botName: who.name, botAvatar: who.avatar }
+    : context;
   return (
     <div className="chat-row" data-side={row.side} data-gap={row.gap}>
       <div className="row-content" data-pending={row.pending || undefined}>
-        {content(row.entry, row.group, context, row.resumable === true)}
+        {row.speaker && (
+          <p className="peer-from room-speaker">
+            <Avatar avatar={who?.avatar ?? context.botAvatar} size="small" />
+            <span>{who?.name ?? "A bot that has left"}</span>
+          </p>
+        )}
+        {content(row.entry, row.group, ctx, row.resumable === true)}
         <Reactions entry={entry} context={context} />
         {row.replies !== undefined && (
           <button

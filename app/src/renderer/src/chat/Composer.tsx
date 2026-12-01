@@ -1,5 +1,6 @@
 // The message composer: a growing text field and one round button that sends, or stops the running reply.
-import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { applyMention, mentionQuery, suggestions } from "../rooms/room-view.ts";
 import { draftFor, primaryButton, saveDraft, shouldSend } from "./composer-state.ts";
 import { browse, browsingFor, historyFor, onEdge, remember, setBrowsing } from "./prompt-history.ts";
 
@@ -14,6 +15,7 @@ export function Composer({
   onFilled,
   sendWithCtrlEnter = false,
   spellcheck = true,
+  mentions,
 }: {
   /** Whose unsent text this is: a bot's chat, or one of its threads. */
   draftKey: string;
@@ -29,6 +31,8 @@ export function Composer({
   /** The "Send with Ctrl+Enter" setting. */
   sendWithCtrlEnter?: boolean;
   spellcheck?: boolean;
+  /** In a group chat (issue 37): the bots @ suggests while typing. */
+  mentions?: readonly { id: string; name: string }[];
   /** Rejects when the send fails; the draft is kept so nothing typed is lost. */
   onSend(text: string): Promise<void>;
   onStop(): Promise<void>;
@@ -41,6 +45,35 @@ export function Composer({
   const field = useRef<HTMLTextAreaElement>(null);
   // Prompt history (issue 121): a recalled prompt waiting for its caret.
   const caretToEnd = useRef(false);
+  // @ suggestions (issue 37): where the caret is, which one is picked, an @ the user waved away with Escape, and
+  // where the caret goes after a name is put in.
+  const [caret, setCaret] = useState(0);
+  const [picked, setPicked] = useState(0);
+  const [dismissed, setDismissed] = useState<number>();
+  const caretAt = useRef<number | undefined>(undefined);
+  const listId = useId();
+  const query = mentions ? mentionQuery(draft, caret) : undefined;
+  const offered = query && query.start !== dismissed && mentions ? suggestions(mentions, query.query) : [];
+  const current = offered[Math.min(picked, offered.length - 1)];
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: draft is the trigger: the caret moves once it's shown.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (caretAt.current === undefined || !el) return;
+    el.setSelectionRange(caretAt.current, caretAt.current);
+    setCaret(caretAt.current);
+    caretAt.current = undefined;
+  }, [draft]);
+
+  /** Puts the picked bot's name in place of the typed @. */
+  const pick = (name: string) => {
+    if (!query) return;
+    const next = applyMention(draft, query.start, caret, name);
+    caretAt.current = next.caret;
+    update(next.text);
+    setPicked(0);
+    field.current?.focus();
+  };
 
   // A recalled prompt is edited from its end, as in a terminal.
   useLayoutEffect(() => {
@@ -116,6 +149,25 @@ export function Composer({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // While @ suggestions show, the arrows move through them, Enter or Tab picks one, and Escape closes them.
+    if (offered.length > 0 && current && !e.nativeEvent.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : offered.length - 1;
+        setPicked((Math.min(picked, offered.length - 1) + step) % offered.length);
+        return;
+      }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+        e.preventDefault();
+        pick(current.name);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setDismissed(query?.start);
+        return;
+      }
+    }
     // Escape in an empty box stops a running reply; with nothing running, it leaves a thread.
     if (e.key === "Escape" && busy && draft === "" && !e.nativeEvent.isComposing && !stopping) {
       e.preventDefault();
@@ -157,8 +209,30 @@ export function Composer({
     return true;
   };
 
+  const optionId = (id: string) => `${listId}-${id}`;
   return (
     <form className="composer" onSubmit={onSubmit}>
+      {offered.length > 0 && (
+        <div id={listId} className="mention-list" role="listbox" aria-label="Bots in this group chat">
+          {offered.map((b) => (
+            <div
+              key={b.id}
+              id={optionId(b.id)}
+              role="option"
+              tabIndex={-1}
+              className="mention-option"
+              aria-selected={b.id === current?.id}
+              // Down, not click: the field mustn't lose focus (and its caret) first. The keys work in the field.
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(b.name);
+              }}
+            >
+              @{b.name}
+            </div>
+          ))}
+        </div>
+      )}
       <textarea
         ref={field}
         aria-label={placeholder}
@@ -168,7 +242,20 @@ export function Composer({
         spellCheck={spellcheck}
         // biome-ignore lint/a11y/noAutofocus: opening a chat is opening it to write in; this is the main input.
         autoFocus
-        onChange={(e) => update(e.target.value)}
+        {...(mentions
+          ? {
+              "aria-autocomplete": "list" as const,
+              "aria-expanded": offered.length > 0,
+              "aria-controls": offered.length > 0 ? listId : undefined,
+              "aria-activedescendant": current && offered.length > 0 ? optionId(current.id) : undefined,
+            }
+          : {})}
+        onChange={(e) => {
+          update(e.target.value);
+          setCaret(e.target.selectionStart);
+          setPicked(0);
+        }}
+        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
       />
       <button

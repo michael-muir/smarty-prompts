@@ -34,6 +34,8 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "settings-vault": "23-settings-Vault.png",
   "vault-item": null,
   "vault-approval": null,
+  "room-chat": null,
+  "room-new": null,
   "local-approval": null,
 };
 
