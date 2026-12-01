@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs a command with outbound network blocked except loopback (#178), and fails if it tried to reach out at all.
 #
-#   sudo --preserve-env .github/scripts/offline-run.sh <user> '<command>'
+#   sudo env PATH="$PATH" HOME="$HOME" … .github/scripts/offline-run.sh <user> '<command>'
 #
 # The command runs as <user> in its own network and mount namespace: loopback works; any other connection and any
 # DNS lookup is rejected at once and counted. Exit status: the command's, or 3 when an outbound attempt was made.

@@ -57,8 +57,8 @@ jobs:
       - name: Self-check
         shell: bash
         run: |
-          set -uo pipefail
-          off() { sudo --preserve-env env "PATH=$PATH" .github/scripts/offline-run.sh "$USER" "$1"; }
+          set +e -uo pipefail
+          off() { sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" "$1"; }
           off 'curl -s -m 5 -o /dev/null http://1.1.1.1/ || true'; s1=$?
           off 'getent hosts example.com || true'; s2=$?
           off 'node -e "require(\"node:http\").createServer((q, r) => r.end(\"ok\")).listen(0, \"127.0.0.1\", function () { require(\"node:http\").get(\"http://127.0.0.1:\" + this.address().port, (r) => { console.log(\"loopback\", r.statusCode); process.exit(0); }); })"'; s3=$?
@@ -70,12 +70,12 @@ jobs:
 
       - name: Offline verify
         shell: bash
-        run: sudo --preserve-env env "PATH=$PATH" .github/scripts/offline-run.sh "$USER" 'npm run verify'
+        run: sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" 'npm run verify'
 
       - name: Offline smoke launch
         shell: bash
         run: |
-          sudo --preserve-env env "PATH=$PATH" .github/scripts/offline-run.sh "$USER" '
+          sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" '
             set -euo pipefail
             npm --prefix app run build
             cd app
