@@ -30,7 +30,9 @@ export interface PiProviderOptions {
   info?: () => ProviderInfo;
   sessions: SessionStore<AgentMessage>;
   /** Picks the connection, model and key for a run, or says in a short sentence why it can't. */
-  target: (req: RunRequest) => PiTarget | string;
+  target: (req: RunRequest) => PiTarget | string | Promise<PiTarget | string>;
+  /** A session this store doesn't have yet, from an older store (the built-in loop's), or undefined. */
+  migrate?: (sessionId: string) => AgentMessage[] | undefined;
   tools?: Tool[];
   maxSteps?: number;
   /** Client-side retries of a failed model call; the SDK default when absent. */
@@ -51,6 +53,16 @@ export class PiProvider implements AgentProvider {
     this.tools = opts.tools ?? defaultTools();
   }
 
+  /** A session's messages; one only the older store has is converted once and saved here. */
+  private load(sessionId: string): AgentMessage[] {
+    const sessions = this.opts.sessions;
+    if (sessions.has(sessionId) || !this.opts.migrate) return sessions.load(sessionId);
+    const migrated = this.opts.migrate(sessionId);
+    if (!migrated) return [];
+    sessions.save(sessionId, migrated);
+    return migrated;
+  }
+
   info(): ProviderInfo {
     return this.opts.info?.() ?? { label: this.id, local: false, configured: true };
   }
@@ -62,7 +74,7 @@ export class PiProvider implements AgentProvider {
     try {
       if (req.sessionId && req.resumeAt !== undefined) {
         // From a checkpoint (a message count): a new session with that much of the old one.
-        const from = sessions.load(req.sessionId);
+        const from = this.load(req.sessionId);
         const at = Number(req.resumeAt);
         if (!Number.isInteger(at) || at < 0 || at > from.length) {
           return {
@@ -74,14 +86,19 @@ export class PiProvider implements AgentProvider {
         history = from.slice(0, at);
       } else {
         sessionId = req.sessionId ?? sessions.newId();
-        history = sessions.load(sessionId);
+        history = this.load(sessionId);
       }
     } catch (err) {
       return { status: "failed", error: `Couldn't load the conversation: ${message(err)}` };
     }
     cb.emit({ type: "session", sessionId });
 
-    const target = this.opts.target(req);
+    let target: PiTarget | string;
+    try {
+      target = await this.opts.target(req);
+    } catch (err) {
+      return { status: "failed", sessionId, error: message(err) };
+    }
     if (typeof target === "string") return { status: "failed", sessionId, error: target };
     // A local server needs no key, but Pi's clients want one; a hosted API without one fails here, clearly.
     // Pi never falls back to keys in the environment: the key is always passed.

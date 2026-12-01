@@ -19,6 +19,11 @@ export class SessionStore<M = ChatMessage> {
     return randomUUID();
   }
 
+  /** Whether the session has been saved. */
+  has(id: string): boolean {
+    return existsSync(this.file(id));
+  }
+
   /** The session's messages, or an empty history for a session that doesn't exist yet. */
   load(id: string): M[] {
     const file = this.file(id);
