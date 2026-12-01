@@ -19,6 +19,8 @@ import {
   REVIEW_PROVIDERS,
   REVIEW_ROUTINES,
   REVIEW_TEST,
+  REVIEW_VAULT,
+  REVIEW_VAULT_DETAILS,
   type ReviewScene,
   type ReviewStep,
   SCENES,
@@ -68,6 +70,13 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "botComputer") return { kind: "folder" };
   if (name === "listConnectors") return REVIEW_CONNECTORS;
   if (name === "connectorCatalog") return REVIEW_CATALOG;
+  if (name === "listVault") return REVIEW_VAULT;
+  if (name === "vaultItem") {
+    const [id] = args as [string];
+    const item = REVIEW_VAULT.find((i) => i.id === id);
+    if (!item) throw new Error(`No vault item ${id}`);
+    return { item, details: REVIEW_VAULT_DETAILS[id] ?? {} };
+  }
   if (name === "listRoutines") {
     const [botId] = args as [string?];
     return REVIEW_ROUTINES.filter((r) => botId === undefined || r.botId === botId);

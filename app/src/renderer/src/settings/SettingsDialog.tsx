@@ -10,6 +10,7 @@ export type SettingsPage =
   | "permissions"
   | "models"
   | "apps"
+  | "vault"
   | "routines"
   | "usage"
   | "updates";
@@ -74,6 +75,20 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
     icon: (
       <path
         d="M6.5 9.5l3-3M5 7.5L3.5 9a2.1 2.1 0 003 3L8 10.5M11 8.5L12.5 7a2.1 2.1 0 00-3-3L8 5.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
+    id: "vault",
+    label: "Vault",
+    icon: (
+      <path
+        d="M2.5 3h11v10h-11zM8 6a2 2 0 100 4 2 2 0 000-4zM8 6V5M8 11v-1M10 8h1M5 8h1"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.3"

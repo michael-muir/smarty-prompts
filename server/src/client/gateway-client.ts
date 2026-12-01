@@ -25,6 +25,9 @@ import type {
   PublicRoutine,
   RoutineChange,
   TranscriptEntry,
+  VaultDetails,
+  VaultInput,
+  VaultItem,
 } from "../types.ts";
 import type { UsageSummary } from "../usage.ts";
 import { type ActivityOptions, type SubscribeOptions, subscribeActivity, subscribeTranscript } from "./subscribe.ts";
@@ -208,6 +211,28 @@ export class GatewayClient {
 
   signOutConnector(id: string): Promise<PublicConnector> {
     return this.request("POST", `/connectors/${enc(id)}/sign-out`, {});
+  }
+
+  /** The vault (#35): every item, as lists show it. No answer ever holds a password, card number or code. */
+  listVault(): Promise<VaultItem[]> {
+    return this.request("GET", "/vault");
+  }
+
+  /** One item with the private details its edit dialog shows. */
+  vaultItem(id: string): Promise<{ item: VaultItem; details: VaultDetails }> {
+    return this.request("GET", `/vault/${enc(id)}`);
+  }
+
+  addVaultItem(input: VaultInput): Promise<VaultItem> {
+    return this.request("POST", "/vault", input);
+  }
+
+  updateVaultItem(id: string, input: VaultInput): Promise<VaultItem> {
+    return this.request("PUT", `/vault/${enc(id)}`, input);
+  }
+
+  async removeVaultItem(id: string): Promise<void> {
+    await this.request("DELETE", `/vault/${enc(id)}`);
   }
 
   /** One bot's routines (#33), or every bot's without `botId`. */

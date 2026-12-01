@@ -7,6 +7,8 @@ import type {
   PublicConnector,
   PublicRoutine,
   TranscriptEntry,
+  VaultDetails,
+  VaultItem,
 } from "../../../server/src/types.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 
@@ -271,6 +273,65 @@ const routineCard: readonly TranscriptEntry[] = [
     summary:
       'Create the routine "Check the deploy"? When its webhook is called: Check the site\'s deploy log and tell me if anything failed.',
     input: {},
+    state: "pending",
+  }),
+];
+
+/** The vault (issue 35): a login, a payment card and contact info. */
+export const REVIEW_VAULT: readonly VaultItem[] = [
+  {
+    id: "v-github",
+    kind: "login",
+    title: "GitHub",
+    createdAt: 0,
+    updatedAt: 0,
+    grants: ["nova"],
+    username: "pat@example.com",
+    sites: ["github.com"],
+  },
+  {
+    id: "v-home",
+    kind: "contact",
+    title: "Home",
+    createdAt: 0,
+    updatedAt: 0,
+    grants: [],
+    name: "Pat Lee",
+  },
+  {
+    id: "v-visa",
+    kind: "card",
+    title: "Travel card",
+    createdAt: 0,
+    updatedAt: 0,
+    grants: [],
+    brand: "Visa",
+    last4: "4242",
+    expMonth: 8,
+    expYear: 2031,
+    holder: "Pat Lee",
+  },
+];
+
+export const REVIEW_VAULT_DETAILS: Readonly<Record<string, VaultDetails>> = {
+  "v-visa": { billing: { line1: "1 Main St", city: "Springfield", postalCode: "12345", country: "US" } },
+  "v-home": { email: "pat@example.com", phone: "+1 555 0100" },
+};
+
+const vaultCard: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "Book the 9:40 train to Leeds on my travel card." }),
+  entry("e2", {
+    kind: "approval",
+    tool: "use_vault_item",
+    summary: "",
+    input: {
+      item: "v-visa",
+      site: "trains.example.com",
+      question: "Use your Visa ending 4242 on trains.example.com?",
+      detail:
+        "To pay for your 9:40 ticket to Leeds (£42.50). The bot's commands get the number and security code for " +
+        "this run; the AI sees the name, expiry and billing address.",
+    },
     state: "pending",
   }),
 ];
@@ -593,6 +654,46 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: ".connector-dialog",
+  },
+  {
+    id: "settings-vault",
+    title: "Settings, Vault",
+    reference: "23-settings-Vault.png",
+    note: "Issue 35: tabs with counts, search and New item as in the reference, with a login, a card and contact info.",
+    onboarded: true,
+    entries: [],
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Vault" }],
+    start: chatStart,
+    until: ".vault-open",
+  },
+  {
+    id: "vault-item",
+    title: "A saved payment card",
+    reference: null,
+    note: "Issue 35, our own design: saved secrets show as empty fields that replace the value when typed in.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Vault" },
+      { kind: "wait", selector: ".vault-open" },
+      { kind: "press", selector: ".connector-list li:nth-child(3) .vault-open" },
+      { kind: "wait", selector: ".connector-dialog" },
+    ],
+    start: chatStart,
+    until: ".connector-dialog",
+  },
+  {
+    id: "vault-approval",
+    title: "A bot asks to use a card",
+    reference: null,
+    note: "Issue 35: the card names the site and the card, the bot's reason, and what the AI will see.",
+    onboarded: true,
+    entries: vaultCard,
+    steps: [],
+    start: chatStart,
+    until: ".card",
   },
   {
     id: "local-approval",

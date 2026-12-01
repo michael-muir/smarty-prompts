@@ -235,8 +235,8 @@ VAULT_TOOLS: list_vault, use_vault_item          // kept out of HOSTED_TOOLS, so
 | Encrypted logins, cards and contact info | `vault store: secret fields go to the secret store, the file holds only the list` (reads `vault.json` and checks no password, number, code, email or address is in it) |
 | Secret injection | `vault: an approved login's password reaches the bot's commands as $VAULT_…_PASSWORD, in the same run`; `vault: the grant ends with the run` |
 | Never in the model context or transcript | `vault: the model and transcript see names, never values` (searches every model request, transcript line, the data folder and captured console for the password, number and code); `redact: VAULT_ values of 3 characters are cut` |
-| Approval cards | `vault: a card asks every time, even for a bot in its grants`; `vault: a granted login is used without a card`; `vault: a denied use gives nothing`; manual check of the card in the app |
-| Settings › Vault | `app vault-view` tests (tabs, counts, search, row lines, form problems, form to request); review scenes `settings-vault` and `vault-card`; manual check |
+| Approval cards | `vault: a card asks every time, even for a bot in its grants`; `vault: a granted login is used without a card`; `vault: a denied use gives nothing`; review scene `vault-approval` |
+| Settings › Vault | `app vault-view` tests (tabs, counts, search, row lines, form problems, form to request); review scenes `settings-vault` (against `23-settings-Vault.png`), `vault-item` and `vault-approval`, dark and light |
 
 Other tests:
 

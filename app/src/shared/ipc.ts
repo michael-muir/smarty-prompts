@@ -35,6 +35,10 @@ import {
   SLEEP_CHOICES,
   TOOL_PERMISSIONS,
   type TranscriptEntry,
+  VAULT_KINDS,
+  type VaultDetails,
+  type VaultInput,
+  type VaultItem,
 } from "../../../server/src/types.ts";
 import type { AppSettings } from "./settings.ts";
 import type { UpdateStatus } from "./updates.ts";
@@ -114,6 +118,11 @@ export interface Calls {
   /** Starts signing in: main opens the browser itself (an https page, or one on this computer). */
   signInConnector: { args: [id: string]; result: { opened: true } | { ready: true } };
   signOutConnector: { args: [id: string]; result: PublicConnector };
+  listVault: { args: []; result: VaultItem[] };
+  vaultItem: { args: [id: string]; result: { item: VaultItem; details: VaultDetails } };
+  addVaultItem: { args: [input: VaultInput]; result: VaultItem };
+  updateVaultItem: { args: [id: string, input: VaultInput]; result: VaultItem };
+  removeVaultItem: { args: [id: string]; result: undefined };
   /** Routines (#33): one bot's, or every bot's without an id. */
   listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
   createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };
@@ -267,6 +276,45 @@ function isConnectorChange(v: unknown): v is ConnectorChange {
     optional(isTextMap)(r.env) &&
     optional(isTextMap)(r.headers) &&
     Object.keys(r).every((k) => ["name", "enabled", "bots", "permissions", "env", "headers"].includes(k))
+  );
+}
+
+const VAULT_TEXT: Record<string, number> = {
+  title: 200,
+  username: 200,
+  password: 1000,
+  notes: 5000,
+  holder: 200,
+  number: 40,
+  cvc: 8,
+  name: 200,
+  email: 200,
+  phone: 60,
+};
+const ADDRESS_KEYS = ["line1", "line2", "city", "region", "postalCode", "country"];
+
+const isAddress = (v: unknown): boolean =>
+  typeof v === "object" &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.entries(v).every(([k, x]) => ADDRESS_KEYS.includes(k) && isText(200)(x));
+
+/** A vault item's shape (#35); the gateway checks the values. */
+function isVaultInput(v: unknown): v is VaultInput {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  return (
+    (VAULT_KINDS as readonly unknown[]).includes(r.kind) &&
+    typeof r.title === "string" &&
+    Object.entries(r).every(([k, x]) => {
+      if (k === "kind") return true;
+      if (k in VAULT_TEXT) return typeof x === "string" && x.length <= (VAULT_TEXT[k] ?? 0);
+      if (k === "expMonth" || k === "expYear") return typeof x === "number" && Number.isInteger(x);
+      if (k === "sites") return Array.isArray(x) && x.length <= 50 && x.every(isText(500));
+      if (k === "grants") return Array.isArray(x) && x.length <= 500 && x.every(isId);
+      if (k === "billing" || k === "address") return isAddress(x);
+      return false;
+    })
   );
 }
 
@@ -428,6 +476,11 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   refreshConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
   signInConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
   signOutConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
+  listVault: (a): a is [] => a.length === 0,
+  vaultItem: (a): a is [string] => a.length === 1 && isId(a[0]),
+  addVaultItem: (a): a is [VaultInput] => a.length === 1 && isVaultInput(a[0]),
+  updateVaultItem: (a): a is [string, VaultInput] => a.length === 2 && isId(a[0]) && isVaultInput(a[1]),
+  removeVaultItem: (a): a is [string] => a.length === 1 && isId(a[0]),
   listRoutines: (a): a is [string?] => a.length <= 1 && optional(isId)(a[0]),
   createRoutine: (a): a is [string, NewRoutine] => a.length === 2 && isId(a[0]) && isNewRoutine(a[1]),
   updateRoutine: (a): a is [string, string, RoutineChange] =>
