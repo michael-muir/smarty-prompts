@@ -10,13 +10,14 @@ backend: Claude, OpenAI-compatible APIs (OpenAI, xAI, OpenRouter), local models 
 
 Created in [T3 Code](https://t3.codes).
 
+![SmartyPrompts with five bots in the sidebar: Nova's chat plans a trip to Lisbon, with its steps, a day-by-day table and a packing list from another bot, and Nova's panel shows it runs on Claude.](assets/screenshot.png)
+
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `design/GrokBot-Clone.figcraft` | Native FigCraft design file: 37 screens across the App, Modals, Settings and Onboarding pages |
-| `design/source/` | The pipeline that generated those screens (`screens.html` → `run.mjs` → `dom2svg.js` → SVG → FigCraft import) |
-| `design/previews/` | PNG previews of every screen |
+| `design/source/` | The pipeline that generated the original design screens (`screens.html` → `run.mjs` → `dom2svg.js` → SVG) |
+| `design/previews/` | PNG previews of every design screen |
 | `reference/BEHAVIOR.md` | Teardown of how Grok Bot works: processes, sign-in, cloud box, conversation loop, remote-control bridge, feature map |
 | `reference/screens/`, `reference/dom/` | Screenshots and computed-style captures of the real app, used as the visual reference |
 | `reference/raw/` | Decoded protobuf message schemas and the list of renderer-to-main RPC methods |
