@@ -3,7 +3,7 @@
 // same whichever loop runs it.
 import { type AgentEvent, type AgentMessage, type AgentTool, runAgentLoop } from "@mariozechner/pi-agent-core";
 import { type Message, type ThinkingLevel, Type, type UserMessage } from "@mariozechner/pi-ai";
-import { toPiModel } from "../agent/connections.ts";
+import { parseConnection, toPiModel } from "../agent/connections.ts";
 import { DEFAULT_MAX_STEPS, offeredTools, runShape, runToolCall, systemPrompt } from "../agent/loop.ts";
 import { fallbackStream, modelJudge, type ReadyModel } from "../agent/roles.ts";
 import type { SessionStore } from "../agent/sessions.ts";
@@ -141,6 +141,25 @@ export class PiProvider implements AgentProvider {
       return { status: "failed", sessionId, error: message(err) };
     }
     if (typeof target === "string") return { status: "failed", sessionId, error: target };
+
+    // A run the app cut off while it waited on the user (FR-AG-6): the resume runs on the models that run pinned,
+    // and the call it waited on is answered under its own id, so nothing that already ran is repeated.
+    try {
+      const pause = req.resuming ? readPause(sessions.loadNote(sessionId, PAUSE_NOTE)) : undefined;
+      if (pause) {
+        target = repin(target, pause);
+        history = answerPaused(history, pause.callId);
+      }
+      sessions.deleteNote(sessionId, PAUSE_NOTE);
+    } catch (err) {
+      console.error("couldn't read the paused run's note; resuming on the current models", err);
+    }
+    const pinned: PauseNote["models"] = {
+      main: pinOf(target),
+      fallbacks: (target.fallbacks ?? []).map(pinOf),
+      ...(target.approval ? { approval: pinOf(target.approval) } : {}),
+      ...(target.computerUse ? { computerUse: pinOf(target.computerUse) } : {}),
+    };
     const main = readyModel(target);
     if (typeof main === "string") return { status: "failed", sessionId, error: main };
     const model = main.model;
@@ -157,10 +176,50 @@ export class PiProvider implements AgentProvider {
       judgeModel && typeof judgeModel !== "string" ? modelJudge(judgeModel, () => req.secrets?.() ?? {}) : undefined,
     );
 
+    // Before any wait on the user, the conversation so far and the pinned models are saved (FR-AG-6).
+    const progress: AgentMessage[] = [];
+    let waitingCall: string | undefined;
+    const beforeWait = () => {
+      if (!waitingCall) return;
+      try {
+        const saved = [...history, ...progress];
+        sessions.save(sessionId, saved);
+        sessions.saveNote(sessionId, PAUSE_NOTE, { callId: waitingCall, models: pinned } satisfies PauseNote);
+        cb.emit({ type: "checkpoint", at: String(saved.length) });
+      } catch (err) {
+        console.error("couldn't save the conversation before waiting on the user", err);
+      }
+    };
+    const afterWait = () => {
+      // Stopped while waiting (the app quitting cuts runs off this way too): the note stays for a resume.
+      if (req.signal.aborted) return;
+      try {
+        sessions.deleteNote(sessionId, PAUSE_NOTE);
+      } catch (err) {
+        console.error("couldn't clear the pause note", err);
+      }
+    };
+    const waiting = async <T>(wait: () => Promise<T>): Promise<T> => {
+      beforeWait();
+      try {
+        return await wait();
+      } finally {
+        afterWait();
+      }
+    };
+    const choice = cb.requestChoice;
+    const card = cb.requestCard;
+    const callbacks: RunCallbacks = {
+      emit: (e) => cb.emit(e),
+      requestApproval: (r, s) => waiting(() => cb.requestApproval(r, s)),
+      ...(choice ? { requestChoice: (q, s) => waiting(() => choice.call(cb, q, s)) } : {}),
+      ...(card ? { requestCard: (c, s) => waiting(() => card.call(cb, c, s)) } : {}),
+    };
+
     const turn = ++this.turn;
     const shape = runShape(req);
-    const all = offeredTools(this.tools, req, cb);
-    const wrap = (list: Tool[]): AgentTool[] =>
+    const all = offeredTools(this.tools, req, callbacks);
+    const wrap = (list: Tool[], top: boolean): AgentTool[] =>
       list.map((tool) => {
         const spec = tool.specFor?.(shape) ?? tool.spec;
         return {
@@ -170,13 +229,17 @@ export class PiProvider implements AgentProvider {
           parameters: Type.Unsafe(spec.inputSchema),
           execute: async (toolCallId, params, signal) => {
             const input = typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
+            // A wait inside the computer-use helper pauses the main run on its hand-off call.
+            if (top) waitingCall = toolCallId;
             const result = await runToolCall(
               { id: toolCallId, name: spec.name, input },
               list,
               signal && signal !== req.signal ? { ...req, signal } : req,
-              cb,
+              callbacks,
               policy,
-            );
+            ).finally(() => {
+              if (top) waitingCall = undefined;
+            });
             // Pi reports a thrown error to the model as a failed tool result.
             if (result.isError) throw new Error(result.output);
             return { content: [{ type: "text", text: result.output }], details: undefined };
@@ -201,7 +264,7 @@ export class PiProvider implements AgentProvider {
                 "then reply with a short summary of what you did and what you saw.",
               ].join(" "),
               messages: [],
-              tools: wrap(screen),
+              tools: wrap(screen, false),
             },
             {
               model: computer.model,
@@ -224,7 +287,7 @@ export class PiProvider implements AgentProvider {
     } else if (typeof computer === "string") {
       console.warn(`computer-use model unavailable: ${computer}`);
     }
-    const tools = wrap(offered);
+    const tools = wrap(offered, true);
 
     const prompt: UserMessage = { role: "user", content: req.prompt, timestamp: Date.now() };
     const maxSteps = this.opts.maxSteps ?? DEFAULT_MAX_STEPS;
@@ -238,6 +301,7 @@ export class PiProvider implements AgentProvider {
       open = new Map();
     };
     const onEvent = (ev: AgentEvent) => {
+      if (ev.type === "message_end") progress.push(ev.message);
       if (req.signal.aborted) return;
       if (ev.type === "message_update") {
         const a = ev.assistantMessageEvent;
@@ -332,4 +396,106 @@ function computerModeTool(run: (goal: string, signal: AbortSignal) => Promise<st
       return { ok: true, output: await run(goal, ctx.signal) };
     },
   };
+}
+
+const PAUSE_NOTE = "pause";
+
+interface PinnedModel {
+  connection: ModelConnection;
+  model: string;
+  thinking?: PiTarget["thinking"];
+}
+
+/** What a run waiting on the user pinned (FR-AG-6). Never a key: keys are read again on resume. */
+interface PauseNote {
+  callId: string;
+  models: { main: PinnedModel; fallbacks: PinnedModel[]; approval?: PinnedModel; computerUse?: PinnedModel };
+}
+
+const pinOf = (t: PiTarget): PinnedModel => ({
+  connection: t.connection,
+  model: t.model,
+  ...(t.thinking ? { thinking: t.thinking } : {}),
+});
+
+function readPinned(v: unknown): PinnedModel | undefined {
+  if (typeof v !== "object" || v === null || !("connection" in v) || !("model" in v)) return undefined;
+  const connection = parseConnection(v.connection);
+  if (typeof connection === "string" || typeof v.model !== "string") return undefined;
+  const thinking = "thinking" in v ? THINKING.find((t) => t === v.thinking) : undefined;
+  return { connection, model: v.model, ...(thinking ? { thinking } : {}) };
+}
+
+const THINKING = ["off", "low", "medium", "high"] as const;
+
+/** Reads a pause note, or undefined when there is none or it can't be trusted. */
+export function readPause(v: unknown): PauseNote | undefined {
+  if (typeof v !== "object" || v === null || !("callId" in v) || !("models" in v)) return undefined;
+  const models = v.models;
+  if (typeof v.callId !== "string" || typeof models !== "object" || models === null) return undefined;
+  const main = "main" in models ? readPinned(models.main) : undefined;
+  if (!main) return undefined;
+  const list = "fallbacks" in models && Array.isArray(models.fallbacks) ? models.fallbacks : [];
+  const fallbacks = list.flatMap((f) => readPinned(f) ?? []);
+  const approval = "approval" in models ? readPinned(models.approval) : undefined;
+  const computerUse = "computerUse" in models ? readPinned(models.computerUse) : undefined;
+  return {
+    callId: v.callId,
+    models: { main, fallbacks, ...(approval ? { approval } : {}), ...(computerUse ? { computerUse } : {}) },
+  };
+}
+
+/** The pinned models with today's keys, found by connection; a model whose connection is gone keeps none. */
+function repin(fresh: PiTarget, pause: PauseNote): PiTarget {
+  const keys = new Map<string, string>();
+  for (const t of [fresh, ...(fresh.fallbacks ?? []), fresh.approval, fresh.computerUse]) {
+    if (t?.apiKey && !keys.has(t.connection.id)) keys.set(t.connection.id, t.apiKey);
+  }
+  const back = (p: PinnedModel): PiTarget => {
+    const apiKey = keys.get(p.connection.id);
+    return { ...p, ...(apiKey ? { apiKey } : {}) };
+  };
+  const m = pause.models;
+  return {
+    ...back(m.main),
+    fallbacks: m.fallbacks.map(back),
+    ...(m.approval ? { approval: back(m.approval) } : {}),
+    ...(m.computerUse ? { computerUse: back(m.computerUse) } : {}),
+  };
+}
+
+export const PAUSED_RESULT =
+  "The app stopped while this was waiting for the user, so it didn't run. Ask again if it's still needed.";
+export const NOT_RUN_RESULT = "Not run: the app stopped before this step.";
+
+/** Answers the last model turn's unanswered calls, the waiting one under its own id (FR-AG-6). */
+export function answerPaused(history: AgentMessage[], callId: string): AgentMessage[] {
+  let at = -1;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const m = history[i];
+    if (m && "role" in m && m.role === "assistant") {
+      at = i;
+      break;
+    }
+  }
+  const turn = history[at];
+  if (!turn || !("role" in turn) || turn.role !== "assistant") return history;
+  const answered = new Set(
+    history.slice(at + 1).flatMap((m) => ("role" in m && m.role === "toolResult" ? [m.toolCallId] : [])),
+  );
+  const added: AgentMessage[] = turn.content.flatMap((c) =>
+    c.type === "toolCall" && !answered.has(c.id)
+      ? [
+          {
+            role: "toolResult" as const,
+            toolCallId: c.id,
+            toolName: c.name,
+            content: [{ type: "text" as const, text: c.id === callId ? PAUSED_RESULT : NOT_RUN_RESULT }],
+            isError: true,
+            timestamp: Date.now(),
+          },
+        ]
+      : [],
+  );
+  return [...history, ...added];
 }

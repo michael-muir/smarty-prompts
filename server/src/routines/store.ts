@@ -96,6 +96,8 @@ export class RoutineStore {
       next.paused = change.paused;
     }
     if (change.webhook !== undefined) next.webhook = change.webhook;
+    if (change.roles === null) delete next.roles;
+    else if (change.roles !== undefined) next.roles = change.roles;
     this.checkWhole(next);
     return next;
   }

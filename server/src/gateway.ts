@@ -1,5 +1,7 @@
 // The gateway: runs a bot's chosen provider and turns its events into transcript entries.
 import { randomUUID } from "node:crypto";
+import { mergeRoles } from "./agent/roles.ts";
+import type { RolesStore } from "./agent/roles-store.ts";
 import { defaultShell } from "./agent/shell.ts";
 import { Waiters } from "./approvals.ts";
 import type { BotRegistry } from "./bots.ts";
@@ -33,6 +35,7 @@ import {
   isReaction,
   type LocalAccess,
   MAX_BOT_NAME,
+  type ModelRoles,
   type NewBot,
   type NewRoom,
   type PeerAccess,
@@ -46,6 +49,7 @@ import {
   type RoutineAccess,
   type RoutineTrigger,
   type RunOutcome,
+  type RunRequest,
   type TokenUsage,
   type TranscriptEntry,
 } from "./types.ts";
@@ -189,6 +193,7 @@ export class Gateway {
   private readonly computers: ComputerManager;
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
+  private modelRoles: RolesStore | undefined;
   private connectors: ConnectorHub | undefined;
   private vault: VaultStore | undefined;
   private rooms: RoomStore | undefined;
@@ -230,6 +235,22 @@ export class Gateway {
     this.vault = store;
   }
 
+  /** Account-level model roles and approval mode (#165), under each bot's and routine's own. */
+  useModelRoles(store: RolesStore): void {
+    this.modelRoles = store;
+  }
+
+  /** A run's roles: the account's, then the bot's, then the routine's; approvals: the bot's, else the account's. */
+  private rolesFor(bot: Bot, routineRoles?: Partial<ModelRoles>): Pick<RunRequest, "roles" | "approvals"> {
+    const account = this.modelRoles?.get();
+    const roles = mergeRoles(account?.roles, bot.roles, routineRoles);
+    const approvals = bot.approvals ?? account?.approvals;
+    return {
+      ...(Object.keys(roles).length ? { roles } : {}),
+      ...(approvals ? { approvals } : {}),
+    };
+  }
+
   /** Routines (#33): bots get the tools for theirs, and a deleted bot's go with it. */
   useRoutines(store: RoutineStore): void {
     this.routines = store;
@@ -262,7 +283,13 @@ export class Gateway {
       provider,
       routinePrompt(routine.name, routine.prompt, trigger, data),
       // Every card kind: the app shows them all, and the cards wait in the chat for the user.
-      { runId, threadId: undefined, session: mainSession(bot), cardKinds: [...CARD_KINDS] },
+      {
+        runId,
+        threadId: undefined,
+        session: mainSession(bot),
+        cardKinds: [...CARD_KINDS],
+        ...(routine.roles ? { roles: routine.roles } : {}),
+      },
       () => {
         this.store.append(
           bot.id,
@@ -1201,6 +1228,7 @@ export class Gateway {
       resumes,
       hop = 0,
       room,
+      roles: routineRoles,
     }: {
       runId: string;
       threadId: string | undefined;
@@ -1211,6 +1239,8 @@ export class Gateway {
       hop?: number;
       /** A turn in a group chat (#37): its entries go to the room's chat, and its session is the room's. */
       room?: RoomTurn;
+      /** A routine's own model roles (#165). */
+      roles?: Partial<ModelRoles>;
     },
   ): Promise<void> {
     const logId = room ? roomLog(room.roomId) : bot.id;
@@ -1357,8 +1387,8 @@ export class Gateway {
           secrets: () => ({ ...this.secrets.all(bot.id, this.bots.get(bot.id)?.secretNames ?? []), ...granted }),
           model: bot.model,
           baseUrl: bot.baseUrl,
-          ...(bot.roles ? { roles: bot.roles } : {}),
-          ...(bot.approvals ? { approvals: bot.approvals } : {}),
+          ...this.rolesFor(bot, routineRoles),
+          ...(resumes ? { resuming: true as const } : {}),
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
           ...this.localFor(bot.id),
@@ -1519,7 +1549,7 @@ function mainSession(bot: Bot): ConversationSession {
 
 /** A bot change: its settings, or `main: true` to make it the main bot. */
 export type BotChange = Partial<
-  Pick<Bot, "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden" | "avatar">
+  Pick<Bot, "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden" | "avatar" | "roles" | "approvals">
 > & {
   main?: true;
 };
