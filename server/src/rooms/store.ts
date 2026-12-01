@@ -8,7 +8,10 @@ export const MAX_ROOM_NAME = 60;
 export const MIN_ROOM_BOTS = 2;
 export const MAX_ROOM_BOTS = 8;
 
-/** A room's chat in the transcript store. Bot ids never start with "room-", so the two can't meet. */
+/**
+ * A room's chat in the transcript store. A bot's id can start with "room-" (a bot named Room Service), but bot ids
+ * are at most 30 characters plus a short "-2" when taken, and this is 41 (a UUID after "room-"), so the two never meet.
+ */
 export const roomLog = (roomId: string) => `room-${roomId}`;
 
 /** A change the store refuses, with a message for the user. */

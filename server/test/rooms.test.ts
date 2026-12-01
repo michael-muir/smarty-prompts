@@ -19,7 +19,7 @@ import { RoomStore, roomLog } from "../src/rooms/store.ts";
 import { firstTurns, MAX_MISSED, mentions, roomPrompt } from "../src/rooms/turns.ts";
 import { TranscriptStore } from "../src/transcript.ts";
 import type { AgentProvider, ProviderId, TranscriptEntry } from "../src/types.ts";
-import { calls, ScriptedModel, says, type Turn } from "./support/scripted-model.ts";
+import { calls, fails, ScriptedModel, says, type Turn } from "./support/scripted-model.ts";
 
 const BOTS = [
   { id: "nova", name: "Nova" },
@@ -313,6 +313,41 @@ test("rooms http: create, message, read, a busy room, and delete with its chat",
   } finally {
     server.closeAllConnections();
     server.close();
+    t.cleanup();
+  }
+});
+
+test("rooms: a mention of a bot outside the room still leaves the lead leading; a failed turn keeps what it missed", async () => {
+  const t = setup({ pip: [fails("The API is down."), says("Back.")] });
+  try {
+    const room = t.gateway.createRoom({ name: "Trip", botIds: ["nova", "pip"], leadId: "pip" });
+    await t.gateway.sendRoomMessage(room.id, "What would @Zed say?").done;
+    assert.match(lastPrompt(t.models.pip), /You lead this group chat/);
+    await t.gateway.sendRoomMessage(room.id, "Try again").done;
+    assert.match(lastPrompt(t.models.pip), /What would @Zed say\?/, "the failed turn's message is told again");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("rooms: a gateway that stopped mid-turn leaves no pending card or running step in a room's chat", () => {
+  const t = setup({});
+  try {
+    const room = t.gateway.createRoom({ name: "Trip", botIds: ["nova", "pip"] });
+    const log = roomLog(room.id);
+    t.store.append(log, { kind: "run", provider: "openai", state: "running" }, { speaker: "nova" });
+    t.store.append(
+      log,
+      { kind: "approval", tool: "shell", summary: "x", input: {}, state: "pending" },
+      { speaker: "nova" },
+    );
+    const again = new Gateway(t.bots, t.store, new Map(), new LocalFolderComputers(t.dir));
+    again.useRooms(t.rooms);
+    const states = t.store.list(log).map((e) => ("state" in e.body ? e.body.state : undefined));
+    assert.deepEqual(states, ["interrupted", "expired"]);
+    const run = t.store.list(log)[0]?.body;
+    assert.ok(run?.kind === "run" && !run.cutOff, "a room's run can't be resumed, so it isn't marked cut off");
+  } finally {
     t.cleanup();
   }
 });

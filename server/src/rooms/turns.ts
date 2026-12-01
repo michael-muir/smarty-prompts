@@ -69,7 +69,12 @@ export function roomPrompt(opts: {
 }): string {
   const lines = opts.missed.map((e) => line(e, opts.names, opts.self.id)).filter((l): l is string => l !== undefined);
   let missed = lines.join("\n");
-  if (missed.length > MAX_MISSED) missed = `(earlier messages left out)\n…${missed.slice(-MAX_MISSED)}`;
+  if (missed.length > MAX_MISSED) {
+    // Cut at a line's start, or failing that after a whole character: never half of one.
+    const tail = missed.slice(-MAX_MISSED);
+    const start = tail.indexOf("\n");
+    missed = `(earlier messages left out)\n${start >= 0 ? tail.slice(start + 1) : `…${tail.replace(/^[\uDC00-\uDFFF]/, "")}`}`;
+  }
   const others = opts.others.map((b) => b.name).join(", ");
   return [
     `[Group chat "${opts.roomName}" with the user and ${others || "no other bots"}.]`,

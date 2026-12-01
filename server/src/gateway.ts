@@ -313,13 +313,14 @@ export class Gateway {
    * nothing behind them: cards nobody can answer, runs that never end. On startup they're closed: runs become
    * interrupted, cards expired, streaming text final, running steps failed.
    */
-  private closeLeftovers(): void {
-    for (const bot of this.bots.list()) {
-      for (const entry of this.store.list(bot.id)) {
+  private closeLeftovers(logIds: readonly string[] = this.bots.list().map((b) => b.id)): void {
+    for (const logId of logIds) {
+      for (const entry of this.store.list(logId)) {
         const b = entry.body;
+        // A room's run can't be resumed (#37): it ends as stopped, not as cut off.
         const closed: EntryBody | undefined =
           b.kind === "run" && b.state === "running"
-            ? { ...b, state: "interrupted", cutOff: true }
+            ? { ...b, state: "interrupted", ...(entry.speaker ? {} : { cutOff: true as const }) }
             : (b.kind === "approval" || b.kind === "choice" || b.kind === "card") && b.state === "pending"
               ? { ...b, state: "expired" }
               : b.kind === "assistant_text" && b.streaming
@@ -327,7 +328,7 @@ export class Gateway {
                 : b.kind === "status" && b.state === "running"
                   ? { ...b, state: "failed" }
                   : undefined;
-        if (closed) this.store.update(bot.id, entry.id, () => closed);
+        if (closed) this.store.update(logId, entry.id, () => closed);
       }
     }
   }
@@ -401,6 +402,8 @@ export class Gateway {
   /** Group chats (#37): rooms of bots that answer in turn. A deleted bot leaves its rooms. */
   useRooms(store: RoomStore): void {
     this.rooms = store;
+    // Their chats may hold leftovers of a gateway that stopped mid-turn, as bots' chats may.
+    this.closeLeftovers(store.list().map((r) => roomLog(r.id)));
   }
 
   private roomStore(): RoomStore {
@@ -471,10 +474,14 @@ export class Gateway {
     if (room.botIds.length === 0) throw new RoomError("This group chat has no bots. Add some in its settings.");
     const bots = this.bots.list();
     const lead = room.botIds.length > 1 ? "" : " (it's the only bot here)";
+    const named = mentions(
+      text,
+      bots.filter((b) => room.botIds.includes(b.id)),
+    );
     const queue = firstTurns(text, room, bots).map((botId) => ({
       botId,
       ask:
-        botId === room.leadId && mentions(text, bots).length === 0
+        named.length === 0
           ? `You lead this group chat${lead}. Answer the user's last message, or hand it to the bot best placed ` +
             "with hand_off."
           : "The user asked you by name. Answer their last message.",
@@ -492,10 +499,19 @@ export class Gateway {
       this.roomRuns.delete(roomId);
       throw err;
     }
-    const done = this.runRoom(roomId, run, [...cardKinds]).finally(() => {
-      this.roomRuns.delete(roomId);
-      this.activityChanged();
-    });
+    const done = this.runRoom(roomId, run, [...cardKinds])
+      .catch((err: unknown) => {
+        console.error(`The group chat ${room.name} stopped:`, err);
+        try {
+          this.store.append(roomLog(roomId), { kind: "error", message: "Something went wrong, so the bots stopped." });
+        } catch (appendErr) {
+          console.error("Couldn't say so in the group chat:", appendErr);
+        }
+      })
+      .finally(() => {
+        this.roomRuns.delete(roomId);
+        this.activityChanged();
+      });
     return { entry, done };
   }
 
@@ -507,7 +523,14 @@ export class Gateway {
       const room = this.rooms?.get(roomId);
       if (!room) return;
       const bot = this.bots.get(turn.botId);
-      if (!bot || !room.botIds.includes(bot.id)) continue;
+      if (!bot) {
+        notice("A bot that was asked to answer has been deleted.");
+        continue;
+      }
+      if (!room.botIds.includes(bot.id)) {
+        notice(`${bot.name} isn't in this group chat any more, so it didn't answer.`);
+        continue;
+      }
       const provider = this.providers.get(bot.provider);
       if (!provider) {
         notice(`${bot.name} can't answer: its AI isn't set up.`);
@@ -535,8 +558,6 @@ export class Gateway {
         names,
         ask: turn.ask,
       });
-      // What it's told now counts as seen, so the next turn tells it only what follows.
-      this.rooms?.markSeen(roomId, bot.id, entries.at(-1)?.seq ?? seen);
       run.current = bot.id;
       this.activityChanged();
       const self = bot;
@@ -569,7 +590,10 @@ export class Gateway {
         notice(`${bot.name} couldn't answer: ${err.message}`);
       } finally {
         run.current = undefined;
-        // Its own replies are in its session: they needn't be told back to it.
+      }
+      // Only a turn that finished has the room in its session: one that failed or was stopped may never have read
+      // it, so it's told again next time. Its own replies are in its session and needn't be told back.
+      if (this.lastRuns.get(bot.id) === "finished") {
         this.rooms?.markSeen(roomId, bot.id, this.store.list(logId).at(-1)?.seq ?? seen);
       }
     }
@@ -596,6 +620,7 @@ export class Gateway {
       return { ok: false, text: `There's no bot "${ref.slice(0, 40)}" here. The others are: ${names.join(", ")}.` };
     }
     if (to.id === from.id) return { ok: false, text: "That's you. Answer it yourself, or pick another bot." };
+    if (run.controller.signal.aborted) return { ok: false, text: "The user stopped the group chat. Don't hand off." };
     if (run.handoffs >= MAX_HANDOFFS) {
       return { ok: false, text: `This message has had ${MAX_HANDOFFS} hand-offs already. Answer the user yourself.` };
     }
@@ -1447,7 +1472,7 @@ export class Gateway {
         ? {
             ...b,
             state: outcome.status,
-            ...(outcome.status === "interrupted" && this.stopping && !this.active.get(bot.id)?.stoppedByUser
+            ...(outcome.status === "interrupted" && this.stopping && !room && !this.active.get(bot.id)?.stoppedByUser
               ? { cutOff: true as const }
               : {}),
             ...((reportedCost ?? outcome.costUsd) !== undefined ? { costUsd: reportedCost ?? outcome.costUsd } : {}),
