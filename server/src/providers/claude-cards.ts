@@ -23,6 +23,7 @@ import type {
   ConnectorAccess,
   LocalAccess,
   PeerAccess,
+  RoomAccess,
   RoutineAccess,
   RunCallbacks,
   SandboxRef,
@@ -166,6 +167,8 @@ export interface AppToolsOptions {
   connectors?: ConnectorAccess;
   /** The user's vault (#35): an item it approves reaches run_command's environment. */
   vault?: VaultAccess;
+  /** A turn in a group chat (#37). */
+  room?: RoomAccess;
   requestApproval?: RunCallbacks["requestApproval"];
 }
 
@@ -186,6 +189,7 @@ export function appTools({
   routines,
   connectors,
   vault,
+  room,
   requestApproval,
 }: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
@@ -244,6 +248,7 @@ export function appTools({
       ...(routines ? { routines } : {}),
       ...(connectors ? { connectors } : {}),
       ...(vault ? { vault } : {}),
+      ...(room ? { room } : {}),
       requestApproval,
     };
     for (const def of runTools(access)) {

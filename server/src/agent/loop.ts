@@ -18,7 +18,15 @@ import type {
 } from "../types.ts";
 import { type ChatMessage, INVALID_ARGUMENTS, type ModelAdapter, type ToolCall } from "./model.ts";
 import type { SessionStore } from "./sessions.ts";
-import { connectorTools, defaultTools, type RunShape, type Tool, ToolInputError, vaultTools } from "./tools.ts";
+import {
+  connectorTools,
+  defaultTools,
+  type RunShape,
+  roomTools,
+  type Tool,
+  ToolInputError,
+  vaultTools,
+} from "./tools.ts";
 
 export const DEFAULT_MAX_STEPS = 25;
 const STOPPED_BEFORE_RUNNING = "The run was stopped before this tool ran.";
@@ -183,6 +191,7 @@ export class LoopProvider implements AgentProvider {
       ...own,
       ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
       ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
+      ...(req.room ? roomTools(req.room) : []),
     ];
   }
 

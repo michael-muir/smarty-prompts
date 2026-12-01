@@ -11,6 +11,7 @@
 //
 // Isolation: the user's Codex setup brings plugins (computer use, browser), their MCP servers and a notify hook.
 // A bot mustn't inherit tools that act outside its workspace, so every run switches those off (codexArgs).
+
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { childEnv } from "../child-env.ts";
@@ -33,6 +34,7 @@ import {
   runToolNamed,
   schemaOf,
 } from "../hosted-tools.ts";
+import { ROOM_TOOLS } from "../rooms/tools.ts";
 import type {
   AgentProvider,
   ConnectorAccess,
@@ -94,14 +96,17 @@ export function codexArgs(mcpNames: readonly string[]): string[] {
  * one is connected (localNote). Their calls come back over the app-server's own pipe, so they work in the bot's
  * container too.
  */
-export function codexDynamicTools(connectors?: ConnectorAccess): Json[] {
-  // A thread keeps the tools it starts with: the bot's connected apps (#34) as they are now.
-  return [...HOSTED_TOOLS, ...(connectors ? connectorHosted(connectors) : [])].map((def) => ({
-    type: "function",
-    name: def.name,
-    description: def.description(undefined),
-    inputSchema: schemaOf(def),
-  }));
+export function codexDynamicTools(connectors?: ConnectorAccess, room = false): Json[] {
+  // A thread keeps the tools it starts with: the bot's connected apps (#34) as they are now. A room's thread is
+  // only ever a room's (#37), so it gets hand_off for good.
+  return [...HOSTED_TOOLS, ...(room ? ROOM_TOOLS : []), ...(connectors ? connectorHosted(connectors) : [])].map(
+    (def) => ({
+      type: "function",
+      name: def.name,
+      description: def.description(undefined),
+      inputSchema: schemaOf(def),
+    }),
+  );
 }
 
 /** This run's word on the user's computer, for the instructions Codex gets with every start and resume. */
@@ -372,7 +377,10 @@ export class CodexProvider implements AgentProvider {
         ...(req.model ? { model: req.model } : {}),
       };
       // Only a new thread takes tools; a resumed or forked one keeps those it started with.
-      const startParams: Json = { ...threadParams, dynamicTools: codexDynamicTools(req.connectors) };
+      const startParams: Json = {
+        ...threadParams,
+        dynamicTools: codexDynamicTools(req.connectors, req.room !== undefined),
+      };
       let opened: Json;
       try {
         opened =

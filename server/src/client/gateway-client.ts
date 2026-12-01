@@ -17,12 +17,15 @@ import type {
   LocalStatus,
   NewBot,
   NewConnector,
+  NewRoom,
   NewRoutine,
   ProviderId,
   ProviderSummary,
   PublicBot,
   PublicConnector,
+  PublicRoom,
   PublicRoutine,
+  RoomChange,
   RoutineChange,
   TranscriptEntry,
   VaultDetails,
@@ -233,6 +236,60 @@ export class GatewayClient {
 
   async removeVaultItem(id: string): Promise<void> {
     await this.request("DELETE", `/vault/${enc(id)}`);
+  }
+
+  /** Group chats (#37). A room's chat reads and streams like a bot's, under /rooms/:id. */
+  listRooms(): Promise<PublicRoom[]> {
+    return this.request("GET", "/rooms");
+  }
+
+  createRoom(input: NewRoom): Promise<PublicRoom> {
+    return this.request("POST", "/rooms", input);
+  }
+
+  updateRoom(id: string, change: RoomChange): Promise<PublicRoom> {
+    return this.request("PATCH", `/rooms/${enc(id)}`, change);
+  }
+
+  async deleteRoom(id: string): Promise<void> {
+    await this.request("DELETE", `/rooms/${enc(id)}`);
+  }
+
+  roomTranscript(id: string, since = -1): Promise<TranscriptEntry[]> {
+    return this.request("GET", `/rooms/${enc(id)}/transcript?since=${since}`);
+  }
+
+  sendRoomMessage(
+    id: string,
+    text: string,
+    clientNonce?: string,
+    cardKinds?: readonly CardKind[],
+  ): Promise<{ entryId: string }> {
+    return this.request("POST", `/rooms/${enc(id)}/messages`, {
+      text,
+      ...(clientNonce ? { clientNonce } : {}),
+      ...(cardKinds ? { cardKinds } : {}),
+    });
+  }
+
+  async interruptRoom(id: string): Promise<void> {
+    await this.request("POST", `/rooms/${enc(id)}/interrupt`, {});
+  }
+
+  async answerRoomApproval(id: string, entryId: string, decision: ApprovalDecision): Promise<void> {
+    await this.request(
+      "POST",
+      `/rooms/${enc(id)}/approvals/${enc(entryId)}`,
+      decision.allow ? { allow: true } : { allow: false, reason: decision.reason },
+    );
+  }
+
+  async answerRoomChoice(id: string, entryId: string, answer: string): Promise<void> {
+    await this.request("POST", `/rooms/${enc(id)}/choices/${enc(entryId)}`, { answer });
+  }
+
+  async answerRoomCard(id: string, entryId: string, answer: CardAnswerIn): Promise<void> {
+    await this.request("POST", `/rooms/${enc(id)}/cards/${enc(entryId)}`, { answer });
   }
 
   /** One bot's routines (#33), or every bot's without `botId`. */

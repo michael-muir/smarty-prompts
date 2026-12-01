@@ -11,6 +11,8 @@ import type { LocalGate } from "./local/gate.ts";
 import { modelLabel } from "./model-label.ts";
 import { chatText, findBot, replyText, stateFromTranscript, statusList, unknownBot } from "./peers/text.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
+import { RoomError, type RoomStore, roomLog } from "./rooms/store.ts";
+import { firstTurns, MAX_HANDOFFS, mentions, roomPrompt } from "./rooms/turns.ts";
 import { routineAccess } from "./routines/access.ts";
 import type { RoutineStore } from "./routines/store.ts";
 import { isLatestCutOff } from "./runs.ts";
@@ -32,9 +34,14 @@ import {
   type LocalAccess,
   MAX_BOT_NAME,
   type NewBot,
+  type NewRoom,
   type PeerAccess,
   type ProviderEvent,
   type ProviderId,
+  type PublicRoom,
+  type Room,
+  type RoomAccess,
+  type RoomChange,
   type Routine,
   type RoutineAccess,
   type RoutineTrigger,
@@ -148,6 +155,30 @@ export function botInstructions(bot: Bot, opts: { vault?: boolean } = {}): strin
     .join("\n");
 }
 
+/** A bot's turn in a room (#37), as a run carries it. */
+interface RoomTurn {
+  roomId: string;
+  access: RoomAccess;
+  instructions: string;
+}
+
+/** One user message's turns in a room: who's next, who's answering, and how many hand-offs so far. */
+interface RoomRun {
+  controller: AbortController;
+  queue: { botId: string; ask: string }[];
+  handoffs: number;
+  current?: string;
+}
+
+/** What a bot in a room is told about rooms, with its instructions. */
+export function roomInstructions(roomName: string, others: readonly string[]): string {
+  return [
+    `You're answering in the group chat "${roomName}", with the user and ${others.join(", ") || "no other bots"}.`,
+    "The user sees every reply. Answer only what you were asked, briefly, and don't repeat what others said.",
+    "If another bot here is better placed to answer or to do part of the work, use hand_off to ask it.",
+  ].join(" ");
+}
+
 /** Providers whose commands can't take a vault value: their environment is fixed and their output isn't redacted. */
 const NO_VAULT: ReadonlySet<ProviderId> = new Set(["codex", "cursor"]);
 
@@ -160,6 +191,9 @@ export class Gateway {
   private routines: RoutineStore | undefined;
   private connectors: ConnectorHub | undefined;
   private vault: VaultStore | undefined;
+  private rooms: RoomStore | undefined;
+  /** Rooms answering now (#37): one user message's queue of turns each. */
+  private readonly roomRuns = new Map<string, RoomRun>();
   /** What the chat last said about a bot's app that wasn't ready (#34), by "<bot> <app>": said once, not every run. */
   private readonly connectorNotes = new Map<string, string>();
   private readonly approvals = new Waiters<ApprovalDecision>({ allow: false, reason: "The run was stopped." });
@@ -279,13 +313,14 @@ export class Gateway {
    * nothing behind them: cards nobody can answer, runs that never end. On startup they're closed: runs become
    * interrupted, cards expired, streaming text final, running steps failed.
    */
-  private closeLeftovers(): void {
-    for (const bot of this.bots.list()) {
-      for (const entry of this.store.list(bot.id)) {
+  private closeLeftovers(logIds: readonly string[] = this.bots.list().map((b) => b.id)): void {
+    for (const logId of logIds) {
+      for (const entry of this.store.list(logId)) {
         const b = entry.body;
+        // A room's run can't be resumed (#37): it ends as stopped, not as cut off.
         const closed: EntryBody | undefined =
           b.kind === "run" && b.state === "running"
-            ? { ...b, state: "interrupted", cutOff: true }
+            ? { ...b, state: "interrupted", ...(entry.speaker ? {} : { cutOff: true as const }) }
             : (b.kind === "approval" || b.kind === "choice" || b.kind === "card") && b.state === "pending"
               ? { ...b, state: "expired" }
               : b.kind === "assistant_text" && b.streaming
@@ -293,7 +328,7 @@ export class Gateway {
                 : b.kind === "status" && b.state === "running"
                   ? { ...b, state: "failed" }
                   : undefined;
-        if (closed) this.store.update(bot.id, entry.id, () => closed);
+        if (closed) this.store.update(logId, entry.id, () => closed);
       }
     }
   }
@@ -362,6 +397,239 @@ export class Gateway {
     });
     if (!entry) throw new Error("The message wasn't recorded.");
     return { entry, done };
+  }
+
+  /** Group chats (#37): rooms of bots that answer in turn. A deleted bot leaves its rooms. */
+  useRooms(store: RoomStore): void {
+    this.rooms = store;
+    // Their chats may hold leftovers of a gateway that stopped mid-turn, as bots' chats may.
+    this.closeLeftovers(store.list().map((r) => roomLog(r.id)));
+  }
+
+  private roomStore(): RoomStore {
+    if (!this.rooms) throw new RoomError("This gateway has no group chats.");
+    return this.rooms;
+  }
+
+  /** Every room, with the bot answering in each now. */
+  listRooms(): PublicRoom[] {
+    return (this.rooms?.list() ?? []).map((r) => this.publicRoom(r));
+  }
+
+  private publicRoom(r: Room): PublicRoom {
+    return {
+      id: r.id,
+      name: r.name,
+      botIds: r.botIds,
+      leadId: r.leadId,
+      createdAt: r.createdAt,
+      working: this.roomRuns.get(r.id)?.current ?? null,
+    };
+  }
+
+  createRoom(input: NewRoom): PublicRoom {
+    const room = this.roomStore().create(input, new Set(this.bots.list().map((b) => b.id)));
+    return this.publicRoom(room);
+  }
+
+  updateRoom(roomId: string, change: RoomChange): PublicRoom {
+    const room = this.roomStore().update(roomId, change, new Set(this.bots.list().map((b) => b.id)));
+    return this.publicRoom(room);
+  }
+
+  /** Deletes a room and its chat. Refused while it's answering. */
+  deleteRoom(roomId: string): void {
+    const store = this.roomStore();
+    if (!store.get(roomId)) throw new RoomError("That group chat doesn't exist any more.");
+    if (this.roomRuns.has(roomId)) throw new BotBusyError("The group chat is still answering. Stop it first.");
+    store.remove(roomId);
+    this.store.forget(roomLog(roomId));
+  }
+
+  /** Stops the bot answering in a room, and the turns queued after it. False when the room is idle. */
+  interruptRoom(roomId: string): boolean {
+    const run = this.roomRuns.get(roomId);
+    if (!run) return false;
+    run.controller.abort();
+    run.queue.length = 0;
+    if (run.current) this.interrupt(run.current);
+    return true;
+  }
+
+  /**
+   * Records the user's message in a room and starts its turns: the bots it mentions, else the lead, one at a time,
+   * then any they hand off to. Resolves once the message is recorded; `done` once every turn is over.
+   */
+  sendRoomMessage(
+    roomId: string,
+    text: string,
+    clientNonce?: string,
+    cardKinds: readonly CardKind[] = [],
+  ): { entry: TranscriptEntry; done: Promise<void> } {
+    const store = this.roomStore();
+    const room = store.get(roomId);
+    if (!room) throw new RoomError("That group chat doesn't exist any more.");
+    if (this.roomRuns.has(roomId)) throw new BotBusyError(`${room.name} is still answering the last message.`);
+    if (this.stopping) throw new BotBusyError("The app is shutting down.");
+    if (room.botIds.length === 0) throw new RoomError("This group chat has no bots. Add some in its settings.");
+    const bots = this.bots.list();
+    const lead = room.botIds.length > 1 ? "" : " (it's the only bot here)";
+    const named = mentions(
+      text,
+      bots.filter((b) => room.botIds.includes(b.id)),
+    );
+    const queue = firstTurns(text, room, bots).map((botId) => ({
+      botId,
+      ask:
+        named.length === 0
+          ? `You lead this group chat${lead}. Answer the user's last message, or hand it to the bot best placed ` +
+            "with hand_off."
+          : "The user asked you by name. Answer their last message.",
+    }));
+    const run: RoomRun = { controller: new AbortController(), queue, handoffs: 0 };
+    this.roomRuns.set(roomId, run);
+    let entry: TranscriptEntry;
+    try {
+      entry = this.store.append(roomLog(roomId), {
+        kind: "user_message",
+        text,
+        ...(clientNonce ? { clientNonce } : {}),
+      });
+    } catch (err) {
+      this.roomRuns.delete(roomId);
+      throw err;
+    }
+    const done = this.runRoom(roomId, run, [...cardKinds])
+      .catch((err: unknown) => {
+        console.error(`The group chat ${room.name} stopped:`, err);
+        try {
+          this.store.append(roomLog(roomId), { kind: "error", message: "Something went wrong, so the bots stopped." });
+        } catch (appendErr) {
+          console.error("Couldn't say so in the group chat:", appendErr);
+        }
+      })
+      .finally(() => {
+        this.roomRuns.delete(roomId);
+        this.activityChanged();
+      });
+    return { entry, done };
+  }
+
+  /** A room's queued turns, one bot at a time, until the queue is empty or the user stops it. */
+  private async runRoom(roomId: string, run: RoomRun, cardKinds: CardKind[]): Promise<void> {
+    const logId = roomLog(roomId);
+    const notice = (text: string) => this.store.append(logId, { kind: "notice", text });
+    for (let turn = run.queue.shift(); turn && !run.controller.signal.aborted; turn = run.queue.shift()) {
+      const room = this.rooms?.get(roomId);
+      if (!room) return;
+      const bot = this.bots.get(turn.botId);
+      if (!bot) {
+        notice("A bot that was asked to answer has been deleted.");
+        continue;
+      }
+      if (!room.botIds.includes(bot.id)) {
+        notice(`${bot.name} isn't in this group chat any more, so it didn't answer.`);
+        continue;
+      }
+      const provider = this.providers.get(bot.provider);
+      if (!provider) {
+        notice(`${bot.name} can't answer: its AI isn't set up.`);
+        continue;
+      }
+      if (this.active.has(bot.id) || this.deleting.has(bot.id)) {
+        notice(`${bot.name} is busy elsewhere, so it didn't answer.`);
+        continue;
+      }
+      const bots = this.bots.list();
+      const names = new Map(bots.map((b) => [b.id, b.name]));
+      const others = room.botIds
+        .filter((id) => id !== bot.id)
+        .flatMap((id) => {
+          const name = names.get(id);
+          return name ? [{ id, name }] : [];
+        });
+      const seen = room.seen[bot.id] ?? -1;
+      const entries = this.store.list(logId);
+      const prompt = roomPrompt({
+        roomName: room.name,
+        self: { id: bot.id, name: bot.name },
+        others,
+        missed: entries.filter((e) => e.seq > seen),
+        names,
+        ask: turn.ask,
+      });
+      run.current = bot.id;
+      this.activityChanged();
+      const self = bot;
+      const access: RoomAccess = {
+        handOff: (ref, message) => this.handOff(roomId, run, self, ref, message),
+      };
+      try {
+        await this.launch(
+          bot,
+          provider,
+          prompt,
+          {
+            runId: randomUUID(),
+            threadId: undefined,
+            session: this.rooms?.session(roomId, bot.id) ?? {},
+            cardKinds,
+            room: {
+              roomId,
+              access,
+              instructions: roomInstructions(
+                room.name,
+                others.map((o) => o.name),
+              ),
+            },
+          },
+          () => {},
+        );
+      } catch (err) {
+        if (!(err instanceof BotBusyError)) throw err;
+        notice(`${bot.name} couldn't answer: ${err.message}`);
+      } finally {
+        run.current = undefined;
+      }
+      // Only a turn that finished has the room in its session: one that failed or was stopped may never have read
+      // it, so it's told again next time. Its own replies are in its session and needn't be told back.
+      if (this.lastRuns.get(bot.id) === "finished") {
+        this.rooms?.markSeen(roomId, bot.id, this.store.list(logId).at(-1)?.seq ?? seen);
+      }
+    }
+  }
+
+  /** A bot's hand_off in a room: another bot there takes a turn after it, at most MAX_HANDOFFS per message. */
+  private handOff(
+    roomId: string,
+    run: RoomRun,
+    from: Bot,
+    ref: string,
+    message: string,
+  ): { ok: boolean; text: string } {
+    const room = this.rooms?.get(roomId);
+    if (!room) return { ok: false, text: "The group chat was deleted." };
+    const want = ref.trim().replace(/^@/, "").toLowerCase();
+    const members = room.botIds.flatMap((id) => {
+      const b = this.bots.get(id);
+      return b ? [b] : [];
+    });
+    const to = members.find((b) => b.id === ref.trim() || b.name.toLowerCase() === want);
+    if (!to) {
+      const names = members.filter((b) => b.id !== from.id).map((b) => b.name);
+      return { ok: false, text: `There's no bot "${ref.slice(0, 40)}" here. The others are: ${names.join(", ")}.` };
+    }
+    if (to.id === from.id) return { ok: false, text: "That's you. Answer it yourself, or pick another bot." };
+    if (run.controller.signal.aborted) return { ok: false, text: "The user stopped the group chat. Don't hand off." };
+    if (run.handoffs >= MAX_HANDOFFS) {
+      return { ok: false, text: `This message has had ${MAX_HANDOFFS} hand-offs already. Answer the user yourself.` };
+    }
+    if (run.queue.some((t) => t.botId === to.id)) return { ok: true, text: `${to.name} is already going to answer.` };
+    run.handoffs++;
+    const clipped = message.length > 2000 ? `${message.slice(0, 1999)}…` : message;
+    run.queue.push({ botId: to.id, ask: `${from.name} handed this to you: ${clipped}` });
+    this.store.append(roomLog(roomId), { kind: "notice", text: `${from.name} asked ${to.name} to answer.` });
+    return { ok: true, text: `${to.name} will answer after you. Finish your turn briefly.` };
   }
 
   /** A run's view of the user's other bots (#131). */
@@ -635,6 +903,12 @@ export class Gateway {
       } catch (err) {
         console.warn(`Couldn't remove ${bot.name}'s routines:`, err instanceof Error ? err.message : err);
       }
+      // It leaves its group chats (#37); a room it led passes the lead on.
+      try {
+        this.rooms?.removeBot(botId);
+      } catch (err) {
+        console.warn(`Couldn't take ${bot.name} out of its group chats:`, err instanceof Error ? err.message : err);
+      }
       try {
         this.vault?.removeBot(botId);
       } catch (err) {
@@ -809,6 +1083,10 @@ export class Gateway {
   async shutdown(): Promise<void> {
     // The runs stopped here are the app's doing, not the user's: they can be resumed next time (#22).
     this.stopping = true;
+    for (const room of this.roomRuns.values()) {
+      room.controller.abort();
+      room.queue.length = 0;
+    }
     const runs = [...this.active.values()];
     for (const run of runs) run.controller.abort();
     await Promise.allSettled(runs.map((run) => run.done));
@@ -851,7 +1129,8 @@ export class Gateway {
     const entry = this.store.get(botId, entryId);
     if (entry?.body.kind !== "card" || entry.body.state !== "pending") return { result: "not-pending" };
     const card = entry.body.card;
-    if (card.kind === "secret") return this.answerSecret(botId, entryId, card.name, answer);
+    // In a room (#37) a secret is the asking bot's, not the room's.
+    if (card.kind === "secret") return this.answerSecret(entry.speaker ?? botId, entryId, card.name, answer);
     const checked = checkCardAnswer(card, answer);
     if (!checked.ok) return { result: "invalid", error: checked.error };
     return this.cards.answer(entryId, checked.answer) ? { result: "ok" } : { result: "not-pending" };
@@ -914,6 +1193,7 @@ export class Gateway {
       cardKinds,
       resumes,
       hop = 0,
+      room,
     }: {
       runId: string;
       threadId: string | undefined;
@@ -922,10 +1202,18 @@ export class Gateway {
       resumes?: string;
       /** How many bot messages led to this run (#131): 0 when the user started it. */
       hop?: number;
+      /** A turn in a group chat (#37): its entries go to the room's chat, and its session is the room's. */
+      room?: RoomTurn;
     },
   ): Promise<void> {
+    const logId = room ? roomLog(room.roomId) : bot.id;
+    const speaker = room ? bot.id : undefined;
     // Everything written during this run carries its id (the run entry included) and its thread.
-    const append = (body: EntryBody, id?: string) => this.store.append(bot.id, body, { id, runId, threadId });
+    const append = (body: EntryBody, id?: string) =>
+      this.store.append(logId, body, { id, runId, threadId, ...(speaker ? { speaker } : {}) });
+    /** Where this conversation's session is kept: the bot's (main or thread), or its place in the room. */
+    const saveSession = (s: ConversationSession) =>
+      room ? this.rooms?.saveSession(room.roomId, bot.id, s) : this.saveSession(bot.id, threadId, s);
     const runEntry = append(
       { kind: "run", provider: provider.id, state: "running", ...(resumes ? { resumes } : {}) },
       runId,
@@ -940,7 +1228,7 @@ export class Gateway {
     const textEntries = new Map<string, string>(); // provider blockId -> entry id
     const toolEntries = new Map<string, string>(); // toolUseId -> entry id
 
-    const set = (id: string, change: (b: EntryBody) => EntryBody) => this.store.update(bot.id, id, change);
+    const set = (id: string, change: (b: EntryBody) => EntryBody) => this.store.update(logId, id, change);
 
     const onEvent = (ev: ProviderEvent) => {
       switch (ev.type) {
@@ -971,9 +1259,11 @@ export class Gateway {
           // The session now holds something (a fork has been written): it becomes the conversation's, and a pending
           // fork point is used up. Not on the session event: a forked session may not be saved yet then.
           const stored = this.bots.get(bot.id);
-          const now = stored && (threadId === undefined ? mainSession(stored) : stored.threadSessions?.[threadId]);
+          const now = room
+            ? this.rooms?.session(room.roomId, bot.id)
+            : stored && (threadId === undefined ? mainSession(stored) : stored.threadSessions?.[threadId]);
           if (now?.sessionId !== sessionNow || now.sessionProvider !== provider.id || now.sessionAt !== undefined) {
-            this.saveSession(bot.id, threadId, { sessionId: sessionNow, sessionProvider: provider.id });
+            saveSession({ sessionId: sessionNow, sessionProvider: provider.id });
           }
           return;
         }
@@ -1052,7 +1342,7 @@ export class Gateway {
           prompt: text,
           sessionId: resumable,
           ...(resumable && session.sessionAt !== undefined ? { resumeAt: session.sessionAt } : {}),
-          ...(resumable ? costBase(this.store.list(bot.id), resumable, session.sessionAt) : {}),
+          ...(resumable ? costBase(this.store.list(logId), resumable, session.sessionAt) : {}),
           cardKinds,
           secrets: () => ({ ...this.secrets.all(bot.id, this.bots.get(bot.id)?.secretNames ?? []), ...granted }),
           model: bot.model,
@@ -1064,7 +1354,10 @@ export class Gateway {
           ...this.routinesFor(bot.id),
           ...(prepared.access ? { connectors: prepared.access } : {}),
           ...(vault ? { vault } : {}),
-          instructions: botInstructions(bot, { vault: vault !== undefined }),
+          ...(room ? { room: room.access } : {}),
+          instructions: [botInstructions(bot, { vault: vault !== undefined }), room?.instructions]
+            .filter(Boolean)
+            .join("\n\n"),
           signal: controller.signal,
         },
         {
@@ -1167,7 +1460,7 @@ export class Gateway {
       append({ kind: "error", message: outcome.error ?? "Something went wrong." });
       // A fork that failed before any session started would fail the same way every time: drop it, so the next
       // message starts this conversation over (a thread then quotes its root again) instead of failing forever.
-      if (session.sessionAt !== undefined && sessionNow === undefined) this.saveSession(bot.id, threadId, {});
+      if (session.sessionAt !== undefined && sessionNow === undefined) saveSession({});
     }
     this.lastRuns.set(bot.id, outcome.status);
     // A resume that got anywhere settles the run it resumed; a failed one leaves it to try again.
@@ -1179,7 +1472,7 @@ export class Gateway {
         ? {
             ...b,
             state: outcome.status,
-            ...(outcome.status === "interrupted" && this.stopping && !this.active.get(bot.id)?.stoppedByUser
+            ...(outcome.status === "interrupted" && this.stopping && !room && !this.active.get(bot.id)?.stoppedByUser
               ? { cutOff: true as const }
               : {}),
             ...((reportedCost ?? outcome.costUsd) !== undefined ? { costUsd: reportedCost ?? outcome.costUsd } : {}),

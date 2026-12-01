@@ -15,6 +15,7 @@ import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
+import { RoomStore } from "./rooms/store.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
 import {
@@ -114,6 +115,8 @@ const webhooks = createWebhookServer({ routines, gateway, connectors });
 // The vault (#35): its secrets in the same store as bot secrets.
 const vault = new VaultStore(dataDir, secretStore);
 gateway.useVault(vault);
+// Group chats (#37).
+gateway.useRooms(new RoomStore(dataDir));
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const server = createHttpServer({
