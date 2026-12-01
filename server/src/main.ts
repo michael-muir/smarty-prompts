@@ -28,6 +28,7 @@ import {
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { ComputerStatus } from "./types.ts";
+import { VaultStore } from "./vault/store.ts";
 
 // An installed app runs the gateway on its own Node (#46); nothing the gateway starts should inherit that switch.
 delete process.env.ELECTRON_RUN_AS_NODE;
@@ -110,6 +111,9 @@ const hub = new ConnectorHub({
 gateway.useConnectors(hub);
 const connectors = { store: connectorStore, hub };
 const webhooks = createWebhookServer({ routines, gateway, connectors });
+// The vault (#35): its secrets in the same store as bot secrets.
+const vault = new VaultStore(dataDir, secretStore);
+gateway.useVault(vault);
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const server = createHttpServer({
@@ -125,6 +129,7 @@ const server = createHttpServer({
   local,
   routines,
   connectors,
+  vault,
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token: process.env.GATEWAY_TOKEN || undefined,
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")

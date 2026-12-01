@@ -66,17 +66,18 @@ password, card number or security code.
 | Part | Where |
 | --- | --- |
 | Item list: id, kind, title, sites, username, card brand, last 4 digits, expiry, holder name, contact name, standing grants | `vault.json` in the data folder |
-| Password, notes | Keychain, `vault:<id>/password` and `vault:<id>/notes` |
-| Card number, security code, billing address | Keychain, `vault:<id>/number`, `/cvc` and `/billing` (JSON) |
-| Contact email, phone, address | Keychain, `vault:<id>/contact` (JSON) |
+| Everything else: password, notes, card number, security code, billing address, contact email, phone and address | Keychain, one JSON value per item at `vault:<id>:<rev>` |
+
+- **Why the `<rev>`:** an edit writes the new value under a new `<rev>`, saves the list, then deletes the old key.
+  A keychain that fails halfway leaves the item as it was. `vault.json` records each item's current `<rev>`.
 
 - **The secret store:** the same one bot secrets use, which is the keychain, or the encrypted file on Linux without
   one (#118).
-- **Long values:** values that may be long (notes, addresses) go through `ChunkedSecrets` from #34.
+- **Long values:** each value goes through `ChunkedSecrets` from #34, since notes and addresses can be long.
 - **The file:** holds only what the list shows. A card's number is reduced to its brand and last four digits
   before the file is written.
-- **Keychain unavailable:** a save refuses with a plain error and nothing is half written. As in the #34 store,
-  everything is checked first, then the secrets are written, then the file.
+- **Keychain unavailable:** a save refuses with a plain error and nothing is half written. Everything is checked
+  first, then the secrets are written under a new key, then the file.
 
 ### Server
 
@@ -155,7 +156,8 @@ password, card number or security code.
 | --- | --- |
 | `GET /vault` | `PublicVaultItem[]` |
 | `POST /vault` | Create, from `NewVaultItem`. Returns the public item. |
-| `PATCH /vault/:id` | Update, from `VaultChange` |
+| `GET /vault/:id` | `{item, details}`: the private details (notes, addresses, email, phone) the edit dialog shows |
+| `PUT /vault/:id` | A whole edit, from `VaultInput`. A missing password, number or code keeps the saved one. |
 | `DELETE /vault/:id` | Delete |
 
 - Errors carry the field's problem, never a value.

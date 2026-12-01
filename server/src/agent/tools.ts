@@ -25,6 +25,7 @@ import type {
   PeerAccess,
   RoutineAccess,
   RunCallbacks,
+  VaultAccess,
 } from "../types.ts";
 import {
   CARD_KINDS,
@@ -34,6 +35,7 @@ import {
   type ChoiceRequest,
   type SandboxRef,
 } from "../types.ts";
+import { VAULT_TOOLS } from "../vault/tools.ts";
 import type { ToolSpec } from "./model.ts";
 import { defaultShell, launchInSandbox, runShell, type ShellInfo } from "./shell.ts";
 
@@ -594,6 +596,22 @@ export function connectorTools(access: ConnectorAccess, requestApproval: RunCall
     summarize: () => `${t.app}: ${t.tool}`,
     async run(input, ctx) {
       const r = await access.call(t.name, input, { signal: ctx.signal, requestApproval });
+      return { ok: r.ok, output: r.text };
+    },
+  }));
+}
+
+/**
+ * The vault tools (#35). "Read-only" to the loop: using an item asks the user on its own card, which says what the
+ * bot will get, so the loop's card would ask twice.
+ */
+export function vaultTools(access: VaultAccess, requestApproval: RunCallbacks["requestApproval"]): Tool[] {
+  return VAULT_TOOLS.map((def) => ({
+    spec: { name: def.name, description: def.description(undefined), inputSchema: inputSchema(def) },
+    readOnly: true,
+    summarize: (input) => def.summary(input),
+    async run(input, ctx) {
+      const r = await def.call(input, { vault: access, requestApproval }, ctx.signal);
       return { ok: r.ok, output: r.text };
     },
   }));

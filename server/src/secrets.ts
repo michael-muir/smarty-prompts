@@ -53,8 +53,8 @@ const RESERVED = new Set([
   "PUBLIC",
 ]);
 
-/** Prefixes of loader variables (LD_PRELOAD, DYLD_INSERT_LIBRARIES…) and the app's own. */
-const RESERVED_PREFIXES = ["LD_", "DYLD_", "CLAUDE"];
+/** Prefixes of loader variables (LD_PRELOAD, DYLD_INSERT_LIBRARIES…), the app's own, and the vault's (#35). */
+const RESERVED_PREFIXES = ["LD_", "DYLD_", "CLAUDE", "VAULT_"];
 
 /** Why a name can't be used, or undefined when it can. */
 export function secretNameProblem(name: unknown): string | undefined {
@@ -67,10 +67,16 @@ export function secretNameProblem(name: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * A vault value (#35) is cut from 3 characters: a card's security code is 3 digits, and these values live for one
+ * run only, so hiding a stray "123" in that run's output is the safer trade.
+ */
+const MIN_VAULT_REDACTED = 3;
+
 /** Replaces every value in `text` with "[secret NAME]", longest first so one value inside another can't leak. */
 export function redact(text: string, secrets: Readonly<Record<string, string>>): string {
   const pairs = Object.entries(secrets)
-    .filter(([, value]) => value.length >= MIN_REDACTED)
+    .filter(([name, value]) => value.length >= (name.startsWith("VAULT_") ? MIN_VAULT_REDACTED : MIN_REDACTED))
     .sort(([, a], [, b]) => b.length - a.length);
   let out = text;
   for (const [name, value] of pairs) out = out.split(value).join(`[secret ${name}]`);

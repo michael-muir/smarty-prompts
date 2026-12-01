@@ -19,7 +19,7 @@ import { childEnv } from "../child-env.ts";
 import { BOX_HOME } from "../container/computers.ts";
 import { labelPath } from "../display-path.ts";
 import { NotConfiguredError } from "../errors.ts";
-import { HOSTED_TOOLS } from "../hosted-tools.ts";
+import { hostedToolNamed } from "../hosted-tools.ts";
 import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
 import {
   appTools,
@@ -113,6 +113,7 @@ export class ClaudeProvider implements AgentProvider {
       ...(req.peers ? { peers: req.peers } : {}),
       ...(req.routines ? { routines: req.routines } : {}),
       ...(req.connectors ? { connectors: req.connectors } : {}),
+      ...(req.vault ? { vault: req.vault } : {}),
       requestApproval: cb.requestApproval,
     });
     const where: Where = { workspaceDir: req.workspaceDir, ...(req.sandbox ? { sandbox: req.sandbox } : {}) };
@@ -460,7 +461,8 @@ export function summarizeTool(tool: string, input: Record<string, unknown>, at: 
     }
     default: {
       // The app's tools for the user's computer (#112) label themselves.
-      const hosted = HOSTED_TOOLS.find((d) => tool === `mcp__${CARD_SERVER}__${d.name}`);
+      const prefix = `mcp__${CARD_SERVER}__`;
+      const hosted = tool.startsWith(prefix) ? hostedToolNamed(tool.slice(prefix.length)) : undefined;
       return hosted ? short(hosted.summary(input), 80) : `Using ${tool}`;
     }
   }

@@ -18,7 +18,7 @@ import type {
 } from "../types.ts";
 import { type ChatMessage, INVALID_ARGUMENTS, type ModelAdapter, type ToolCall } from "./model.ts";
 import type { SessionStore } from "./sessions.ts";
-import { connectorTools, defaultTools, type RunShape, type Tool, ToolInputError } from "./tools.ts";
+import { connectorTools, defaultTools, type RunShape, type Tool, ToolInputError, vaultTools } from "./tools.ts";
 
 export const DEFAULT_MAX_STEPS = 25;
 const STOPPED_BEFORE_RUNNING = "The run was stopped before this tool ran.";
@@ -175,11 +175,15 @@ export class LoopProvider implements AgentProvider {
 
   /**
    * The tools this run offers: some depend on the user's app (show_card needs card kinds), and the bot's connected
-   * apps (#34) add theirs.
+   * apps (#34) and the user's vault (#35) add theirs.
    */
   private offered(req: RunRequest, cb: RunCallbacks): Tool[] {
     const own = [...this.tools.values()].filter((t) => t.available?.(runShape(req)) ?? true);
-    return req.connectors ? [...own, ...connectorTools(req.connectors, cb.requestApproval)] : own;
+    return [
+      ...own,
+      ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
+      ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
+    ];
   }
 
   private async runTool(call: ToolCall, req: RunRequest, cb: RunCallbacks): Promise<ChatMessage> {

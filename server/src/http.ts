@@ -51,6 +51,13 @@
 //   POST  /connectors/:id/sign-in                       -> {authorizeUrl} or {ready: true}; 502 when it can't start
 //   POST  /connectors/:id/sign-out                      -> the app, signed out
 //
+// The vault (#35). No answer ever holds a password, card number or security code; bodies are never logged.
+//   GET   /vault                         every item, as lists show it
+//   GET   /vault/:id                     {item, details}: the private details the app shows for editing
+//   POST  /vault                         VaultInput -> 201 the item
+//   PUT   /vault/:id                     VaultInput (a missing password, number or code keeps the saved one)
+//   DELETE /vault/:id                                   -> 204, with its secrets
+//
 // The local executor (#30): the helper on the user's computer pulls requests and sends results.
 //   GET   /local/status                  {online, machine?: {name, platform, shell}}
 //   POST  /local/hello                   {machineId, name, platform, shell, localRoot, capabilities} -> {session}
@@ -109,8 +116,12 @@ import {
   TOOL_PERMISSIONS,
   type ToolPermission,
   type TranscriptEntry,
+  VAULT_KINDS,
+  type VaultInput,
+  type VaultKind,
 } from "./types.ts";
 import { summarizeUsage, USAGE_PERIODS } from "./usage.ts";
+import { VaultError, type VaultStore } from "./vault/store.ts";
 
 const MAX_BODY = 1_000_000;
 const HEARTBEAT_MS = 15_000;
@@ -159,6 +170,8 @@ export interface HttpDeps {
   webhookBase?: () => string | undefined;
   /** Connected apps (#34). */
   connectors?: { store: ConnectorStore; hub: ConnectorHub };
+  /** The vault (#35). */
+  vault?: VaultStore;
 }
 
 /** The deps a request sees: the model lists are always there. */
@@ -228,6 +241,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     return send(res, 200, summary);
   }
   if (parts[0] === "connectors") return handleConnectors(req, res, d, parts.slice(1), method);
+  if (parts[0] === "vault") return handleVault(req, res, d, parts.slice(1), method);
   if (parts[0] === "routines" && parts.length === 1 && method === "GET") {
     const routines = d.routines;
     const base = d.webhookBase?.();
@@ -744,6 +758,77 @@ function readRoutineChange(b: Record<string, unknown>): RoutineChange | string {
     change[key] = v;
   }
   return change;
+}
+
+/** The vault's routes (#35): `rest` is what follows /vault. */
+async function handleVault(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  rest: string[],
+  method: string,
+): Promise<void> {
+  const vault = d.vault;
+  if (!vault) return send(res, 404, { error: "This gateway has no vault." });
+  try {
+    if (rest.length === 0 && method === "GET") return send(res, 200, vault.list());
+    if (rest.length === 0 && method === "POST") {
+      const input = readVaultInput(await readJson(req));
+      if (typeof input === "string") return send(res, 400, { error: input });
+      return send(res, 201, vault.create(input));
+    }
+    const found = rest.length === 1 && rest[0] ? vault.get(rest[0]) : undefined;
+    if (!found) return send(res, 404, { error: "That item isn't in the vault." });
+    if (method === "GET") return send(res, 200, { item: found, details: vault.details(found.id) });
+    if (method === "PUT") {
+      const input = readVaultInput(await readJson(req));
+      if (typeof input === "string") return send(res, 400, { error: input });
+      return send(res, 200, vault.update(found.id, input));
+    }
+    if (method === "DELETE") {
+      vault.remove(found.id);
+      res.writeHead(204).end();
+      return;
+    }
+  } catch (err) {
+    if (err instanceof VaultError) return send(res, 400, { error: err.message });
+    if (err instanceof SecretStoreUnavailableError) return send(res, 503, { error: err.message });
+    throw err;
+  }
+  return send(res, 404, { error: "Not found" });
+}
+
+const VAULT_STRINGS = ["title", "username", "password", "notes", "holder", "number", "cvc", "name", "email", "phone"];
+const ADDRESS_FIELDS = ["line1", "line2", "city", "region", "postalCode", "country"];
+
+/** A vault item's shape from a request body, or what's wrong with it; the store checks the values. */
+export function readVaultInput(body: unknown): VaultInput | string {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return "Send the item as a JSON object.";
+  const b = body as Record<string, unknown>;
+  if (!VAULT_KINDS.includes(b.kind as VaultKind)) return "kind must be login, card or contact.";
+  if (typeof b.title !== "string") return "title must be a string.";
+  for (const key of VAULT_STRINGS) {
+    if (b[key] !== undefined && typeof b[key] !== "string") return `${key} must be a string.`;
+  }
+  for (const key of ["expMonth", "expYear"]) {
+    if (b[key] !== undefined && typeof b[key] !== "number") return `${key} must be a number.`;
+  }
+  for (const key of ["sites", "grants"]) {
+    const v = b[key];
+    if (v !== undefined && !(Array.isArray(v) && v.every((x) => typeof x === "string"))) {
+      return `${key} must be a list of strings.`;
+    }
+  }
+  for (const key of ["billing", "address"]) {
+    const v = b[key];
+    if (v === undefined) continue;
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return `${key} must be an address.`;
+    const a = v as Record<string, unknown>;
+    if (ADDRESS_FIELDS.some((f) => a[f] !== undefined && typeof a[f] !== "string")) {
+      return `${key}'s fields must be strings.`;
+    }
+  }
+  return b as unknown as VaultInput;
 }
 
 /** The connected apps' routes (#34): `rest` is what follows /connectors. */

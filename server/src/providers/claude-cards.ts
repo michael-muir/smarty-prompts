@@ -26,6 +26,7 @@ import type {
   RoutineAccess,
   RunCallbacks,
   SandboxRef,
+  VaultAccess,
 } from "../types.ts";
 
 export const CARD_SERVER = "smarty";
@@ -162,13 +163,15 @@ export interface AppToolsOptions {
   routines?: RoutineAccess;
   /** The bot's connected apps (#34). */
   connectors?: ConnectorAccess;
+  /** The user's vault (#35): an item it approves reaches run_command's environment. */
+  vault?: VaultAccess;
   requestApproval?: RunCallbacks["requestApproval"];
 }
 
 /**
  * The MCP server for `options.mcpServers`, or undefined when this run has none of its tools to offer: show_card when
  * the app shows widgets or forms, request_secret when it shows secret cards, run_command when the bot has secrets
- * or may get one this run.
+ * or may get one this run (from a secret card or the vault).
  */
 export function appTools({
   kinds,
@@ -181,11 +184,12 @@ export function appTools({
   peers,
   routines,
   connectors,
+  vault,
   requestApproval,
 }: AppToolsOptions) {
   const cardKinds = ask ? showCardKinds(kinds) : [];
   const askSecrets = ask !== undefined && kinds.includes("secret");
-  const runs = askSecrets || Object.keys(secrets()).length > 0;
+  const runs = askSecrets || vault !== undefined || Object.keys(secrets()).length > 0;
   const tools = [];
   if (ask && cardKinds.length) {
     tools.push(
@@ -238,6 +242,7 @@ export function appTools({
       ...(peers ? { peers } : {}),
       ...(routines ? { routines } : {}),
       ...(connectors ? { connectors } : {}),
+      ...(vault ? { vault } : {}),
       requestApproval,
     };
     for (const def of runTools(access)) {

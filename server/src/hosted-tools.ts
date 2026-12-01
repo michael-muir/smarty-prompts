@@ -1,5 +1,5 @@
 // The app's own tools that every bot's AI gets, whatever runs it: the user's computer (#112), the user's other bots
-// (#131), the bot's routines (#33) and its connected apps (#34). Defined once here; the built-in loop, Claude's MCP
+// (#131), the bot's routines (#33), its connected apps (#34) and the user's vault (#35). Defined once here; the built-in loop, Claude's MCP
 // server, Codex's dynamic tools and Cursor's MCP server (#114) wrap them.
 import { callLocalTool, inputSchema, LOCAL_TOOLS, type LocalParam, type LocalToolDef } from "./local/tools.ts";
 
@@ -15,7 +15,9 @@ import type {
   RoutineAccess,
   RunCallbacks,
   RunRequest,
+  VaultAccess,
 } from "./types.ts";
+import { VAULT_TOOLS } from "./vault/tools.ts";
 
 /** What a run's tools can reach. */
 export interface ToolAccess {
@@ -23,18 +25,21 @@ export interface ToolAccess {
   peers?: PeerAccess;
   routines?: RoutineAccess;
   connectors?: ConnectorAccess;
+  /** Only loop and Claude runs get it: their commands can take the values, and their output can be redacted. */
+  vault?: VaultAccess;
   requestApproval: RunCallbacks["requestApproval"];
 }
 
 /** What a run's hosted tools reach, from its request. */
 export const hostedAccess = (
-  req: Pick<RunRequest, "local" | "peers" | "routines" | "connectors">,
+  req: Pick<RunRequest, "local" | "peers" | "routines" | "connectors" | "vault">,
   requestApproval: RunCallbacks["requestApproval"],
 ): ToolAccess => ({
   ...(req.local ? { local: req.local } : {}),
   ...(req.peers ? { peers: req.peers } : {}),
   ...(req.routines ? { routines: req.routines } : {}),
   ...(req.connectors ? { connectors: req.connectors } : {}),
+  ...(req.vault ? { vault: req.vault } : {}),
   requestApproval,
 });
 
@@ -64,11 +69,17 @@ const fromLocal = (def: LocalToolDef): HostedTool => ({
 
 export const HOSTED_TOOLS: readonly HostedTool[] = [...LOCAL_TOOLS.map(fromLocal), ...PEER_TOOLS, ...ROUTINE_TOOLS];
 
-export const hostedToolNamed = (name: string): HostedTool | undefined => HOSTED_TOOLS.find((d) => d.name === name);
+/**
+ * The vault tools (#35) are kept apart from HOSTED_TOOLS: Codex declares every hosted tool when its thread starts, and
+ * a Codex run can't use a vault value (its commands' environment is fixed, and their output isn't redacted).
+ */
+const ALL_TOOLS: readonly HostedTool[] = [...HOSTED_TOOLS, ...VAULT_TOOLS];
+
+export const hostedToolNamed = (name: string): HostedTool | undefined => ALL_TOOLS.find((d) => d.name === name);
 
 /** The tools a run with this access offers. */
 export const offeredTools = (access: Omit<ToolAccess, "requestApproval">): HostedTool[] =>
-  HOSTED_TOOLS.filter((d) => d.offered(access));
+  ALL_TOOLS.filter((d) => d.offered(access));
 
 /** A tool's input schema as JSON Schema. */
 export const schemaOf = (def: HostedTool): Record<string, unknown> => def.schema ?? inputSchema(def);
