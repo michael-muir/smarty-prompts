@@ -25,10 +25,6 @@ if (takesLock(process.argv, process.env.ELECTRON_RENDERER_URL) && !app.requestSi
   process.exit(0);
 }
 
-// Chromium's component updater fetches add-ons from Google at start-up; the app uses none, and it mustn't reach out
-// on its own (FR-IND-1, found by offline CI #178).
-app.commandLine.appendSwitch("disable-component-update");
-
 const SMOKE = process.argv.includes("--smoke");
 const SMOKE_TIMEOUT_MS = 30_000;
 const platform = platformFor();
