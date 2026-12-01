@@ -1,0 +1,266 @@
+# SmartyPrompts: Technical Design (TRD)
+
+Status: draft for Phase 7 · Last updated: 2026-12-01
+
+How the [SRD](SRD.md) is met, starting from the 0.4.0 code. Each Phase 7 issue gets its own spec in
+`docs/specs/` that refines the relevant section here; where a spec and this document disagree, the merged spec
+wins and this document is updated.
+
+## 1. Where we start (0.4.0)
+
+| Area | Today | Module |
+| --- | --- | --- |
+| Gateway | HTTP + SSE on 127.0.0.1, one token, started by Electron | `server/src/http.ts`, `gateway.ts`, `app/src/main/gateway-process.ts` |
+| Agent | Each turn handed to a provider: Claude Agent SDK, Codex, Cursor, Gemini, OpenAI-compatible, fake | `server/src/providers/` |
+| Tools | Provider-specific (Claude cards/sandbox), local executor tools, connector tools | `providers/claude-*.ts`, `local/`, `connectors/tools.ts` |
+| Computer | Podman/Docker container per bot, noVNC live view, sleep/wake; agent CLIs run inside over `exec -i` | `server/src/container/`, `computer.ts` |
+| Integrations | Own catalog, OAuth (DCR), custom MCP | `server/src/connectors/` |
+| Stores | JSON/JSONL files in `DATA_DIR`; keychain for keys; vault store | `transcript.ts`, `bots.ts`, `vault/`, `keychain.ts` |
+| Client | React renderer in Electron; `window.desktop` bridge (IPC) to the gateway | `app/src/renderer`, `app/src/preload` |
+| Contracts | One file | `server/src/types.ts` |
+
+What carries over unchanged in spirit: the transcript model, cards and approvals, routines, rooms, vault,
+search, usage, the provider contract tests, the design tokens and components.
+
+## 2. Target architecture
+
+```
+packages/
+  contracts/   shared types (moved from server/src/types.ts), API schemas, event types
+  client/      typed gateway client: HTTP, SSE with resume, auth, offline queue (from server/src/client/)
+  ui/          React screens and components (from app/src/renderer/src), platform-neutral
+  emulators/   test emulators: models, sandboxes, catalogs, push (dev only)
+server/        gateway: API, auth, stores, agent runtime, tools, providers (model, sandbox, integration)
+app/           desktop shell (Electron): window, tray, local gateway process, updater, platform bridge
+web/           web shell: Vite build of packages/ui + PWA manifest + service worker, served by the gateway
+mobile/        mobile shell (Capacitor): iOS and Android projects, push, deep links, platform bridge
+```
+
+npm workspaces tie them together; every package keeps `node:test`, Biome and erasable TypeScript.
+
+### 2.1 Platform bridge
+
+The renderer stops calling `window.desktop` directly. `packages/ui` depends on one interface:
+
+```ts
+// packages/contracts/src/platform.ts
+export interface Platform {
+  readonly kind: "desktop" | "web" | "mobile";
+  gateway(): GatewayClient;                    // from packages/client
+  openExternal(url: string): Promise<void>;
+  notify(n: LocalNotification): Promise<void>;
+  pickFiles(opts: PickOptions): Promise<PickedFile[]>;
+  share?(data: ShareData): Promise<void>;
+  scanCode?(): Promise<string | undefined>;      // mobile: QR pairing
+  window?: DesktopWindowControls;                // desktop only
+  updates?: UpdateControls;                      // desktop only
+  settings: LocalSettingsStore;                  // theme, last bot, onboarding
+}
+```
+
+Each shell provides one implementation. Today's IPC methods map one to one onto `GatewayClient` calls (they
+already proxy the gateway), so the move is mechanical; desktop-only calls move into the optional members.
+
+### 2.2 Gateway: server first
+
+- **Run modes:** `node server/src/main.ts` (and a container image), or started by the desktop app. The desktop
+  app's first-run choice (P-PLAT-2) picks *This computer* (spawn or adopt a local gateway) or *My server* (store
+  the address and a device token).
+- **Background mode:** the local gateway may outlive the window (FR-GW-7): it runs as a detached child with a
+  pid/lock file in `DATA_DIR`; the app adopts it on start; "Quit and stop bots" stops it.
+- **API:** routes move under `/api/v1/…`; the existing routes keep their shapes. The web app is served from `/`.
+- **Binding and TLS:** 127.0.0.1 by default. Remote use requires accounts and either a reverse proxy (Caddy
+  example in `docs/self-host.md`) or built-in TLS with a provided certificate.
+
+### 2.3 Accounts, devices and pairing
+
+- **Store:** `node:sqlite` (built into Node; no new dependency) in `DATA_DIR/gateway.db` for accounts, sessions,
+  devices, pairing codes and push registrations. Transcripts and the other stores stay files for now behind
+  their existing interfaces (a later spec can move them).
+- **Passwords:** `scrypt` from `node:crypto` (N=2^15, r=8, p=1, 16-byte salt).
+- **Tokens:** 32 random bytes, base64url; stored as SHA-256; web uses an HttpOnly, SameSite=Strict cookie,
+  desktop and mobile a bearer device token in the OS keychain / secure storage.
+- **Pairing:** `POST /api/v1/pairing` (authenticated) returns `{code, expiresAt}`; the QR encodes
+  `smartyprompts://pair?gateway=<url>&code=<code>`; `POST /api/v1/pairing/redeem` returns a device token.
+- **Local mode:** a gateway with no accounts trusts the desktop app's launch token and paired devices only.
+
+### 2.4 Agent runtime (Pi)
+
+- **Library:** Pi's model layer and agent loop (`@mariozechner/pi-ai`, `@mariozechner/pi-agent-core`; exact
+  versions pinned in the spec). It gives one tool-calling loop over many hosted APIs and any OpenAI-compatible
+  server, with streaming, thinking levels and image tool results.
+- **Placement:** a new provider `server/src/providers/pi.ts` implementing `AgentProvider`. It translates Pi
+  events into `ProviderEvent`s, so the gateway, transcript and contract tests are unchanged (FR-AG-1).
+- **Connections:** `ModelConnection {id, kind, baseUrl?, keyRef, models[]}` where `keyRef` points to the
+  keychain; per-model capabilities `{images, thinking, contextLimit}`.
+- **Roles:** `ModelRoles {main: ModelRef[], approval?: ModelRef, computerUse?: ModelRef[]}` at account level,
+  overridable per bot and per routine. Fallback on retryable errors (429, 5xx, timeouts, context overflow).
+- **Computer-use hand-off:** if `main` lacks `images`, the screen tools are replaced by `enter_computer_mode
+  {goal}`; the runtime runs a nested loop on the computer-use model with the screen tools and returns its summary.
+- **Pause and resume:** before an approval, question, takeover or secret wait, the loop stores a checkpoint
+  (system prompt, message prefix, pending call id, pinned models) with the run; resume appends the result under
+  the original call id (FR-AG-6).
+- **Agent CLIs:** Claude, Codex and Cursor stay as providers; they run on the gateway host or in the "This
+  computer" sandbox, not inside remote sandboxes.
+
+### 2.5 Tool layer
+
+`server/src/tools/` holds gateway tools as plain functions with a JSON schema, available to every model:
+
+| Group | Tools |
+| --- | --- |
+| Shell and files | `run`, `read_file`, `write_file`, `edit_file`, `list_files` |
+| Browser | `browser_navigate`, `browser_snapshot`, `browser_act` |
+| Screen | `screenshot`, `click`, `type`, `key`, `scroll`, `drag` (batched actions) |
+| Bot | `ask` (choice/form cards), `request_secret`, `use_vault_item`, `hand_off`, routines tools, connector tools |
+
+Every tool call passes the approval policy first (grants, ask, automatic via the approval model) and runs with
+an `AbortSignal`. Provider-specific tool shims (`claude-cards.ts`, `claude-sandbox.ts`) stay only for the CLI
+providers.
+
+### 2.6 Sandboxes
+
+```ts
+// packages/contracts/src/sandbox.ts
+export interface SandboxProvider {
+  readonly id: "docker" | "e2b" | "daytona" | "boat" | "local";
+  ensure(bot: BotRef, signal: AbortSignal): Promise<SandboxHandle>;          // create or reconnect
+  stop(h: SandboxHandle, signal: AbortSignal): Promise<void>;                 // keeps the workspace
+  destroy(h: SandboxHandle, signal: AbortSignal): Promise<void>;
+  exec(h: SandboxHandle, cmd: ExecRequest, out: ExecSink, signal: AbortSignal): Promise<ExecResult>;
+  files: SandboxFiles;                                                        // list/read/write/import/export
+  desktop?: SandboxDesktop;                                                   // observe, act, liveSession
+  pageBrowser?: SandboxPageBrowser;                                           // DevTools-backed browser tools
+}
+```
+
+- **Shared desktop image:** one Linux image (`container/`) with Xvfb, a window manager, Chromium with a
+  persistent profile per bot, a VNC server and a small supervisor. Docker/Podman runs it directly; cloud
+  providers boot it from their template/snapshot. Providers implement only `exec`, file paths and the screen
+  URL; desktop and browser behavior is shared code in `server/src/sandbox/desktop.ts`.
+- **Workspace store:** `DATA_DIR/workspaces/<bot>/` is the source of truth. `ensure` imports it; `stop` and
+  every N minutes export changed files back (tar stream through `exec`). Switching provider = stop, export,
+  ensure on the new one, import (FR-SB-4).
+- **Screen gateway:** one WebSocket endpoint `/api/v1/bots/<id>/screen` proxies VNC with separate view and
+  control capabilities (short-lived, revocable). Take control revokes the bot's control lease until Hand back.
+- **Providers:** `docker.ts` (refactor of `container/`), `e2b.ts`, `daytona.ts`, `boat.ts`, `local.ts` (the
+  local executor). Each passes `server/test/sandbox-contract.test.ts` against its emulator.
+
+### 2.7 Integrations
+
+```ts
+// packages/contracts/src/integrations.ts
+export interface IntegrationProvider {
+  readonly id: "builtin" | "mcp" | "openapi" | "graphql" | "composio" | "pipedream";
+  catalog?(query: CatalogQuery, signal: AbortSignal): Promise<CatalogApp[]>;
+  connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep>;  // OAuth URL, form, or done
+  tools(conn: ConnectionRef, signal: AbortSignal): Promise<ToolSpec[]>;
+  call(conn: ConnectionRef, tool: string, args: unknown, signal: AbortSignal): Promise<ToolResult>;
+}
+```
+
+- `builtin` and `mcp` wrap today's `connectors/` (hub, OAuth, store).
+- `openapi` turns operations into tools (operationId, parameters, request body); `graphql` exposes `query`
+  and `mutation` with the introspected schema in the tool description, mutations always ask.
+- `composio` and `pipedream` use their APIs with the person's key; off unless a key is saved.
+- Credentials go to the vault store; tool results pass the existing redaction before the model sees them.
+
+### 2.8 Clients
+
+- **UI package:** components and screens move from `app/src/renderer/src` to `packages/ui` unchanged; the
+  responsive rules in `design/source/mobile/mobile.css` become real CSS in the components, with breakpoints as
+  tokens (`--bp-phone: 640px`, `--bp-desktop: 1100px`).
+- **Phone-only pieces:** drawer, bottom sheet, long press, full-screen panel, pull to refresh, safe areas.
+- **Web:** Vite builds `packages/ui` with the web `Platform`; a service worker caches the shell; the gateway
+  serves it with strict CSP.
+- **Mobile:** Capacitor wraps the same build; plugins for push, secure storage, QR scanning, share sheet,
+  deep links. Exact versions pinned in the mobile spec.
+- **Push:** the gateway sends through a `PushSender` interface: `ntfy`/UnifiedPush (self-hostable, Android and
+  web push), APNs and FCM (opt-in; required for iOS). Payloads hold only ids; the app fetches content.
+
+### 2.9 Voice (#36)
+
+`SpeechProvider` (speech to text, text to speech) with a local default (whisper.cpp server, Piper) and optional
+hosted ones; a voice turn is a normal agent turn, so tools and approvals are unchanged. Realtime
+speech-to-speech providers are optional and get a reduced tool set routed through the gateway.
+
+## 3. Testing and verification
+
+| Layer | What runs | Where | When |
+| --- | --- | --- | --- |
+| Unit and contract | stores, tools, providers vs contract suites | `node:test` | every PR |
+| Agent loop | Pi provider against the model emulator, pause/resume, fallbacks, hand-off | `node:test` | every PR |
+| Sandbox contract | each `SandboxProvider` against its emulator; Docker against a real container | `node:test` | PR (emulators), nightly (Docker) |
+| Computer replay | scripted agent drives the shared desktop image against a local fixture site; screenshots and file state asserted | Docker | nightly, manual |
+| Web | Playwright: core flows at three breakpoints, three engines | CI | every PR touching ui/web |
+| Mobile | Maestro flows on Android emulator and iOS simulator; screenshots | CI (macOS for iOS) | nightly, PRs touching mobile |
+| Desktop | smoke launch, `npm run review` captures | CI | every PR |
+| Offline | the above with outbound network blocked except loopback | CI | nightly and release |
+| Live | real model, real cloud sandbox, vision acceptance | local command | explicit only; "not run" without keys |
+
+**Emulators** (`packages/emulators`):
+
+- **emulate.dev** for third-party services it covers (OAuth providers and SaaS APIs used by integrations).
+  Pinned per fixture; recorded responses kept in the repo.
+- **Our own** where it doesn't: `model` (OpenAI-, Anthropic- and Gemini-compatible streaming, tool calls,
+  images, scripted errors), `sandbox-e2b`, `sandbox-daytona`, `sandbox-boat` (their HTTP shapes backed by a local
+  container or a fake file system), `catalog-composio`, `catalog-pipedream`, `push` (APNs/FCM/ntfy sinks).
+- Each emulator replays fixtures, is deterministic, and has a drift test against one recorded real exchange.
+
+## 4. Migration plan
+
+1. **Packages (no behavior change):** add workspaces; move `types.ts` to `packages/contracts`, the gateway
+   client to `packages/client`, the renderer to `packages/ui` behind `Platform`. All tests and screenshots
+   unchanged.
+2. **Server first:** `/api/v1`, `node:sqlite` accounts/devices/pairing, background local gateway, "choose a
+   server" onboarding, desktop "connect to server".
+3. **Pi provider and tools:** `providers/pi.ts`, `tools/`, model connections and roles, model emulator; make Pi
+   the default for API models; CLI providers keep working.
+4. **Sandboxes:** `SandboxProvider`, shared desktop module, workspace store, screen gateway; refactor
+   `container/` into `docker.ts`; then E2B, Daytona, Boat with emulators; browser tools.
+5. **Integrations:** `IntegrationProvider`; wrap `connectors/`; OpenAPI, GraphQL; Composio, Pipedream.
+6. **Web:** web shell, PWA, Playwright.
+7. **Mobile:** Capacitor shell, push, pairing, Maestro; signing (#119).
+8. **Voice:** #36 on `SpeechProvider`.
+
+Each step ends releasable; data migrations are versioned in `migrations.json` (as today).
+
+## 5. Phase 7 issues (proposed)
+
+| # | Issue | Step |
+| --- | --- | --- |
+| 7-1 | Workspaces and shared packages (contracts, client, ui) | 1 |
+| 7-2 | Platform bridge; desktop implementation | 1 |
+| 7-3 | API v1, standalone gateway, container image | 2 |
+| 7-4 | Accounts, sessions, devices, pairing | 2 |
+| 7-5 | Background local gateway; choose a server; connect to server | 2 |
+| 7-6 | Model emulator | 3 |
+| 7-7 | Pi provider, model connections, provider list | 3 |
+| 7-8 | Gateway tool layer and approval policy for all models | 3 |
+| 7-9 | Model roles: fallbacks, approval model, computer-use hand-off (folds in #81's live check) | 3 |
+| 7-10 | SandboxProvider and contract tests; Docker/Podman provider | 4 |
+| 7-11 | Shared desktop, screen gateway, Take control | 4 |
+| 7-12 | Workspace store and provider switching | 4 |
+| 7-13 | Browser tools | 4 |
+| 7-14 | E2B, Daytona and Boat providers with emulators | 4 |
+| 7-15 | IntegrationProvider; builtin and MCP wrapped | 5 |
+| 7-16 | OpenAPI and GraphQL sources | 5 |
+| 7-17 | Composio and Pipedream with emulators (emulate.dev where covered) | 5 |
+| 7-18 | Responsive UI: breakpoints, drawer, sheets, long press | 6 |
+| 7-19 | Web shell, PWA, Playwright | 6 |
+| 7-20 | Mobile shell (Capacitor), pairing by QR, Maestro | 7 |
+| 7-21 | Push (ntfy, APNs, FCM) | 7 |
+| 7-22 | Offline CI and computer replay | all |
+| #119 | Code signing: Windows, macOS, iOS, Android | 7 |
+| #36 | Voice chat, local first | 8 |
+
+## 6. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Moving the renderer into a package breaks the desktop app | Step 1 is behavior-free and gated by the existing screenshot review |
+| Pi's API changes | Pin versions; the Pi provider is the only module that imports it; contract tests |
+| Cloud sandboxes differ in desktop support | Shared desktop image; providers supply only exec, paths and screen URL; emulators per provider |
+| iOS push needs Apple's service | Opt-in, off by default; in-app polling and local notifications otherwise |
+| Accounts add attack surface | Bind to loopback without accounts; HTTPS required remotely; security review per spec |
+| Scope | Each step is a minor release; voice and teams can slip without blocking 1.0 |
