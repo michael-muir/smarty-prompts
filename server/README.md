@@ -48,6 +48,7 @@ The fake provider also understands `/tool` (an approval card), `/slow` (to test 
 | `WEB_DIR` | none | A web app build to serve at `/` (its files need no token) |
 | `BOT_COMPUTER` | detect | `folder` gives bots plain folders instead of containers |
 | `SECRET_STORE` | detect | `keychain` or `file` (an encrypted file in `DATA_DIR`) |
+| `GATEWAY_PUBLIC_URL` | none | How other devices reach the gateway (`https://bots.example.com`): its host is accepted, pairing links use it |
 
 As a container (not the bot computer image in `container/`):
 
@@ -105,6 +106,28 @@ Each entry has `seq` (its position, never changes), `updatedSeq` (bumped on ever
 | `run` | turn status and cost, `running` → `finished`/`interrupted`/`failed` | yes |
 | `error` | error row | no |
 | `notice` | a note from the app ("Switched to Ollama") | no |
+
+## Accounts, devices and pairing
+
+Kept in `DATA_DIR/gateway.db` (SQLite; tokens and codes only as hashes). One account per gateway.
+
+| Method | Path (under `/api/v1`) | Who | Body → result |
+|---|---|---|---|
+| POST | `/auth/setup` | this computer, before there's an account | `{name, password}` → 201 `{account}` + session cookie |
+| POST | `/auth/sign-in` | anyone | `{name, password, device?: {label, platform}}` → cookie, or `{deviceId, token}` with `device` |
+| POST | `/auth/sign-out` | signed in | 204 |
+| GET | `/auth/me` | signed in | `{account, session}` |
+| PUT | `/auth/password` | signed in | `{current, next}` → 204; other sessions end |
+| GET | `/devices` | signed in | `[{id, label, platform, createdAt, lastSeenAt, current}]` |
+| DELETE | `/devices/:id` | signed in | 204; its sessions and open streams end |
+| POST | `/pairing` | signed in | `{code, expiresAt, url}`; the code works once, for 10 minutes |
+| POST | `/pairing/redeem` | anyone with a code | `{code, label, platform}` → `{deviceId, token}` |
+
+A request gets in with `GATEWAY_TOKEN` (the desktop app's), a device token (`Authorization: Bearer`), or the
+`sp_session` cookie; changes made with the cookie also need `X-SmartyPrompts: 1`. Once there's an account, nothing
+else does. Without a token or an account the gateway stays open to this computer only, as before.
+
+Forgot the password? On the gateway's computer: `echo '<new password>' | node src/main.ts reset-password <name>`.
 
 ## API keys
 

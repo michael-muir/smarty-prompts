@@ -1,6 +1,8 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
 import { join, resolve } from "node:path";
-import { checkBind } from "./bind.ts";
+import { readLine, resetPassword } from "./auth/reset.ts";
+import { AuthStore } from "./auth/store.ts";
+import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
@@ -40,11 +42,37 @@ const port = Number(process.env.PORT || 8787);
 const host = process.env.GATEWAY_HOST || "127.0.0.1";
 const token = process.env.GATEWAY_TOKEN || undefined;
 const webDir = process.env.WEB_DIR ? resolve(process.env.WEB_DIR) : undefined;
-const refusedBind = checkBind(host, token);
+const publicUrl = process.env.GATEWAY_PUBLIC_URL || undefined;
+if (publicUrl && !/^https?:\/\/[^/]+/.test(publicUrl)) {
+  console.error(`GATEWAY_PUBLIC_URL must be an http(s) address, like https://bots.example.com (got "${publicUrl}").`);
+  process.exit(1);
+}
+// Accounts, sessions, devices and pairing codes (#160).
+const auth = new AuthStore(join(dataDir, "gateway.db"));
+
+if (process.argv[2] === "reset-password") {
+  const name = process.argv[3];
+  if (!name) {
+    console.error("Usage: node src/main.ts reset-password <account name>  (the new password on stdin)");
+    process.exit(2);
+  }
+  try {
+    console.log(await resetPassword(auth, name, await readLine(process.stdin)));
+    auth.close();
+    process.exit(0);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+}
+
+const refusedBind = checkBind(host, token, auth.hasAccount());
 if (refusedBind) {
   console.error(refusedBind);
   process.exit(1);
 }
+const plainHttp = httpWarning(host, publicUrl);
+if (plainHttp) console.warn(plainHttp);
 
 const bots = new BotRegistry(dataDir);
 const store = new TranscriptStore(dataDir);
@@ -145,6 +173,8 @@ const server = createHttpServer({
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token,
   ...(webDir ? { webDir } : {}),
+  auth,
+  ...(publicUrl ? { publicUrl } : {}),
   allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((o) => o.trim())

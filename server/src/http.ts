@@ -80,6 +80,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
+import { decideAccess, isPublicRoute, type Who } from "./auth/access.ts";
+import { SignInLimiter } from "./auth/limits.ts";
+import { hashPassword, passwordProblem, verifyPassword } from "./auth/passwords.ts";
+import { AuthError, type AuthStore, COOKIE_SESSION_MS } from "./auth/store.ts";
 import type { BotRegistry } from "./bots.ts";
 import type { ComputerManager } from "./computer.ts";
 import type { ConnectorHub } from "./connectors/hub.ts";
@@ -113,6 +117,8 @@ import {
   type BotComputerStatus,
   type ComputerStatus,
   type ConnectorChange,
+  DEVICE_PLATFORMS,
+  type DevicePlatform,
   isAvatarColor,
   isAvatarShape,
   isCardKind,
@@ -121,6 +127,7 @@ import {
   type LocalHello,
   MAX_BOT_NAME,
   type NewConnector,
+  type PairingOffer,
   type ProviderSummary,
   type PublicBot,
   type RoomChange,
@@ -187,15 +194,57 @@ export interface HttpDeps {
   vault?: VaultStore;
   /** The web app's build, served at / (#159). */
   webDir?: string;
+  /** Accounts, sessions, devices and pairing (#160). */
+  auth?: AuthStore;
+  /** Where people reach this gateway from other devices ("https://…"): its host is accepted, and pairing links use it. */
+  publicUrl?: string;
+  /** Sign-in attempts; one is made when not given. */
+  signInLimiter?: SignInLimiter;
 }
 
-/** The deps a request sees: the model lists are always there. */
-type Deps = HttpDeps & { modelLists: ModelLists };
+/** The deps a request sees: the model lists, the sign-in limiter and the open responses are always there. */
+type Deps = HttpDeps & { modelLists: ModelLists; limiter: SignInLimiter; open: OpenResponses };
+
+/** Responses (streams included) still open, by the session that made them, so revoking a session ends them. */
+class OpenResponses {
+  private readonly bySession = new Map<string, Set<ServerResponse>>();
+
+  track(sessionId: string, res: ServerResponse): void {
+    let set = this.bySession.get(sessionId);
+    if (!set) {
+      set = new Set();
+      this.bySession.set(sessionId, set);
+    }
+    const s = set;
+    s.add(res);
+    res.on("close", () => {
+      s.delete(res);
+      if (s.size === 0 && this.bySession.get(sessionId) === s) this.bySession.delete(sessionId);
+    });
+  }
+
+  /** Ends what the sessions still have open, except `keep` (the request doing the revoking). */
+  end(sessionIds: string[], keep?: ServerResponse): void {
+    for (const id of sessionIds) {
+      for (const res of this.bySession.get(id) ?? []) if (res !== keep) res.destroy();
+    }
+  }
+}
 
 export function createHttpServer(given: HttpDeps): Server {
-  const deps: Deps = { ...given, modelLists: given.modelLists ?? new ModelLists(given.providers) };
+  const deps: Deps = {
+    ...given,
+    modelLists: given.modelLists ?? new ModelLists(given.providers),
+    limiter: given.signInLimiter ?? new SignInLimiter(),
+    open: new OpenResponses(),
+  };
+  const publicHost = hostOf(given.publicUrl);
+  const allowedOrigins = [
+    ...(deps.allowedOrigins ?? []),
+    ...(given.publicUrl ? [new URL(given.publicUrl).origin] : []),
+  ];
   return createServer((req, res) => {
-    const refused = refuseForeignRequest(req, deps.allowedOrigins ?? []);
+    const refused = refuseForeignRequest(req, allowedOrigins, publicHost ? [publicHost] : []);
     if (refused) return send(res, 403, { error: refused });
     handle(req, res, deps).catch((err) => {
       console.error(err);
@@ -208,12 +257,32 @@ export function createHttpServer(given: HttpDeps): Server {
 async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promise<void> {
   // The web app loads before it has a token, so its files come first; they are public by design.
   if (d.webDir && (await serveWeb(req, res, d.webDir))) return;
-  if (d.token && !authorized(req, d.token)) return send(res, 401, { error: "Unauthorized" });
   const url = new URL(req.url ?? "/", "http://localhost");
   // /api/v1/… is the versioned API; the unprefixed paths stay as aliases until every client moves (#159).
   url.pathname = apiPath(url.pathname);
   const parts = url.pathname.split("/").filter(Boolean);
   const method = req.method ?? "GET";
+
+  const bearer = bearerOf(req);
+  const cookie = cookieOf(req, SESSION_COOKIE);
+  const access = decideAccess({
+    method,
+    path: url.pathname,
+    launchTokenSet: d.token !== undefined,
+    launchTokenMatches: d.token !== undefined && bearer !== undefined && sameSecret(bearer, d.token),
+    bearerGiven: bearer !== undefined,
+    deviceSession: bearer && d.auth ? d.auth.sessionFor(bearer, "device") : undefined,
+    cookieSession: cookie && d.auth ? d.auth.sessionFor(cookie, "cookie") : undefined,
+    csrfHeader: req.headers["x-smartyprompts"] === "1",
+    fromLoopback: fromLoopback(req),
+    accountsExist: d.auth?.hasAccount() ?? false,
+  });
+  if (!access.allowed) return send(res, access.status, { error: access.error });
+  const who = access.who;
+  if (who.kind === "session") d.open.track(who.session.id, res);
+  if (parts[0] === "auth" || parts[0] === "devices" || parts[0] === "pairing") {
+    return handleAuth(req, res, d, who, parts, method);
+  }
 
   if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
   if (parts[0] === "local") return handleLocal(req, res, d, url, parts, method);
@@ -688,9 +757,13 @@ const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  * - Requests that change things must be JSON, which browsers can't send cross-site without a CORS preflight.
  * Returns the reason to refuse, or undefined to allow.
  */
-export function refuseForeignRequest(req: IncomingMessage, allowedOrigins: string[]): string | undefined {
-  const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
-  if (!LOOPBACK.has(host)) return "Requests must be addressed to localhost";
+export function refuseForeignRequest(
+  req: IncomingMessage,
+  allowedOrigins: string[],
+  allowedHosts: string[] = [],
+): string | undefined {
+  const host = hostHeader(req);
+  if (!LOOPBACK.has(host) && !allowedHosts.includes(host)) return "Requests must be addressed to localhost";
   const origin = req.headers.origin;
   if (origin && !allowedOrigins.includes(origin)) {
     let hostname = "";
@@ -753,11 +826,188 @@ function publicBot(bot: Bot): PublicBot {
   return rest;
 }
 
-function authorized(req: IncomingMessage, token: string): boolean {
-  const header = req.headers.authorization ?? "";
-  const given = Buffer.from(header.startsWith("Bearer ") ? header.slice(7) : "");
-  const want = Buffer.from(token);
-  return given.length === want.length && timingSafeEqual(given, want);
+const SESSION_COOKIE = "sp_session";
+
+function sameSecret(given: string, want: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function bearerOf(req: IncomingMessage): string | undefined {
+  const header = req.headers.authorization;
+  return header?.startsWith("Bearer ") ? header.slice(7) : undefined;
+}
+
+function cookieOf(req: IncomingMessage, name: string): string | undefined {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq > 0 && part.slice(0, eq).trim() === name) return part.slice(eq + 1).trim() || undefined;
+  }
+  return undefined;
+}
+
+function hostHeader(req: IncomingMessage): string {
+  return (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+}
+
+function hostOf(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  return new URL(url).hostname.toLowerCase();
+}
+
+const LOOPBACK_ADDRESS = /^(127\.|::1$|::ffff:127\.)/;
+
+/** Sent from this computer and addressed to it, so no other machine is in the way. */
+function fromLoopback(req: IncomingMessage): boolean {
+  return LOOPBACK.has(hostHeader(req)) && LOOPBACK_ADDRESS.test(req.socket.remoteAddress ?? "");
+}
+
+function sessionCookie(req: IncomingMessage, token: string, maxAgeSeconds: number): string {
+  // Secure everywhere but plain loopback: beyond it the gateway sits behind HTTPS (FR-GW-2).
+  const secure = LOOPBACK.has(hostHeader(req)) ? "" : "; Secure";
+  return `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${secure}`;
+}
+
+function sendWithCookie(res: ServerResponse, status: number, body: unknown, cookie: string): void {
+  res.writeHead(status, { "content-type": "application/json", "set-cookie": cookie });
+  res.end(JSON.stringify(body));
+}
+
+const isDevicePlatform = (v: unknown): v is DevicePlatform =>
+  typeof v === "string" && (DEVICE_PLATFORMS as readonly string[]).includes(v);
+
+/** Accounts, devices and pairing (#160). */
+async function handleAuth(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  who: Who,
+  parts: string[],
+  method: string,
+): Promise<void> {
+  const auth = d.auth;
+  if (!auth) return send(res, 404, { error: "Accounts aren't set up on this gateway." });
+  const path = `/${parts.join("/")}`;
+  // Anonymous reaches a route that isn't public only on today's open loopback gateway, which is trusted.
+  const trusted = who.kind !== "anonymous" || !isPublicRoute(method, path);
+  const session = who.kind === "session" ? who.session : undefined;
+  try {
+    if (method === "POST" && path === "/auth/setup") {
+      if (!fromLoopback(req)) return send(res, 403, { error: "Make the account on the gateway's own computer." });
+      if (auth.hasAccount()) return send(res, 409, { error: "This gateway already has its account." });
+      const body = await readJson(req);
+      const name = typeof body.name === "string" ? body.name : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      const problem = passwordProblem(password);
+      if (problem) return send(res, 400, { error: problem });
+      const account = auth.createAccount(name, await hashPassword(password));
+      const { token } = auth.startCookieSession(account.id);
+      return sendWithCookie(res, 201, { account }, sessionCookie(req, token, COOKIE_SESSION_MS / 1000));
+    }
+    if (method === "POST" && path === "/auth/sign-in") {
+      const body = await readJson(req);
+      const name = typeof body.name === "string" ? body.name.trim().toLowerCase() : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      const keys = [`name:${name}`, `addr:${req.socket.remoteAddress ?? ""}`];
+      const wait = d.limiter.waitFor(keys);
+      if (wait > 0) {
+        return send(res, 429, { error: `Too many tries. Wait ${Math.ceil(wait / 1000)} seconds and try again.` });
+      }
+      const account = auth.accountByName(name);
+      // A wrong name costs as much as a wrong password, so timing doesn't tell which names exist.
+      const ok = account ? await verifyPassword(password, account.passwordHash) : (await hashPassword(password), false);
+      if (!account || !ok) {
+        d.limiter.failed(keys);
+        return send(res, 401, { error: "That name and password don't match." });
+      }
+      d.limiter.succeeded(keys);
+      const pub = { id: account.id, name: account.name, createdAt: account.createdAt };
+      const device = body.device as { label?: unknown; platform?: unknown } | undefined;
+      if (device !== undefined) {
+        if (typeof device !== "object" || device === null || typeof device.label !== "string") {
+          return send(res, 400, { error: "device must be {label, platform}" });
+        }
+        if (!isDevicePlatform(device.platform)) return send(res, 400, { error: "Unknown device platform" });
+        const made = auth.addDevice(account.id, device.label, device.platform);
+        return send(res, 200, { account: pub, deviceId: made.deviceId, token: made.token });
+      }
+      const { token } = auth.startCookieSession(account.id);
+      return sendWithCookie(res, 200, { account: pub }, sessionCookie(req, token, COOKIE_SESSION_MS / 1000));
+    }
+    if (method === "POST" && path === "/pairing/redeem") {
+      const body = await readJson(req);
+      if (typeof body.code !== "string" || typeof body.label !== "string") {
+        return send(res, 400, { error: "Send {code, label, platform}" });
+      }
+      if (!isDevicePlatform(body.platform)) return send(res, 400, { error: "Unknown device platform" });
+      const keys = [`pair:${req.socket.remoteAddress ?? ""}`];
+      const wait = d.limiter.waitFor(keys);
+      if (wait > 0) {
+        return send(res, 429, { error: `Too many tries. Wait ${Math.ceil(wait / 1000)} seconds and try again.` });
+      }
+      try {
+        const made = auth.redeemPairingCode(body.code, body.label, body.platform);
+        d.limiter.succeeded(keys);
+        return send(res, 200, { deviceId: made.deviceId, token: made.token });
+      } catch (err) {
+        if (err instanceof AuthError) d.limiter.failed(keys);
+        throw err;
+      }
+    }
+    if (!trusted) return send(res, 401, { error: "Unauthorized" });
+
+    if (method === "POST" && path === "/auth/sign-out") {
+      if (!session) return send(res, 204, undefined);
+      auth.endSession(session.id);
+      d.open.end([session.id], res);
+      if (session.kind === "cookie") return sendWithCookie(res, 204, undefined, sessionCookie(req, "", 0));
+      return send(res, 204, undefined);
+    }
+    if (method === "GET" && path === "/auth/me") {
+      const account = session?.accountId ? auth.account(session.accountId) : undefined;
+      return send(res, 200, {
+        account: account ? { id: account.id, name: account.name, createdAt: account.createdAt } : null,
+        session: session ? { kind: session.kind, deviceId: session.deviceId ?? null } : { kind: who.kind },
+      });
+    }
+    if (method === "PUT" && path === "/auth/password") {
+      const account = session?.accountId ? auth.account(session.accountId) : undefined;
+      if (!session || !account) return send(res, 403, { error: "Sign in to change the password." });
+      const body = await readJson(req);
+      const current = typeof body.current === "string" ? body.current : "";
+      const next = typeof body.next === "string" ? body.next : "";
+      if (!(await verifyPassword(current, account.passwordHash))) {
+        return send(res, 403, { error: "The current password isn't right." });
+      }
+      const problem = passwordProblem(next);
+      if (problem) return send(res, 400, { error: problem });
+      const ended = auth.setPassword(account.id, await hashPassword(next), session.id);
+      d.open.end(ended);
+      return send(res, 204, undefined);
+    }
+    if (method === "GET" && path === "/devices") return send(res, 200, auth.devices(session?.deviceId));
+    if (method === "DELETE" && parts[0] === "devices" && parts[1] && parts.length === 2) {
+      const ended = auth.removeDevice(parts[1]);
+      if (!ended) return send(res, 404, { error: "No device with that id" });
+      d.open.end(ended, res);
+      return send(res, 204, undefined);
+    }
+    if (method === "POST" && path === "/pairing") {
+      const { code, expiresAt } = auth.newPairingCode(session?.accountId, session?.id);
+      const gateway = d.publicUrl ?? `http://${req.headers.host ?? "127.0.0.1"}`;
+      const offer: PairingOffer = {
+        code,
+        expiresAt: new Date(expiresAt).toISOString(),
+        url: `smartyprompts://pair?gateway=${encodeURIComponent(gateway)}&code=${code}`,
+      };
+      return send(res, 200, offer);
+    }
+    return send(res, 404, { error: "Not found" });
+  } catch (err) {
+    if (err instanceof AuthError) return send(res, err.status, { error: err.message });
+    throw err;
+  }
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {

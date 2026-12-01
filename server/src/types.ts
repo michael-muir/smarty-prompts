@@ -894,3 +894,30 @@ export interface ModelConnection {
   keyRef?: string;
   models: ConnectionModel[];
 }
+
+/** Accounts, devices and pairing (#160). */
+export const DEVICE_PLATFORMS = ["desktop", "web", "ios", "android", "other"] as const;
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
+
+export interface Account {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface DeviceSummary {
+  id: string;
+  label: string;
+  platform: DevicePlatform;
+  createdAt: string;
+  lastSeenAt: string;
+  /** The device this request came from. */
+  current: boolean;
+}
+
+export interface PairingOffer {
+  code: string;
+  expiresAt: string;
+  /** smartyprompts://pair?gateway=<url>&code=<code>, for the QR code. */
+  url: string;
+}
