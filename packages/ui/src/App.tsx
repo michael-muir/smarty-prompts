@@ -53,12 +53,14 @@ import { ConfirmDialog, DeleteBotDialog } from "./shell/BotMenu.tsx";
 import { BotPanel, PANEL_ID } from "./shell/BotPanel.tsx";
 import { CreateBotDialog } from "./shell/CreateBotDialog.tsx";
 import { noteActivity } from "./shell/face-director.ts";
+import { PhoneMenuButton } from "./shell/PhoneMenuButton.tsx";
 import { type PaletteChoice, SearchPalette } from "./shell/SearchPalette.tsx";
 import { ShortcutsDialog } from "./shell/ShortcutsDialog.tsx";
 import { Sidebar } from "./shell/Sidebar.tsx";
 import { matchShortcut } from "./shell/shortcuts.ts";
 import { afterDelete, freeColor, type MenuAction, nextUnread, sidebarLayout } from "./shell/sidebar-state.ts";
 import { UpdatePill } from "./shell/UpdatePill.tsx";
+import { useLayout } from "./theme/breakpoints.ts";
 import "./shell/shell.css";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -78,6 +80,25 @@ export function App() {
   const [activity, setActivity] = useState<BotActivity[]>([]);
   const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
   const [panelOpen, setPanelOpen] = useState(false);
+  // Phones (issue 174): the rail is a drawer, opened from the chat header's menu button.
+  const layout = useLayout();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const toggleDrawer = useCallback(() => setDrawerOpen((open) => !open), []);
+  useEffect(() => {
+    if (layout !== "phone") setDrawerOpen(false);
+  }, [layout]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    document.querySelector<HTMLElement>(".sidebar button")?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setDrawerOpen(false);
+      document.querySelector<HTMLButtonElement>(".phone-menu-button")?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
   const [error, setError] = useState<string>();
   const [renameError, setRenameError] = useState<string>();
   /** A bot-menu action that failed (pin, hide, copy). */
@@ -521,7 +542,16 @@ export function App() {
   }
 
   return (
-    <div className="shell" data-panel={showPanel ? "open" : "closed"}>
+    <div
+      className="shell"
+      data-panel={showPanel ? "open" : "closed"}
+      data-drawer={drawerOpen ? "open" : undefined}
+      onClickCapture={(e) => {
+        // Choosing anything in the drawer (a bot, a room, Settings) closes it; a long press opens a menu and keeps it.
+        if (drawerOpen && e.target instanceof Element && e.target.closest(".sidebar button")) setDrawerOpen(false);
+      }}
+    >
+      {drawerOpen && <div className="drawer-scrim" aria-hidden="true" onClick={() => setDrawerOpen(false)} />}
       <Sidebar
         bots={bots}
         selected={selected}
@@ -562,6 +592,7 @@ export function App() {
           <RoomChat
             key={room.id}
             room={room}
+            menu={<PhoneMenuButton open={drawerOpen} onToggle={toggleDrawer} />}
             bots={bots}
             settings={settings}
             onChanged={() => void reloadRooms()}
@@ -575,6 +606,7 @@ export function App() {
             key={bot.id}
             bot={bot}
             pill={pill}
+            menu={<PhoneMenuButton open={drawerOpen} onToggle={toggleDrawer} />}
             panelOpen={showPanel}
             onTogglePanel={() => (panelOpen ? closePanel() : setPanelOpen(true))}
             settings={settings}
@@ -750,6 +782,7 @@ export function App() {
 function Chat({
   bot,
   pill,
+  menu,
   panelOpen,
   onTogglePanel,
   settings,
@@ -759,6 +792,8 @@ function Chat({
 }: {
   bot: PublicBot;
   pill: RefObject<HTMLButtonElement | null>;
+  /** The phone's menu button (issue 174), first in the header. */
+  menu?: ReactNode;
   panelOpen: boolean;
   onTogglePanel(): void;
   settings: AppSettings;
@@ -939,6 +974,7 @@ function Chat({
   return (
     <div className="chat-body" data-bot-color={colorOf(bot)}>
       <header className="chat-header">
+        {menu}
         {thread !== undefined && (
           <button type="button" className="back-to-chat" onClick={backToChat}>
             <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">

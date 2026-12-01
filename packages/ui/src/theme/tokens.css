@@ -7,6 +7,11 @@
 :root {
   color-scheme: dark;
 
+  /* ---- Layout breakpoints (#174). @media can't read these: the stylesheets and theme/breakpoints.ts write the same
+     widths out, and breakpoints.test.ts keeps them in step. ---- */
+  --bp-phone: 640px; /* narrower is a phone */
+  --bp-desktop: 1000px; /* from here, the desktop layout */
+
   /* ---- Surfaces ---- */
   --color-app: #121212; /* window background */
   --color-sidebar: #0e0e0e;
@@ -172,6 +177,7 @@
   --size-icon-sm: 16px; /* icons inside 28px buttons */
   --size-tile: 54px; /* sidebar bot tiles */
   --size-panel: 320px; /* the bot panel on the right */
+  --size-drawer: 320px; /* the rail as a drawer on phones (#174) */
   --size-avatar-lg: 64px; /* the avatar at the top of the bot panel */
   --size-avatar-xl: 88px; /* the preview in Create New Bot */
   --size-picker-option: 40px; /* a shape in the avatar picker */

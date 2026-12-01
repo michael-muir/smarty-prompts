@@ -31,6 +31,7 @@ export function RoomChat({
   onChanged,
   onDeleted,
   update,
+  menu,
 }: {
   room: PublicRoom;
   bots: readonly PublicBot[];
@@ -39,6 +40,8 @@ export function RoomChat({
   onChanged(): void;
   onDeleted(): void;
   update?: ReactNode;
+  /** The phone's menu button (issue 174), first in the header. */
+  menu?: ReactNode;
 }) {
   const [view] = useState(() => new TranscriptView());
   const entries = useSyncExternalStore(
@@ -165,6 +168,7 @@ export function RoomChat({
   return (
     <div className="chat-body" data-bot-color={members[0]?.avatar.color}>
       <header className="chat-header">
+        {menu}
         <h2 className="chat-title">
           <button
             ref={menuButton}

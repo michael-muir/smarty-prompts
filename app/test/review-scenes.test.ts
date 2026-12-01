@@ -37,6 +37,19 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "room-chat": null,
   "room-new": null,
   "local-approval": null,
+  "phone-chat": "mobile/01-chat.png",
+  "phone-drawer": "mobile/02-drawer.png",
+  "phone-panel": "mobile/03-bot-panel.png",
+  "phone-bot-menu": "mobile/04-bot-menu.png",
+  "phone-new-bot": "mobile/05-new-bot.png",
+  "phone-settings": "mobile/06-settings.png",
+  "phone-message-actions": "mobile/08-message-actions.png",
+  "phone-approval": "mobile/09-approval-card.png",
+  "phone-error": "mobile/10-error.png",
+  "phone-welcome": "mobile/11-welcome.png",
+  "tablet-chat": "narrow/01-tablet-chat.png",
+  "tablet-panel": "narrow/02-tablet-bot-panel.png",
+  "tablet-settings": "narrow/06-tablet-settings.png",
 };
 
 test("review scenes: every id is unique and every reference shot exists", () => {

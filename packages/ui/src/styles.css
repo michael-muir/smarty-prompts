@@ -431,3 +431,68 @@ textarea {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* ---------- Phones and narrow windows (#174). Widths: tokens.css's --bp-phone (640px), --bp-desktop (1000px). ---------- */
+
+/* The menu button and the drawer's scrim exist only on phones; wider windows keep the rail. */
+.phone-menu-button,
+.drawer-scrim {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  /* One column: the chat. The rail and the bot panel float over it. */
+  .shell,
+  .shell[data-panel="open"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .drawer-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: var(--color-scrim);
+  }
+
+  /* Header: the menu button on the left; the name pill stays centered. */
+  .chat-header {
+    position: relative;
+  }
+
+  .phone-menu-button {
+    position: absolute;
+    left: var(--space-3);
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: var(--size-control);
+    height: var(--size-control);
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-fill);
+    color: var(--color-text);
+  }
+
+  .phone-menu-button .icon {
+    width: var(--size-icon-sm);
+    height: var(--size-icon-sm);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+  }
+
+  /* The composer sits above the home indicator. */
+  .composer {
+    margin: 0 var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0));
+  }
+}
+
+@media (min-width: 640px) and (max-width: 999px) {
+  /* The rail stays; the bot panel slides over the chat instead of narrowing it. */
+  .shell[data-panel="open"] {
+    grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+  }
+}

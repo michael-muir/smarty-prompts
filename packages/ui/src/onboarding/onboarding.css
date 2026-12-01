@@ -185,3 +185,26 @@
   color: var(--color-text);
   text-decoration: underline;
 }
+
+/* ---------- Phones (#174) ---------- */
+@media (max-width: 639px) {
+  .onboarding {
+    padding: var(--space-8) var(--space-4) var(--space-6);
+    overflow-x: hidden;
+  }
+
+  .onboarding-step,
+  .onboarding-form {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .onboarding-wordmark {
+    font-size: var(--text-2xl);
+  }
+
+  .onboarding-tagline {
+    font-size: var(--text-md);
+    text-align: center;
+  }
+}
