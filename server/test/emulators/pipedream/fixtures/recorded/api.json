@@ -1,0 +1,84 @@
+{
+  "source": "Transcribed from Pipedream Connect's API reference examples, read 2026-12-01. Not captured live; replace with a real capture when an account is available.",
+  "oauth_token": { "access_token": "pd_at_0123456789abcdef", "token_type": "Bearer", "expires_in": 3600 },
+  "apps": {
+    "data": [
+      {
+        "id": "oa_aAbBcC",
+        "name_slug": "slack",
+        "name": "Slack",
+        "auth_type": "oauth",
+        "description": "Team messaging.",
+        "img_src": "https://assets.pipedream.net/s.v0/app_OkrhR1/logo/orig",
+        "custom_fields_json": "[]",
+        "categories": ["Communication"],
+        "featured_weight": 1000
+      }
+    ],
+    "page_info": { "total_count": 1, "count": 1, "start_cursor": "c2xhY2s", "end_cursor": "c2xhY2s" }
+  },
+  "connect_token": {
+    "token": "ctok_0123456789abcdef0123456789abcdef",
+    "expires_at": "2025-01-01T13:00:00Z",
+    "connect_link_url": "https://pipedream.com/_static/connect.html?token=ctok_0123456789abcdef0123456789abcdef&connectLink=true"
+  },
+  "accounts": [
+    {
+      "id": "apn_kVh9AoD",
+      "name": "my workspace",
+      "external_id": "user-123",
+      "healthy": true,
+      "dead": false,
+      "error": null,
+      "app": {
+        "id": "oa_aAbBcC",
+        "name_slug": "slack",
+        "name": "Slack",
+        "auth_type": "oauth",
+        "img_src": "https://assets.pipedream.net/s.v0/app_OkrhR1/logo/orig"
+      },
+      "created_at": "2025-01-01T12:00:00.000Z",
+      "updated_at": "2025-01-01T12:00:00.000Z",
+      "expires_at": null,
+      "last_refreshed_at": null,
+      "next_refresh_at": null,
+      "authorized_scopes": ["chat:write"]
+    }
+  ],
+  "actions": {
+    "data": [
+      {
+        "key": "slack-send-message",
+        "name": "Send Message",
+        "version": "1.0.0",
+        "description": "Send a message to a channel",
+        "component_type": "action",
+        "configurable_props": [
+          { "name": "slack", "type": "app", "app": "slack" },
+          { "name": "channel", "type": "string", "label": "Channel" },
+          { "name": "text", "type": "string", "label": "Text" }
+        ]
+      },
+      {
+        "key": "slack-list-channels",
+        "name": "List Channels",
+        "version": "0.0.3",
+        "description": "List the workspace's channels",
+        "component_type": "action",
+        "annotations": { "readOnlyHint": true, "destructiveHint": false },
+        "configurable_props": [
+          { "name": "slack", "type": "app", "app": "slack" },
+          { "name": "limit", "type": "integer", "label": "Limit", "optional": true }
+        ]
+      }
+    ],
+    "page_info": { "count": 2, "total_count": 2, "start_cursor": "c2xhY2s", "end_cursor": "c2xhY2s" }
+  },
+  "run": {
+    "exports": { "$summary": "Sent the message" },
+    "os": [],
+    "ret": { "ok": true, "ts": "1700000000.000100" },
+    "stash_id": null
+  },
+  "error": { "error": "invalid token", "code": "unauthorized", "details": null }
+}

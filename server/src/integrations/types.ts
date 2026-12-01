@@ -28,7 +28,9 @@ export type AppRef =
   /** An OpenAPI 3 document (JSON) and its key (#172); the key goes to the secret store. */
   | { provider: "openapi"; url: string; baseUrl?: string; auth?: ApiAuth; secret?: string }
   /** A GraphQL endpoint and its key (#172). */
-  | { provider: "graphql"; url: string; auth?: ApiAuth; secret?: string };
+  | { provider: "graphql"; url: string; auth?: ApiAuth; secret?: string }
+  /** An app from an optional catalog (#173), by its slug there. */
+  | { provider: "composio" | "pipedream"; appId: string };
 
 /** The connection's name, as the user tells accounts apart ("Linear (work)"). */
 export type AccountLabel = string;
