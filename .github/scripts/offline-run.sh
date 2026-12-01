@@ -40,6 +40,7 @@ for t in iptables ip6tables; do
     for type in 133 134 135 136 143; do ip6tables -A OUTPUT -p icmpv6 --icmpv6-type "$type" -j ACCEPT; done
   fi
   "$t" -A OUTPUT -j LOG --log-prefix "offline-attempt: "
+  "$t" -A OUTPUT -j NFLOG --nflog-group 5
   "$t" -A OUTPUT -j REJECT
 done
 
@@ -49,8 +50,17 @@ echo "nameserver 10.255.0.53" > "$resolv"
 chmod 644 "$resolv"
 mount --bind "$resolv" /etc/resolv.conf
 
+# Every attempt's packet, decoded (a lookup shows the name it asked for), for the report on failure.
+capture="$(mktemp)"
+tcpdump -n -l -i nflog:5 > "$capture" 2> /dev/null &
+tcpdump_pid=$!
+sleep 1
+
 status=0
 runuser -u "$user" -m -- bash -c "$command" || status=$?
+
+kill "$tcpdump_pid" 2> /dev/null || true
+wait "$tcpdump_pid" 2> /dev/null || true
 
 attempts=0
 for t in iptables ip6tables; do
@@ -64,6 +74,8 @@ if [ "$attempts" -gt 0 ]; then
   ip6tables -L OUTPUT -v -n -x >&2
   echo "Where they went (kernel log):" >&2
   dmesg | grep "offline-attempt:" | tail -n 50 >&2 || true
+  echo "The packets:" >&2
+  tail -n 50 "$capture" >&2 || true
   exit 3
 fi
 if [ "$status" -ne 0 ]; then
