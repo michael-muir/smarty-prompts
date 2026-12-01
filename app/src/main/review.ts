@@ -240,6 +240,18 @@ function pressScript(selector: string): string {
   })()`;
 }
 
+function longPressScript(selector: string): string {
+  const target = JSON.stringify(selector);
+  return `(() => {
+    const el = document.querySelector(${target});
+    if (!el) return false;
+    const box = el.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, clientX: box.left + 8, clientY: box.top + 8 };
+    el.dispatchEvent(new PointerEvent("pointerdown", at));
+    return true;
+  })()`;
+}
+
 function menuScript(selector: string): string {
   const target = JSON.stringify(selector);
   return `(() => {
@@ -264,7 +276,9 @@ async function runStep(win: BrowserWindow, step: ReviewStep): Promise<void> {
       ? clickScript(step.text)
       : step.kind === "press"
         ? pressScript(step.selector)
-        : menuScript(step.selector);
+        : step.kind === "longpress"
+          ? longPressScript(step.selector)
+          : menuScript(step.selector);
   const label = step.kind === "click" ? step.text : step.selector;
   await until(win, attempt, label);
 }
@@ -275,17 +289,20 @@ async function captureScene(
 ): Promise<{ file: string; width: number; height: number }> {
   scene = current;
   settings = freshSettings();
+  const size = current.size ?? { width: CAPTURE_WIDTH, height: CAPTURE_HEIGHT };
+  const [w, h] = win.getContentSize();
+  if (w !== size.width || h !== size.height) win.setContentSize(size.width, size.height);
   await win.loadFile(rendererFile);
   await win.webContents.insertCSS(STILL);
   await until(win, present(current.start), current.start);
   for (const step of current.steps) await runStep(win, step);
   await until(win, present(current.until), current.until);
   await evalIn(win, "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  const image = await win.webContents.capturePage({ x: 0, y: 0, width: CAPTURE_WIDTH, height: CAPTURE_HEIGHT });
-  const size = image.getSize();
+  const image = await win.webContents.capturePage({ x: 0, y: 0, width: size.width, height: size.height });
+  const got = image.getSize();
   const file = join(captureDir, `${current.id}.png`);
   writeFileSync(file, image.toPNG());
-  return { file: `${current.id}.png`, width: size.width, height: size.height };
+  return { file: `${current.id}.png`, width: got.width, height: got.height };
 }
 
 interface Shot {
@@ -368,15 +385,14 @@ async function main(): Promise<number> {
   for (const current of SCENES) {
     try {
       const captured = await captureScene(win, current);
-      const sizeOk = captured.width === CAPTURE_WIDTH && captured.height === CAPTURE_HEIGHT;
+      const want = current.size ?? { width: CAPTURE_WIDTH, height: CAPTURE_HEIGHT };
+      const sizeOk = captured.width === want.width && captured.height === want.height;
       shots.push({
         scene: current,
         image: captured.file,
         width: captured.width,
         height: captured.height,
-        error: sizeOk
-          ? null
-          : `Captured ${captured.width}×${captured.height}, expected ${CAPTURE_WIDTH}×${CAPTURE_HEIGHT}`,
+        error: sizeOk ? null : `Captured ${captured.width}×${captured.height}, expected ${want.width}×${want.height}`,
       });
       console.log(`review: ${current.id} ${captured.width}×${captured.height}`);
     } catch (err) {

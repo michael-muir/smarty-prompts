@@ -128,7 +128,7 @@ export function Sidebar({
   };
 
   return (
-    <nav className="sidebar" aria-label="Bots">
+    <nav id="app-drawer" className="sidebar" aria-label="Bots">
       <div className="sidebar-top">
         {working && (
           <button

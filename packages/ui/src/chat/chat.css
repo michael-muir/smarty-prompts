@@ -648,3 +648,15 @@ textarea.card-input {
     animation: none;
   }
 }
+
+/* ---------- Phones (#174): a row may use most of the width; hover actions and times move to the long-press sheet. ---------- */
+@media (max-width: 639px) {
+  .row-content {
+    max-width: 85%;
+  }
+
+  .chat-row .row-actions,
+  .chat-row .row-time {
+    display: none;
+  }
+}

@@ -1059,3 +1059,145 @@
     transition: none;
   }
 }
+
+/* ---------- Phones and narrow windows (#174) ---------- */
+
+@media (max-width: 639px) {
+  /* The rail becomes a drawer, opened from the header's menu button. */
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(var(--size-drawer), 84vw);
+    padding: var(--space-4) var(--space-3);
+    align-items: stretch;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform var(--duration-fast) var(--ease-out),
+      visibility 0s linear var(--duration-fast);
+  }
+
+  .shell[data-drawer] .sidebar {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--duration-fast) var(--ease-out);
+  }
+
+  /* In the drawer a tile is a row: the face and the bot's name. */
+  .sidebar-top {
+    place-items: center start;
+  }
+
+  .sidebar .bot-list {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .sidebar .bot-list > li {
+    width: 100%;
+  }
+
+  .sidebar .bot-tile {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding: 0 var(--space-2-5);
+  }
+
+  .sidebar .bot-tile::after {
+    content: attr(title);
+    font: inherit;
+    font-size: var(--text-chat);
+    color: var(--color-text);
+    text-align: left;
+  }
+
+  .sidebar .tile-badge {
+    right: auto;
+    left: calc(var(--space-3) + var(--size-avatar-sm));
+  }
+
+  .sidebar-bottom {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-2);
+  }
+
+  /* The bot panel takes the whole screen. */
+  .bot-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    width: auto;
+    max-width: none;
+    border: 0;
+  }
+
+  /* Menus and small dialogs become bottom sheets (their positions are set inline, hence !important). */
+  .bot-menu,
+  .create-bot-dialog {
+    z-index: 60;
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0));
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1099px) {
+  .bot-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 50;
+    box-shadow: var(--shadow-menu);
+  }
+}
+
+/* A bottom sheet (Sheet.tsx). It only opens on phones. */
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: var(--color-scrim);
+}
+
+.sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0));
+}
+
+.sheet-reactions {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+}
+
+.sheet-reaction {
+  width: var(--size-control);
+  height: var(--size-control);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-fill);
+  font-size: var(--text-lg);
+}
+
+.sheet-reaction[aria-checked="true"] {
+  background: var(--color-fill-stronger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .shell[data-drawer] .sidebar {
+    transition: none;
+  }
+}

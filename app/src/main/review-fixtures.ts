@@ -22,7 +22,13 @@ export type ReviewStep =
   | { kind: "press"; selector: string }
   | { kind: "wait"; selector: string }
   | { kind: "menu"; selector: string }
+  /** A finger held on the element (issue 174): a touch pointerdown, then the long-press wait. */
+  | { kind: "longpress"; selector: string }
   | { kind: "settings" };
+
+/** Phone and tablet captures (issue 174), beside reference/screens/mobile and narrow. */
+export const PHONE_SIZE = { width: 390, height: 844 } as const;
+export const TABLET_SIZE = { width: 820, height: 1180 } as const;
 
 export interface ReviewScene {
   id: string;
@@ -41,6 +47,8 @@ export interface ReviewScene {
   update?: UpdateStatus;
   /** Which bots are working; none when left out. */
   activity?: readonly BotActivity[];
+  /** The window's size; the desktop's 1040×760 when left out. */
+  size?: { width: number; height: number };
 }
 
 const at = 1_700_000_000_000;
@@ -761,5 +769,170 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [],
     start: chatStart,
     until: ".card",
+  },
+  {
+    id: "phone-chat",
+    title: "Phone: chat",
+    reference: "mobile/01-chat.png",
+    note: "One column; the menu button opens the bots.",
+    onboarded: true,
+    entries: thread,
+    steps: [],
+    start: chatStart,
+    until: "[role='log']",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-drawer",
+    title: "Phone: drawer",
+    reference: "mobile/02-drawer.png",
+    note: "The rail as a drawer, from the menu button.",
+    onboarded: true,
+    entries: thread,
+    steps: [{ kind: "press", selector: ".phone-menu-button" }],
+    start: chatStart,
+    until: ".shell[data-drawer] .sidebar",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-panel",
+    title: "Phone: bot panel",
+    reference: "mobile/03-bot-panel.png",
+    note: "The bot panel takes the whole screen.",
+    onboarded: true,
+    entries: thread,
+    steps: [{ kind: "press", selector: ".name-pill" }],
+    start: chatStart,
+    until: "#bot-panel",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-bot-menu",
+    title: "Phone: bot menu",
+    reference: "mobile/04-bot-menu.png",
+    note: "The bot menu as a bottom sheet, over the drawer.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".phone-menu-button" },
+      { kind: "menu", selector: '.bot-tile[data-bot-id="nova"]' },
+    ],
+    start: chatStart,
+    until: ".bot-menu",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-new-bot",
+    title: "Phone: new bot",
+    reference: "mobile/05-new-bot.png",
+    note: "The new-bot dialog as a bottom sheet.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".phone-menu-button" },
+      { kind: "press", selector: "[aria-label='New bot']" },
+    ],
+    start: chatStart,
+    until: ".create-bot-dialog",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-settings",
+    title: "Phone: Settings",
+    reference: "mobile/06-settings.png",
+    note: "Settings full screen, its pages a row of tabs.",
+    onboarded: true,
+    entries: thread,
+    steps: [{ kind: "settings" }],
+    start: chatStart,
+    until: ".settings-dialog",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-message-actions",
+    title: "Phone: message actions",
+    reference: "mobile/08-message-actions.png",
+    note: "A long press on a message opens its actions.",
+    onboarded: true,
+    entries: thread,
+    steps: [{ kind: "longpress", selector: ".chat-row[data-side='bot'] .row-content" }],
+    start: chatStart,
+    until: ".message-sheet",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-approval",
+    title: "Phone: approval card",
+    reference: "mobile/09-approval-card.png",
+    note: "A card at phone width.",
+    onboarded: true,
+    entries: localApproval,
+    steps: [],
+    start: chatStart,
+    until: ".card",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-error",
+    title: "Phone: error",
+    reference: "mobile/10-error.png",
+    note: "A failed run at phone width.",
+    onboarded: true,
+    entries: [
+      ...thread.slice(0, 1),
+      entry("e6", { kind: "error", message: "The model didn't answer. Try again in a moment." }),
+    ],
+    steps: [],
+    start: chatStart,
+    until: "[role='log']",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "phone-welcome",
+    title: "Phone: welcome",
+    reference: "mobile/11-welcome.png",
+    note: "Onboarding's first screen at phone width.",
+    onboarded: false,
+    entries: [],
+    steps: [],
+    start: "h1.onboarding-wordmark",
+    until: "h1.onboarding-wordmark",
+    size: PHONE_SIZE,
+  },
+  {
+    id: "tablet-chat",
+    title: "Tablet: chat",
+    reference: "narrow/01-tablet-chat.png",
+    note: "The rail stays.",
+    onboarded: true,
+    entries: thread,
+    steps: [],
+    start: chatStart,
+    until: "[role='log']",
+    size: TABLET_SIZE,
+  },
+  {
+    id: "tablet-panel",
+    title: "Tablet: bot panel",
+    reference: "narrow/02-tablet-bot-panel.png",
+    note: "The bot panel slides over the chat.",
+    onboarded: true,
+    entries: thread,
+    steps: [{ kind: "press", selector: ".name-pill" }],
+    start: chatStart,
+    until: "#bot-panel",
+    size: TABLET_SIZE,
+  },
+  {
+    id: "tablet-settings",
+    title: "Tablet: Settings",
+    reference: "narrow/06-tablet-settings.png",
+    note: "Settings at tablet width.",
+    onboarded: true,
+    entries: thread,
+    steps: [{ kind: "settings" }],
+    start: chatStart,
+    until: ".settings-dialog",
+    size: TABLET_SIZE,
   },
 ];

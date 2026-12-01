@@ -2,7 +2,7 @@
 // hover bar (reference/screens/36-msg-hover.png): react, reply in a thread, and More (copy, roll back, rate).
 // Memoized: rows are rebuilt on every change, but an unchanged entry keeps its reference, so sameRow() lets
 // only the rows that changed re-render.
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   type CardAnswerIn,
   type Feedback,
@@ -13,11 +13,14 @@ import {
 import { routineCardView, routineLabel } from "../routines/routine-form.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { type MenuItem, PopupMenu, ReactionPicker } from "../shell/PopupMenu.tsx";
+import { Sheet } from "../shell/Sheet.tsx";
+import { useLayout } from "../theme/breakpoints.ts";
 import { vaultCardView } from "../vault/vault-view.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Card } from "./Card.tsx";
 import { ChoiceCard } from "./ChoiceCard.tsx";
 import { localCardView } from "./local-approval.ts";
+import { useLongPress } from "./long-press.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { Row, RowActions } from "./rows.ts";
 
@@ -74,6 +77,15 @@ function ChatRowView({ row, context }: { row: Row; context: RowContext }) {
     );
   }
 
+  return <EntryRow row={row} context={context} />;
+}
+
+/** A message, card or notice. On a phone a long press (or Shift+F10) opens its actions as a sheet (issue 174). */
+function EntryRow({ row, context }: { row: Extract<Row, { entry: TranscriptEntry }>; context: RowContext }) {
+  const phone = useLayout() === "phone";
+  const [sheet, setSheet] = useState(false);
+  const canAct = phone && row.actions !== undefined;
+  const press = useLongPress(() => setSheet(true), canAct);
   const { entry } = row;
   const time = new Date(entry.createdAt).toISOString();
   // In a room, a bot's rows speak as that bot: its cards name it, and its first row shows who it is.
@@ -83,7 +95,24 @@ function ChatRowView({ row, context }: { row: Row; context: RowContext }) {
     : context;
   return (
     <div className="chat-row" data-side={row.side} data-gap={row.gap}>
-      <div className="row-content" data-pending={row.pending || undefined}>
+      <div
+        className="row-content"
+        data-pending={row.pending || undefined}
+        {...press}
+        {...(canAct
+          ? {
+              tabIndex: 0,
+              "aria-haspopup": "menu" as const,
+              onKeyDown: (e: KeyboardEvent) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                  e.preventDefault();
+                  setSheet(true);
+                }
+              },
+            }
+          : {})}
+      >
         {row.speaker && (
           <p className="peer-from room-speaker">
             <Avatar avatar={who?.avatar ?? context.botAvatar} size="small" />
@@ -104,7 +133,15 @@ function ChatRowView({ row, context }: { row: Row; context: RowContext }) {
           </button>
         )}
       </div>
-      {row.actions && <MessageActions actions={row.actions} entry={entry} context={context} />}
+      {row.actions && (
+        <MessageActions
+          actions={row.actions}
+          entry={entry}
+          context={context}
+          sheetOpen={sheet && phone}
+          onSheetClose={() => setSheet(false)}
+        />
+      )}
       {row.side !== "center" && (
         <time className="row-time" dateTime={time}>
           {row.time}
@@ -253,10 +290,15 @@ function MessageActions({
   actions,
   entry,
   context,
+  sheetOpen,
+  onSheetClose,
 }: {
   actions: RowActions;
   entry: TranscriptEntry;
   context: RowContext;
+  /** The phone's actions sheet, opened by a long press on the row. */
+  sheetOpen: boolean;
+  onSheetClose(): void;
 }) {
   const [popup, setPopup] = useState<Popup>();
   const popupNow = useRef(popup);
@@ -310,6 +352,9 @@ function MessageActions({
   ];
   const choose = (key: MoreKey) => {
     close(true);
+    act(key);
+  };
+  const act = (key: MoreKey) => {
     if (key === "copy") {
       context.copy(text).then(
         () => setCopied(true),
@@ -323,8 +368,69 @@ function MessageActions({
     }
   };
 
+  const toggle = (emoji: string) => {
+    const on = !mine.reactions.includes(emoji);
+    setMine((m) => ({
+      ...m,
+      reactions: on ? [...m.reactions, emoji] : m.reactions.filter((r) => r !== emoji),
+    }));
+    void context.react(entry, emoji, on);
+  };
+
   return (
     <div className="row-actions" data-open={popup ? true : undefined}>
+      {sheetOpen && (
+        <Sheet label="Message actions" role="menu" className="bot-menu message-sheet" onClose={onSheetClose}>
+          {actions.react && (
+            <div className="sheet-reactions">
+              {REACTIONS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  className="sheet-reaction"
+                  role="menuitemcheckbox"
+                  aria-checked={mine.reactions.includes(emoji)}
+                  aria-label={`React with ${emoji}`}
+                  onClick={() => {
+                    onSheetClose();
+                    toggle(emoji);
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+          {actions.react && (actions.thread || more.length > 0) && <hr className="bot-menu-separator" />}
+          {actions.thread && (
+            <button
+              type="button"
+              className="bot-menu-item"
+              role="menuitem"
+              onClick={() => {
+                onSheetClose();
+                context.openThread(entry);
+              }}
+            >
+              Reply in a thread
+            </button>
+          )}
+          {more.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className="bot-menu-item"
+              role="menuitem"
+              onClick={() => {
+                onSheetClose();
+                act(item.key);
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </Sheet>
+      )}
       {actions.react && (
         <button
           ref={reactButton}
@@ -382,12 +488,7 @@ function MessageActions({
           opener={reactButton}
           onSelect={(emoji) => {
             close(true);
-            const on = !mine.reactions.includes(emoji);
-            setMine((m) => ({
-              ...m,
-              reactions: on ? [...m.reactions, emoji] : m.reactions.filter((r) => r !== emoji),
-            }));
-            void context.react(entry, emoji, on);
+            toggle(emoji);
           }}
           onClose={close}
         />
