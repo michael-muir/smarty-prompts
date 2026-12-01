@@ -1,0 +1,53 @@
+[
+  {
+    "source": "Transcribed from Daytona's OpenAPI document (POST /sandbox, Sandbox; required fields and those the provider reads), 2026-12-01; not captured live.",
+    "request": { "method": "POST", "path": "/api/sandbox", "body": { "name": "smartyprompts-nova" } },
+    "response": {
+      "status": 200,
+      "body": {
+        "id": "sandbox-id",
+        "organizationId": "org-id",
+        "name": "smartyprompts-nova",
+        "user": "daytona",
+        "env": {},
+        "labels": {},
+        "public": false,
+        "networkBlockAll": false,
+        "kvm": false,
+        "target": "us",
+        "cpu": 1,
+        "gpu": 0,
+        "memory": 1,
+        "disk": 3,
+        "state": "creating",
+        "toolboxProxyUrl": "https://proxy.app.daytona.io/toolbox"
+      }
+    }
+  },
+  {
+    "source": "Transcribed from Daytona's toolbox OpenAPI document (GET /files, FileInfo), 2026-12-01; not captured live.",
+    "request": { "method": "GET", "path": "/toolbox/{id}/files?path=/home/daytona" },
+    "response": {
+      "status": 200,
+      "body": [
+        {
+          "name": "notes.txt",
+          "path": "/home/daytona/notes.txt",
+          "isDir": false,
+          "size": 5,
+          "mode": "-rw-r--r--",
+          "permissions": "0644",
+          "owner": "daytona",
+          "group": "daytona",
+          "modTime": "2025-01-01T00:00:00Z",
+          "modifiedAt": "2025-01-01T00:00:00Z"
+        }
+      ]
+    }
+  },
+  {
+    "source": "Transcribed from Daytona's toolbox OpenAPI document (GET /process/session/{sessionId}/command/{commandId}/logs, SessionCommandLogsResponse), 2026-12-01; not captured live.",
+    "request": { "method": "GET", "path": "/toolbox/{id}/process/session/s1/command/{cmd}/logs" },
+    "response": { "status": 200, "body": { "output": "hi\n", "stdout": "hi\n", "stderr": "" } }
+  }
+]
