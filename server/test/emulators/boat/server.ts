@@ -232,7 +232,8 @@ export async function startBoatEmulator(opts: { key: string }) {
       }
       return err(res, 404, "not_found", "Not found");
     })().catch((e: unknown) => {
-      if (!res.headersSent) err(res, 500, "internal", e instanceof Error ? e.message : String(e));
+      if (res.headersSent) res.destroy();
+      else err(res, 500, "internal", e instanceof Error ? e.message : String(e));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
