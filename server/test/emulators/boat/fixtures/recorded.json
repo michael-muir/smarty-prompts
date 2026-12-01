@@ -1,0 +1,61 @@
+[
+  {
+    "source": "Transcribed from Boat's API reference (create-sandbox, CreateSandboxResponse), 2026-12-01; not captured live. Replace with a real capture when a key is available.",
+    "request": { "method": "POST", "path": "/sandboxes", "body": { "name": "smartyprompts-nova" } },
+    "response": {
+      "status": 202,
+      "body": {
+        "ok": true,
+        "type": "sandbox.created",
+        "status": "provisioning",
+        "ttlSeconds": null,
+        "sandbox": { "id": "bx_23456789", "state": "provisioning" }
+      }
+    }
+  },
+  {
+    "source": "Transcribed from Boat's API reference (execute-sandbox-command, CommandStartedResponse), 2026-12-01; not captured live.",
+    "request": {
+      "method": "POST",
+      "path": "/sandboxes/{id}/commands",
+      "body": { "command": "echo hi", "detached": true }
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "type": "command.started",
+        "success": true,
+        "processId": 1,
+        "pid": 4242,
+        "command": "echo hi",
+        "startedAt": "2025-01-01T00:00:00Z"
+      }
+    }
+  },
+  {
+    "source": "Transcribed from Boat's API reference (list-sandbox-files, file.list), 2026-12-01; not captured live.",
+    "request": { "method": "GET", "path": "/sandboxes/{id}/files/list?path=/home/user" },
+    "response": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "type": "file.list",
+        "success": true,
+        "path": "/home/user",
+        "files": [
+          {
+            "name": "notes.txt",
+            "path": "/home/user/notes.txt",
+            "isDir": false,
+            "isSymlink": false,
+            "size": 5,
+            "mode": "0644",
+            "modifiedAt": "2025-01-01T00:00:00Z"
+          }
+        ],
+        "truncated": false
+      }
+    }
+  }
+]
