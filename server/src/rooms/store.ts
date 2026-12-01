@@ -98,14 +98,14 @@ export class RoomStore {
 
   saveSession(roomId: string, botId: string, session: ConversationSession): void {
     const r = this.rooms.get(roomId);
-    if (!r || !r.botIds.includes(botId)) return;
+    if (!r?.botIds.includes(botId)) return;
     this.rooms.set(roomId, { ...r, sessions: { ...r.sessions, [botId]: session } });
     this.save();
   }
 
   markSeen(roomId: string, botId: string, seq: number): void {
     const r = this.rooms.get(roomId);
-    if (!r || !r.botIds.includes(botId) || (r.seen[botId] ?? -1) >= seq) return;
+    if (!r?.botIds.includes(botId) || (r.seen[botId] ?? -1) >= seq) return;
     this.rooms.set(roomId, { ...r, seen: { ...r.seen, [botId]: seq } });
     this.save();
   }

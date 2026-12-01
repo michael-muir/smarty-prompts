@@ -40,6 +40,15 @@ test("sidebar: a run ending on another bot marks it unread; opening clears it", 
   assert.deepEqual([...nextUnread(none, rexBusy, idle, "rex")], [], "finishing in the open chat isn't unread");
   assert.deepEqual([...nextUnread(new Set(["rex"]), idle, idle, "rex")], [], "opening rex clears it");
   assert.deepEqual([...nextUnread(new Set(["gone"]), idle, idle, "nova")], [], "deleted bots are forgotten");
+  const rexInRoom = [
+    { botId: "nova", running: false },
+    { botId: "rex", running: true, room: "trip" },
+  ];
+  assert.deepEqual(
+    [...nextUnread(none, rexInRoom, idle, "nova")],
+    [],
+    "a reply in a group chat isn't unread in rex's own",
+  );
 });
 
 const bot = (id: string, name: string): PublicBot => ({

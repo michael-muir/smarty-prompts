@@ -17,6 +17,7 @@ import {
   REVIEW_CONNECTORS,
   REVIEW_MODELS,
   REVIEW_PROVIDERS,
+  REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_TEST,
   REVIEW_VAULT,
@@ -71,6 +72,7 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "listConnectors") return REVIEW_CONNECTORS;
   if (name === "connectorCatalog") return REVIEW_CATALOG;
   if (name === "listVault") return REVIEW_VAULT;
+  if (name === "listRooms") return REVIEW_ROOMS;
   if (name === "vaultItem") {
     const [id] = args as [string];
     const item = REVIEW_VAULT.find((i) => i.id === id);

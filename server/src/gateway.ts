@@ -341,7 +341,13 @@ export class Gateway {
   activity(): BotActivity[] {
     return this.bots.list().map((bot) => {
       const lastRun = this.lastRuns.get(bot.id);
-      return { botId: bot.id, running: this.active.has(bot.id), ...(lastRun ? { lastRun } : {}) };
+      const room = [...this.roomRuns].find(([, r]) => r.current === bot.id)?.[0];
+      return {
+        botId: bot.id,
+        running: this.active.has(bot.id),
+        ...(lastRun ? { lastRun } : {}),
+        ...(room ? { room } : {}),
+      };
     });
   }
 
@@ -424,6 +430,7 @@ export class Gateway {
       leadId: r.leadId,
       createdAt: r.createdAt,
       working: this.roomRuns.get(r.id)?.current ?? null,
+      running: this.roomRuns.has(r.id),
     };
   }
 

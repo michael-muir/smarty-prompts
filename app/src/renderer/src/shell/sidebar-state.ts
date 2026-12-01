@@ -72,7 +72,8 @@ export function nextUnread(
   after: readonly BotActivity[],
   selected: string | undefined,
 ): Set<string> {
-  const wasRunning = new Set(before.filter((b) => b.running).map((b) => b.botId));
+  // A run in a group chat (issue 37) left nothing new in the bot's own chat.
+  const wasRunning = new Set(before.filter((b) => b.running && !b.room).map((b) => b.botId));
   const next = new Set(unread);
   for (const bot of after) {
     if (wasRunning.has(bot.botId) && !bot.running && bot.botId !== selected) next.add(bot.botId);

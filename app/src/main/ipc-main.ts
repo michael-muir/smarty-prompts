@@ -54,6 +54,16 @@ const HANDLERS: Handlers = {
   updateConnector: (c, [id, change]) => c.updateConnector(id, change),
   removeConnector: (c, [id]) => done(c.removeConnector(id)),
   refreshConnector: (c, [id]) => c.refreshConnector(id),
+  // Group chats (#37).
+  listRooms: (c) => c.listRooms(),
+  createRoom: (c, [input]) => c.createRoom(input),
+  updateRoom: (c, [id, change]) => c.updateRoom(id, change),
+  deleteRoom: (c, [id]) => done(c.deleteRoom(id)),
+  sendRoomMessage: async (c, [id, text, nonce, kinds]) => (await c.sendRoomMessage(id, text, nonce, kinds)).entryId,
+  interruptRoom: (c, [id]) => done(c.interruptRoom(id)),
+  answerRoomApproval: (c, [id, entryId, decision]) => done(c.answerRoomApproval(id, entryId, decision)),
+  answerRoomChoice: (c, [id, entryId, answer]) => done(c.answerRoomChoice(id, entryId, answer)),
+  answerRoomCard: (c, [id, entryId, answer]) => done(c.answerRoomCard(id, entryId, answer)),
   // The vault (#35): passed on as they are; nothing here logs them.
   listVault: (c) => c.listVault(),
   vaultItem: (c, [id]) => c.vaultItem(id),
@@ -93,6 +103,16 @@ const HANDLERS: Handlers = {
     }
     await c.answerApproval(botId, entryId, decision.allow ? { allow: true } : decision);
     // Only once the gateway took the answer: a card that had expired mustn't leave a standing rule behind.
+    const rule = decision.allow && remember ? suggestRule(botId, card.local, card.machine) : undefined;
+    if (rule) d.local.grants.add(rule);
+    return undefined;
+  },
+  // The same in a group chat (#37): the helper hears it for the bot that asked, the room's card gets the answer.
+  answerRoomLocalApproval: async (c, [roomId, botId, entryId, decision, card, remember], d) => {
+    if (decision.allow && !d.local.approve({ approval: entryId, botId, action: card.local })) {
+      throw new Error("This computer's helper isn't running, so it can't do this now. Try again in a moment.");
+    }
+    await c.answerRoomApproval(roomId, entryId, decision.allow ? { allow: true } : decision);
     const rule = decision.allow && remember ? suggestRule(botId, card.local, card.machine) : undefined;
     if (rule) d.local.grants.add(rule);
     return undefined;
@@ -237,6 +257,7 @@ export function registerIpc(deps: IpcDeps): void {
           : client.subscribe(open.botId, {
               ...common,
               since: open.since,
+              ...(open.room ? { room: true } : {}),
               onEntry: (entry) => send({ kind: "entry", entry }),
             }),
       )

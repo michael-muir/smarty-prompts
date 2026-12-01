@@ -25,12 +25,15 @@ import {
   type LocalStatus,
   type NewBot,
   type NewConnector,
+  type NewRoom,
   type NewRoutine,
   type ProviderId,
   type ProviderSummary,
   type PublicBot,
   type PublicConnector,
+  type PublicRoom,
   type PublicRoutine,
+  type RoomChange,
   type RoutineChange,
   SLEEP_CHOICES,
   TOOL_PERMISSIONS,
@@ -118,6 +121,18 @@ export interface Calls {
   /** Starts signing in: main opens the browser itself (an https page, or one on this computer). */
   signInConnector: { args: [id: string]; result: { opened: true } | { ready: true } };
   signOutConnector: { args: [id: string]; result: PublicConnector };
+  listRooms: { args: []; result: PublicRoom[] };
+  createRoom: { args: [input: NewRoom]; result: PublicRoom };
+  updateRoom: { args: [id: string, change: RoomChange]; result: PublicRoom };
+  deleteRoom: { args: [id: string]; result: undefined };
+  sendRoomMessage: {
+    args: [id: string, text: string, clientNonce: string, cardKinds: CardKind[]];
+    result: string;
+  };
+  interruptRoom: { args: [id: string]; result: undefined };
+  answerRoomApproval: { args: [id: string, entryId: string, decision: ApprovalDecision]; result: undefined };
+  answerRoomChoice: { args: [id: string, entryId: string, answer: string]; result: undefined };
+  answerRoomCard: { args: [id: string, entryId: string, answer: CardAnswerIn]; result: undefined };
   listVault: { args: []; result: VaultItem[] };
   vaultItem: { args: [id: string]; result: { item: VaultItem; details: VaultDetails } };
   addVaultItem: { args: [input: VaultInput]; result: VaultItem };
@@ -148,6 +163,17 @@ export interface Calls {
     args: [botId: string, entryId: string, decision: ApprovalDecision, card: LocalCardInput, remember: boolean];
     result: undefined;
   };
+  answerRoomLocalApproval: {
+    args: [
+      roomId: string,
+      botId: string,
+      entryId: string,
+      decision: ApprovalDecision,
+      card: LocalCardInput,
+      remember: boolean,
+    ];
+    result: undefined;
+  };
   /** Wakes a bot's computer for the live view; its result carries the desktop's address and password. */
   wakeBotComputer: { args: [botId: string]; result: BotComputerStatus };
   listModels: { args: [provider: ProviderId]; result: string[] };
@@ -175,8 +201,8 @@ export type StreamEvent =
   | { kind: "ended"; error?: string };
 
 /** A stream to open: one bot's transcript, or every bot's activity. */
-export type StreamOpen = { id: string } & (
-  | { topic: "transcript"; botId: string; since: number }
+export type StreamOpen = { id: string } /** `room`: the id is a group chat's (issue 37). */ & (
+  | { topic: "transcript"; botId: string; since: number; room?: true }
   | { topic: "activity" }
 );
 
@@ -190,6 +216,8 @@ export interface DesktopApi {
   version(): Promise<string>;
   /** Streams a bot's transcript from after `since`. Returns a function that stops it. */
   subscribe(botId: string, since: number, onEvent: (event: StreamEvent) => void): () => void;
+  /** Streams a group chat's entries (issue 37), as subscribe does a bot's. */
+  subscribeRoom(roomId: string, since: number, onEvent: (event: StreamEvent) => void): () => void;
   /** Streams which bots are running: a snapshot now and on every change. Returns a function that stops it. */
   activity(onEvent: (event: StreamEvent) => void): () => void;
   /** The renderer is up and listed the bots; the smoke test waits for this. */
@@ -315,6 +343,18 @@ function isVaultInput(v: unknown): v is VaultInput {
       if (k === "billing" || k === "address") return isAddress(x);
       return false;
     })
+  );
+}
+
+/** A room's fields (issue 37); the gateway checks the values. */
+function isRoomFields(v: unknown, isNew: boolean): boolean {
+  if (!isRecord(v)) return false;
+  const bots = (x: unknown) => Array.isArray(x) && x.length <= 50 && x.every(isId);
+  return (
+    (isNew ? isText(200)(v.name) : optional(isText(200))(v.name)) &&
+    (isNew ? bots(v.botIds) : v.botIds === undefined || bots(v.botIds)) &&
+    optional(isId)(v.leadId) &&
+    Object.keys(v).every((k) => ["name", "botIds", "leadId"].includes(k))
   );
 }
 
@@ -476,6 +516,24 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   refreshConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
   signInConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
   signOutConnector: (a): a is [string] => a.length === 1 && isId(a[0]),
+  listRooms: (a): a is [] => a.length === 0,
+  createRoom: (a): a is [NewRoom] => a.length === 1 && isRoomFields(a[0], true),
+  updateRoom: (a): a is [string, RoomChange] => a.length === 2 && isId(a[0]) && isRoomFields(a[1], false),
+  deleteRoom: (a): a is [string] => a.length === 1 && isId(a[0]),
+  sendRoomMessage: (a): a is [string, string, string, CardKind[]] =>
+    a.length === 4 &&
+    isId(a[0]) &&
+    isText(100_000)(a[1]) &&
+    isText(100)(a[2]) &&
+    Array.isArray(a[3]) &&
+    a[3].every(isCardKind),
+  interruptRoom: (a): a is [string] => a.length === 1 && isId(a[0]),
+  answerRoomApproval: (a): a is [string, string, ApprovalDecision] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && isDecision(a[2]),
+  answerRoomChoice: (a): a is [string, string, string] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && isText(10_000)(a[2]),
+  answerRoomCard: (a): a is [string, string, CardAnswerIn] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && isCardAnswer(a[2]),
   listVault: (a): a is [] => a.length === 0,
   vaultItem: (a): a is [string] => a.length === 1 && isId(a[0]),
   addVaultItem: (a): a is [VaultInput] => a.length === 1 && isVaultInput(a[0]),
@@ -496,6 +554,14 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   removeLocalRule: (a): a is [string] => a.length === 1 && isId(a[0]),
   answerLocalApproval: (a): a is [string, string, ApprovalDecision, LocalCardInput, boolean] =>
     a.length === 5 && isId(a[0]) && isId(a[1]) && isDecision(a[2]) && isLocalCard(a[3]) && isBoolean(a[4]),
+  answerRoomLocalApproval: (a): a is [string, string, string, ApprovalDecision, LocalCardInput, boolean] =>
+    a.length === 6 &&
+    isId(a[0]) &&
+    isId(a[1]) &&
+    isId(a[2]) &&
+    isDecision(a[3]) &&
+    isLocalCard(a[4]) &&
+    isBoolean(a[5]),
   setComputerSettings: (a): a is [ComputerSettings] => {
     const s = a[0] as { sleepAfterMinutes?: unknown } | undefined;
     return (
@@ -529,5 +595,6 @@ export function checkStreamOpen(v: unknown): StreamOpen | undefined {
   if (!isRecord(v) || !isId(v.id)) return undefined;
   if (v.topic === "activity") return { id: v.id, topic: "activity" };
   if (v.topic !== "transcript" || !isId(v.botId) || !isCursor(v.since)) return undefined;
-  return { id: v.id, topic: "transcript", botId: v.botId, since: v.since };
+  if (v.room !== undefined && v.room !== true) return undefined;
+  return { id: v.id, topic: "transcript", botId: v.botId, since: v.since, ...(v.room ? { room: true as const } : {}) };
 }

@@ -43,6 +43,7 @@ export function Transcript({
   focus,
   onFocused,
   label,
+  room = false,
 }: {
   /** The entries of this view (see rows.ts conversation()). */
   entries: readonly TranscriptEntry[];
@@ -61,13 +62,15 @@ export function Transcript({
   onFocused?(): void;
   /** Accessible name of the log, e.g. "Conversation with Nova". */
   label: string;
+  /** A group chat (issue 37): rows per speaker, Copy only. */
+  room?: boolean;
 }) {
   const today = useToday();
   // Rebuilt when entries change (a new array per change), and at midnight so "Today" becomes "Yesterday".
   // biome-ignore lint/correctness/useExhaustiveDependencies: today is a trigger; buildRows reads the clock itself.
   const rows = useMemo(
-    () => buildRows(entries, new Date(), undefined, pending, { thread, replies, waiting }),
-    [entries, pending, thread, replies, waiting, today],
+    () => buildRows(entries, new Date(), undefined, pending, { thread, replies, waiting, room }),
+    [entries, pending, thread, replies, waiting, room, today],
   );
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);

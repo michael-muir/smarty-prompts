@@ -14,6 +14,8 @@ export interface SubscribeOptions {
   token?: string;
   /** Resume after this updatedSeq (default: from the start). */
   since?: number;
+  /** The id is a group chat's (#37), whose stream is under /rooms. */
+  room?: boolean;
   backoff?: { initialMs: number; maxMs: number };
   /** With no data or heartbeat for this long, the connection is treated as dead and replaced. */
   staleAfterMs?: number;
@@ -52,7 +54,8 @@ export async function subscribeTranscript(baseUrl: string, botId: string, opts: 
   const reportError =
     opts.onError ?? ((err: unknown) => console.warn(`transcript stream for ${botId} dropped; reconnecting`, err));
   await reconnecting(opts, reportError, {
-    url: () => `${trimSlash(baseUrl)}/bots/${encodeURIComponent(botId)}/events?since=${cursor}`,
+    url: () =>
+      `${trimSlash(baseUrl)}/${opts.room ? "rooms" : "bots"}/${encodeURIComponent(botId)}/events?since=${cursor}`,
     onEvent(event) {
       let entry: TranscriptEntry;
       try {
