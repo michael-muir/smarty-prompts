@@ -56,7 +56,7 @@ jobs:
       # Electron fetches its binary on first use: do that while online.
       - name: Electron binary
         shell: bash
-        run: cd app && xvfb-run -a node ./node_modules/electron/cli.js --version
+        run: cd app && xvfb-run -a node ./node_modules/electron/cli.js --version --no-sandbox
 
       # The check itself must catch an attempt: a connection and a lookup each have to fail it.
       - name: Self-check
