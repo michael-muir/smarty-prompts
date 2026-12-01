@@ -1,8 +1,8 @@
 // Settings › Models & keys: each bot's provider, model and server; each provider's API key. A key typed here goes
 // straight to the gateway (and the OS keychain) and is cleared from the page; it's never shown or read back.
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { modelOptions as labelled, listedModels } from "../../../../../server/src/model-label.ts";
-import type { ComputerStatus, ProviderId, ProviderSummary, PublicBot } from "../../../../../server/src/types.ts";
+import { modelOptions as labelled, listedModels } from "../../../../server/src/model-label.ts";
+import type { ComputerStatus, ProviderId, ProviderSummary, PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { Row, Section, Select } from "./controls.tsx";
 import {

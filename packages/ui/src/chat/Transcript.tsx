@@ -2,7 +2,7 @@
 // smooth. It follows new output while the user is at the bottom, and stops following when they scroll up.
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { TranscriptEntry } from "../../../../../server/src/types.ts";
+import type { TranscriptEntry } from "../../../contracts/src/index.ts";
 import { ChatRow, type RowContext } from "./ChatRow.tsx";
 import { buildRows, type PendingMessage } from "./rows.ts";
 

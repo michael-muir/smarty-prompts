@@ -1,7 +1,8 @@
 // Settings › Connected apps logic (#34): status lines, menus, the catalog, the custom app form, and sign-in URLs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { PublicConnector } from "../../server/src/types.ts";
+import { checkCall, isSignInUrl } from "../../../app/src/shared/ipc.ts";
+import type { PublicConnector } from "../../contracts/src/index.ts";
 import {
   botsText,
   catalogRows,
@@ -14,8 +15,7 @@ import {
   splitCommand,
   statusText,
   wantsSignIn,
-} from "../src/renderer/src/connectors/connector-view.ts";
-import { checkCall, isSignInUrl } from "../src/shared/ipc.ts";
+} from "../src/connectors/connector-view.ts";
 
 const app = (extra: Partial<PublicConnector> = {}): PublicConnector => ({
   id: "c1",

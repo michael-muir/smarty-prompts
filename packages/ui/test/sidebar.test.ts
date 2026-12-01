@@ -1,7 +1,7 @@
 // Sidebar logic: layout, bot menus, badges, new-reply tracking, the working button and bot name cleanup.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AVATAR_COLORS, type PublicBot } from "../../server/src/types.ts";
+import { AVATAR_COLORS, type PublicBot } from "../../contracts/src/index.ts";
 import {
   afterDelete,
   badgeFor,
@@ -13,7 +13,7 @@ import {
   sidebarLayout,
   tileLabel,
   workingButton,
-} from "../src/renderer/src/shell/sidebar-state.ts";
+} from "../src/shell/sidebar-state.ts";
 
 test("sidebar: badge per state, working first, then a new reply, then the main star", () => {
   assert.equal(badgeFor({ running: true, unread: true, main: true }), "working");

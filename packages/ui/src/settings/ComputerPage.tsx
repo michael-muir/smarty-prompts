@@ -1,7 +1,7 @@
 // Settings › Computer (issue 29): what bots' computers are (containers or plain folders), and how long an idle one
 // waits before it sleeps, as in the reference (reference/screens/23-settings-Computer.png).
 import { useEffect, useRef, useState } from "react";
-import type { ComputerSettings, ComputerStatus, LocalExecution, LocalStatus } from "../../../../../server/src/types.ts";
+import type { ComputerSettings, ComputerStatus, LocalExecution, LocalStatus } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import {
   computerDescription,

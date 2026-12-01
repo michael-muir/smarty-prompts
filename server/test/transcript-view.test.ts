@@ -1,7 +1,7 @@
 // TranscriptView: the client-side transcript store the desktop app renders from.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TranscriptView } from "../src/client/transcript-view.ts";
+import { TranscriptView } from "../../packages/client/src/transcript-view.ts";
 import type { EntryBody, TranscriptEntry } from "../src/types.ts";
 
 let counter = 0;

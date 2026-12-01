@@ -1,14 +1,7 @@
 // Prompt history (#121): Up and Down step through sent prompts, the draft comes back, and edits are kept.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  browse,
-  browsingFor,
-  historyFor,
-  onEdge,
-  remember,
-  setBrowsing,
-} from "../src/renderer/src/chat/prompt-history.ts";
+import { browse, browsingFor, historyFor, onEdge, remember, setBrowsing } from "../src/chat/prompt-history.ts";
 
 const sent = ["first", "second", "third"];
 

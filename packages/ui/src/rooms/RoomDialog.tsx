@@ -1,6 +1,6 @@
 // New group chat, or changing one (issue 37): a name, its bots (2 to 8), and which of them leads.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { PublicBot, PublicRoom } from "../../../../../server/src/types.ts";
+import type { PublicBot, PublicRoom } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { Avatar } from "../shell/Avatar.tsx";
 import { MAX_BOTS, type RoomForm, roomProblems, toggleBot } from "./room-view.ts";

@@ -1,7 +1,7 @@
 // The routine screens' logic (#33): the editor's form and schedule, list lines, message labels, approval cards.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EntryBody, PublicRoutine } from "../../server/src/types.ts";
+import type { EntryBody, PublicRoutine } from "../../contracts/src/index.ts";
 import {
   formCron,
   formFrom,
@@ -13,7 +13,7 @@ import {
   routineLabel,
   routineSubtitle,
   whenText,
-} from "../src/renderer/src/routines/routine-form.ts";
+} from "../src/routines/routine-form.ts";
 
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 const MONDAY_8 = at(2026, 11, 30, 8, 0);

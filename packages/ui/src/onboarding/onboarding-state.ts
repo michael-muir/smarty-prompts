@@ -1,6 +1,6 @@
 // The first-run flow's decisions as pure functions: which providers to offer and which comes first, when to ask
 // for a key, which model to preselect, when the model step is complete, and what makes a bot name.
-import type { ProviderId, ProviderSummary } from "../../../../../server/src/types.ts";
+import type { ProviderId, ProviderSummary } from "../../../contracts/src/index.ts";
 import { isPlaceholder } from "../settings/settings-state.ts";
 
 export const MAX_BOT_NAME = 40;

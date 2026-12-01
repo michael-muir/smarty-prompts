@@ -1,5 +1,5 @@
 // The bot faces as data: each shape's outline, its lean and where its eyes sit, on a 32-unit square.
-import type { AvatarShape } from "../../../../../server/src/types.ts";
+import type { AvatarShape } from "../../../contracts/src/index.ts";
 
 export type Point = readonly [number, number];
 

@@ -1,14 +1,14 @@
 // Settings page logic: provider hints, key status, model choices and server addresses.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ProviderSummary } from "../../server/src/types.ts";
+import type { ProviderSummary } from "../../contracts/src/index.ts";
 import {
   computerDescription,
   computerLabel,
   SLEEP_OPTIONS,
   sleepMinutes,
   sleepValue,
-} from "../src/renderer/src/settings/computer-settings.ts";
+} from "../src/settings/computer-settings.ts";
 import {
   checkServerAddress,
   isPlaceholder,
@@ -18,7 +18,7 @@ import {
   signinNote,
   takesServerAddress,
   versionText,
-} from "../src/renderer/src/settings/settings-state.ts";
+} from "../src/settings/settings-state.ts";
 
 const p = (over: Partial<ProviderSummary>): ProviderSummary => ({
   id: "openai",

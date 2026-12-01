@@ -1,8 +1,8 @@
 // The search palette (reference/screens/26-search.png): bots by name with their latest message, messages across all
 // bots from the gateway, and the app's actions. Arrow keys move, Enter opens, Escape closes.
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { SearchHit, SearchResult } from "../../../../../server/src/search.ts";
-import type { PublicBot } from "../../../../../server/src/types.ts";
+import type { SearchHit, SearchResult } from "../../../../server/src/search.ts";
+import type { PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { Avatar } from "./Avatar.tsx";
 import { filterPalette, type PaletteAction, paletteActions } from "./shortcuts.ts";

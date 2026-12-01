@@ -1,6 +1,6 @@
 // Adding a custom app (#34): a name, then an MCP URL with optional headers, or a command with environment variables.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { NewConnector } from "../../../../../server/src/types.ts";
+import type { NewConnector } from "../../../contracts/src/index.ts";
 import { type CustomForm, customProblems, customToNew, emptyCustom } from "./connector-view.ts";
 import "./connectors.css";
 

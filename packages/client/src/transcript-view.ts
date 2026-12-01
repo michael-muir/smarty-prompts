@@ -1,6 +1,6 @@
 // A client's copy of one bot's transcript: entries kept in seq order, updated in place, stale updates ignored.
 // Plain TypeScript with no Node APIs, so the desktop app's renderer can use it as is (with useSyncExternalStore).
-import type { TranscriptEntry } from "../types.ts";
+import type { TranscriptEntry } from "../../contracts/src/index.ts";
 
 export class TranscriptView {
   /** Sorted by seq. */

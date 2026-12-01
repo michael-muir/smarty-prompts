@@ -1,7 +1,7 @@
 // Cards the bot posts and waits on (#19): a widget (pick one option, like the reference's onboarding question) and a
 // form. Answered cards lock and show the answer; a card whose run stopped says it's no longer waiting.
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import type { CardAnswerIn, EntryBody, FormCard, SecretCard, WidgetCard } from "../../../../../server/src/types.ts";
+import type { CardAnswerIn, EntryBody, FormCard, SecretCard, WidgetCard } from "../../../contracts/src/index.ts";
 
 type CardBody = Extract<EntryBody, { kind: "card" }>;
 

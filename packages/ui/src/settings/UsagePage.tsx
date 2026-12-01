@@ -1,8 +1,8 @@
 // Settings › Usage (#21): tokens and reported cost for the last 7, 30 or 90 days, per day and per bot. Cost shows
 // only where the provider reports it (Claude); every provider reports tokens.
 import { type CSSProperties, useCallback, useEffect, useId, useRef, useState } from "react";
-import type { UsageReport } from "../../../../../server/src/client/gateway-client.ts";
-import type { PublicBot } from "../../../../../server/src/types.ts";
+import type { UsageReport } from "../../../client/src/gateway-client.ts";
+import type { PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { Section } from "./controls.tsx";

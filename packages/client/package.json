@@ -1,0 +1,13 @@
+{
+  "name": "@smarty-prompts/client",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "description": "Typed client for the SmartyPrompts gateway: HTTP, SSE with resume, transcript view",
+  "exports": {
+    "./*": "./src/*"
+  }
+}

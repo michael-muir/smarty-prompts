@@ -1,6 +1,6 @@
 // The routine editor (#33): name, task, schedule with its next run, and webhook, for new routines and changes.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { PublicRoutine } from "../../../../../server/src/types.ts";
+import type { PublicRoutine } from "../../../contracts/src/index.ts";
 import { Select, Switch } from "../settings/controls.tsx";
 import "../settings/settings.css";
 import {

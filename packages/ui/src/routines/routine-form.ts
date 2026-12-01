@@ -6,14 +6,8 @@ import {
   type Preset,
   parseSchedule,
   presetToCron,
-} from "../../../../../server/src/routines/schedule.ts";
-import type {
-  EntryBody,
-  NewRoutine,
-  PublicRoutine,
-  RoutineChange,
-  RoutineMark,
-} from "../../../../../server/src/types.ts";
+} from "../../../../server/src/routines/schedule.ts";
+import type { EntryBody, NewRoutine, PublicRoutine, RoutineChange, RoutineMark } from "../../../contracts/src/index.ts";
 
 export type ScheduleKind = Preset["kind"];
 

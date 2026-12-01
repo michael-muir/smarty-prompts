@@ -1,6 +1,6 @@
 // "Create New Bot" (reference/screens/15-new-bot.png): a name, a shape and a color, then Create.
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import type { AvatarColor, AvatarShape } from "../../../../../server/src/types.ts";
+import type { AvatarColor, AvatarShape } from "../../../contracts/src/index.ts";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
 

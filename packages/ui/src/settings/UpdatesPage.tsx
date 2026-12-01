@@ -1,8 +1,13 @@
 // Settings › Updates (issue 134): automatic updates on or off, the version with how its updates stand, and the button
 // that checks, restarts to install, or (macOS) opens the download.
 import { useEffect, useState } from "react";
-import type { AppSettings } from "../../../shared/settings.ts";
-import { UPDATE_BUTTON_LABEL, type UpdateStatus, updateButton, updateText } from "../../../shared/updates.ts";
+import type { AppSettings } from "../../../../app/src/shared/settings.ts";
+import {
+  UPDATE_BUTTON_LABEL,
+  type UpdateStatus,
+  updateButton,
+  updateText,
+} from "../../../../app/src/shared/updates.ts";
 import { Row, Section, Switch } from "./controls.tsx";
 import { versionText } from "./settings-state.ts";
 

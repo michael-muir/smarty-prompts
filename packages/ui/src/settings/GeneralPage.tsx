@@ -1,5 +1,5 @@
 // Settings › General: appearance and typing, the one system option that needs a restart, and the app's version.
-import type { AppSettings, ThemeSetting } from "../../../shared/settings.ts";
+import type { AppSettings, ThemeSetting } from "../../../../app/src/shared/settings.ts";
 import { Row, Section, Select, Switch } from "./controls.tsx";
 import { versionText } from "./settings-state.ts";
 

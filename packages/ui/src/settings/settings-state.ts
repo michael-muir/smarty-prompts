@@ -1,6 +1,6 @@
 // The Settings pages' decisions as pure functions: provider hints, key status, model choices, and which providers
 // take a server address.
-import type { ComputerStatus, ProviderId, ProviderSummary } from "../../../../../server/src/types.ts";
+import type { ComputerStatus, ProviderId, ProviderSummary } from "../../../contracts/src/index.ts";
 
 /** Local servers whose address can be changed (OpenAI-compatible, on this machine or the network). */
 const SERVERS: readonly ProviderId[] = ["ollama", "lmstudio"];

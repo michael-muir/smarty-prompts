@@ -6,7 +6,7 @@ import type {
   VaultInput,
   VaultItem,
   VaultKind,
-} from "../../../../../server/src/types.ts";
+} from "../../../contracts/src/index.ts";
 
 export type VaultTab = "all" | VaultKind;
 

@@ -8,7 +8,7 @@ import {
   nextPhase,
   phaseText,
   type ViewPhase,
-} from "../src/renderer/src/computer/computer-state.ts";
+} from "../src/computer/computer-state.ts";
 
 test("live view: the card names the computer's state, and opens only a container", () => {
   assert.equal(cardState(undefined), "…");

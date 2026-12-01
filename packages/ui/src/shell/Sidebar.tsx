@@ -3,7 +3,7 @@
 import { roomBots, roomLabel } from "../rooms/room-view.ts";
 import "../rooms/rooms.css";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { BotActivity, PublicBot, PublicRoom } from "../../../../../server/src/types.ts";
+import type { BotActivity, PublicBot, PublicRoom } from "../../../contracts/src/index.ts";
 import { botColor } from "../bot-colors.ts";
 import { UPDATE_ICON } from "../settings/UpdatesPage.tsx";
 import { Avatar } from "./Avatar.tsx";

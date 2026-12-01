@@ -1,6 +1,6 @@
 // Settings › Routines (#33): every bot's routines, grouped by bot, with the same menu as in the bot panel.
 import { useCallback, useState } from "react";
-import type { PublicBot } from "../../../../../server/src/types.ts";
+import type { PublicBot } from "../../../contracts/src/index.ts";
 import { useRoutines } from "../routines/BotRoutines.tsx";
 import { NewRoutineEditor, RoutineList } from "../routines/RoutineList.tsx";
 import { Section } from "./controls.tsx";

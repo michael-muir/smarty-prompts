@@ -1,6 +1,6 @@
 // A bot's avatar (its shape in its color, with a face) and the picker for shape and color.
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
-import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "../../../../../server/src/types.ts";
+import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "../../../contracts/src/index.ts";
 import { botColor, botShape } from "../bot-colors.ts";
 import { EYE, eyeRects, FACES, type Part, STROKE, VIEW } from "./avatar-faces.ts";
 import { liven } from "./face-director.ts";

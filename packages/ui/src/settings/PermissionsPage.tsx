@@ -1,7 +1,7 @@
 // Settings › Permissions (issue 31): the standing rules for acting on this computer, kept on it. Each can be removed,
 // and a removal applies to the next request. Laid out after the reference (reference/screens/23-settings-Permissions.png).
 import { useCallback, useEffect, useState } from "react";
-import type { LocalGrants } from "../../../../../server/src/types.ts";
+import type { LocalGrants } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { Row, Section } from "./controls.tsx";
 import { EMPTY_NEVER, EMPTY_RULES, type RuleRow, ruleLists } from "./permissions.ts";

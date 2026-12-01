@@ -4,18 +4,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { AVATAR_SHAPES } from "../../server/src/types.ts";
-import {
-  EYE,
-  eyeRects,
-  FACES,
-  type Face,
-  type Part,
-  type Point,
-  STROKE,
-  VIEW,
-} from "../src/renderer/src/shell/avatar-faces.ts";
-import { GAZE, SURPRISED_SCALE } from "../src/renderer/src/shell/face-motion.ts";
+import { AVATAR_SHAPES } from "../../contracts/src/index.ts";
+import { EYE, eyeRects, FACES, type Face, type Part, type Point, STROKE, VIEW } from "../src/shell/avatar-faces.ts";
+import { GAZE, SURPRISED_SCALE } from "../src/shell/face-motion.ts";
 
 /** A point turned `deg` degrees clockwise around `pivot`, as SVG's rotate() does (y points down). */
 function turn([x, y]: Point, deg: number, [px, py]: Point): Point {
@@ -175,7 +166,7 @@ function luminance(hex: string): number {
 
 test("faces: the eyes stand out against every bot color (3:1, WCAG non-text contrast)", () => {
   const tokens = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "src", "theme", "tokens.css"),
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "theme", "tokens.css"),
     "utf8",
   );
   const value = (name: string) => tokens.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];

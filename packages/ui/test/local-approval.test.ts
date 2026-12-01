@@ -2,10 +2,10 @@
 // lists the rules and the connection, and that main takes only well-formed local answers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EntryBody, LocalGrants } from "../../server/src/types.ts";
-import { localCardView } from "../src/renderer/src/chat/local-approval.ts";
-import { connectionLabel, EMPTY_RULES, ruleLists } from "../src/renderer/src/settings/permissions.ts";
-import { checkCall } from "../src/shared/ipc.ts";
+import { checkCall } from "../../../app/src/shared/ipc.ts";
+import type { EntryBody, LocalGrants } from "../../contracts/src/index.ts";
+import { localCardView } from "../src/chat/local-approval.ts";
+import { connectionLabel, EMPTY_RULES, ruleLists } from "../src/settings/permissions.ts";
 
 const machine = { name: "Workstation", platform: "win32", localRoot: "C:\\Users\\me" };
 const approval = (

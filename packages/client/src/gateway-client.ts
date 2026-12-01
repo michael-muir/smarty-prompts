@@ -1,7 +1,8 @@
 // Typed client for the gateway's HTTP API, with token auth. No Node APIs, so any JavaScript runtime can use it;
 // the desktop app runs it in its main process, which keeps the token out of the renderer.
 
-import type { SearchResult } from "../search.ts";
+import type { SearchResult } from "../../../server/src/search.ts";
+import type { UsageSummary } from "../../../server/src/usage.ts";
 import type {
   ApprovalDecision,
   AvatarColor,
@@ -31,8 +32,7 @@ import type {
   VaultDetails,
   VaultInput,
   VaultItem,
-} from "../types.ts";
-import type { UsageSummary } from "../usage.ts";
+} from "../../contracts/src/index.ts";
 import { type ActivityOptions, type SubscribeOptions, subscribeActivity, subscribeTranscript } from "./subscribe.ts";
 
 export interface GatewayClientOptions {

@@ -1,7 +1,7 @@
 // Settings › Permissions and Settings › Computer's "Your computer" (issue 31), the parts apart from React: how a
 // standing rule reads, the two lists, and the computer's connection line.
-import { describeRule } from "../../../../../server/src/local/rules.ts";
-import type { LocalExecution, LocalGrants, LocalStatus } from "../../../../../server/src/types.ts";
+import { describeRule } from "../../../../server/src/local/rules.ts";
+import type { LocalExecution, LocalGrants, LocalStatus } from "../../../contracts/src/index.ts";
 
 export interface RuleRow {
   id: string;

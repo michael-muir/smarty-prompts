@@ -1,7 +1,7 @@
 // Settings › Vault (#35): the user's logins, payment cards and contact info, by kind and search, with new items
 // and edits in a dialog. Bots ask on a card before they use one.
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import type { PublicBot, VaultInput, VaultItem, VaultKind } from "../../../../../server/src/types.ts";
+import type { PublicBot, VaultInput, VaultItem, VaultKind } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";

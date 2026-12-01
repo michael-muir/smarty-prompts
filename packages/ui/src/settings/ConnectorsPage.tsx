@@ -1,6 +1,6 @@
 // Settings › Connected apps (#34): the user's apps with their status, tools and bots, the catalog, and custom apps.
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import type { CatalogEntry, PublicBot, PublicConnector, ToolPermission } from "../../../../../server/src/types.ts";
+import type { CatalogEntry, PublicBot, PublicConnector, ToolPermission } from "../../../contracts/src/index.ts";
 import { CustomAppDialog } from "../connectors/CustomAppDialog.tsx";
 import {
   botsText,

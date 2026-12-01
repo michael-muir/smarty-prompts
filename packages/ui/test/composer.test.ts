@@ -1,7 +1,7 @@
 // Composer logic: which button shows and when it's enabled, which keys send, and per-bot drafts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftFor, primaryButton, saveDraft, shouldSend } from "../src/renderer/src/chat/composer-state.ts";
+import { draftFor, primaryButton, saveDraft, shouldSend } from "../src/chat/composer-state.ts";
 
 test("composer: Send needs text and no send in flight; while busy the button is Stop", () => {
   const idle = { busy: false, sending: false, stopping: false };

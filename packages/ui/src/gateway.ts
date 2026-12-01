@@ -1,5 +1,5 @@
 // Renderer-side gateway calls: unwraps main's result objects into values, or throws a GatewayCallError.
-import type { CallName, Calls } from "../../shared/ipc.ts";
+import type { CallName, Calls } from "../../../app/src/shared/ipc.ts";
 
 export class GatewayCallError extends Error {
   /** The gateway's HTTP status, or 0 when the gateway wasn't reached. */

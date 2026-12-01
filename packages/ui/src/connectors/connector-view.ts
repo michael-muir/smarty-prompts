@@ -1,5 +1,5 @@
 // What Settings › Connected apps shows and sends (#34): status lines, the custom app form, and its command line.
-import type { CatalogEntry, NewConnector, PublicConnector, ToolPermission } from "../../../../../server/src/types.ts";
+import type { CatalogEntry, NewConnector, PublicConnector, ToolPermission } from "../../../contracts/src/index.ts";
 
 /** A connector's status in a few words. */
 export function statusText(c: PublicConnector): string {

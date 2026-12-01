@@ -1,8 +1,8 @@
 // The first-run flow: welcome, pick a provider and model (with the key if one is needed), and name the bot. It
 // saves everything on the main bot in one change at the end, so leaving early changes nothing.
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import { modelOptions as labelled, listedModels } from "../../../../../server/src/model-label.ts";
-import type { ProviderId, ProviderSummary, PublicBot } from "../../../../../server/src/types.ts";
+import { modelOptions as labelled, listedModels } from "../../../../server/src/model-label.ts";
+import type { ProviderId, ProviderSummary, PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { Select } from "../settings/controls.tsx";
 import { checkServerAddress, takesServerAddress } from "../settings/settings-state.ts";

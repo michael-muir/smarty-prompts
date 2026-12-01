@@ -1,7 +1,7 @@
 // The approval card: the bot asks before a tool acts, the user allows it or denies it with an optional reason.
 // Laid out like the reference's choice cards (prompt, then lettered choices).
 import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
-import type { EntryBody } from "../../../../../server/src/types.ts";
+import type { EntryBody } from "../../../contracts/src/index.ts";
 
 type Approval = Extract<EntryBody, { kind: "approval" }>;
 

@@ -9,7 +9,7 @@ import {
   matchShortcut,
   paletteActions,
   SHORTCUTS,
-} from "../src/renderer/src/shell/shortcuts.ts";
+} from "../src/shell/shortcuts.ts";
 
 const key = (k: string, mods: Partial<KeyLike> = {}): KeyLike => ({
   key: k,
@@ -44,8 +44,8 @@ test("shortcuts: each binding matches its keys with the platform's modifier, and
 });
 
 test("shortcuts: every shortcut on the sheet is bound here or handled elsewhere", () => {
-  const menu = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
-  const composer = readFileSync(new URL("../src/renderer/src/chat/Composer.tsx", import.meta.url), "utf8");
+  const menu = readFileSync(new URL("../../../app/src/main/index.ts", import.meta.url), "utf8");
+  const composer = readFileSync(new URL("../src/chat/Composer.tsx", import.meta.url), "utf8");
   const elsewhere: Record<string, boolean> = {
     Send: composer.includes("shouldSend"),
     Settings: menu.includes('accelerator: "CmdOrCtrl+,"'),
@@ -77,8 +77,8 @@ test("palette: bots and actions filter by every word, in any case", () => {
 });
 
 test("shortcuts: the highlight's CSS duration matches the code", () => {
-  const tokens = readFileSync(new URL("../src/renderer/src/theme/tokens.css", import.meta.url), "utf8");
-  const transcript = readFileSync(new URL("../src/renderer/src/chat/Transcript.tsx", import.meta.url), "utf8");
+  const tokens = readFileSync(new URL("../src/theme/tokens.css", import.meta.url), "utf8");
+  const transcript = readFileSync(new URL("../src/chat/Transcript.tsx", import.meta.url), "utf8");
   const css = /--duration-found: (\d+)ms/.exec(tokens)?.[1];
   const code = /HIGHLIGHT_MS = (\d+)/.exec(transcript)?.[1];
   assert.ok(css && css === code, `${css} vs ${code}`);

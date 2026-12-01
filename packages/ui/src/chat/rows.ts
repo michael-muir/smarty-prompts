@@ -1,7 +1,7 @@
 // Turns transcript entries into display rows: which side each sits on, how bubbles group, the spacing above each
 // row, and time separators. Pure, so the layout rules are tested without rendering.
-import { isLatestCutOff } from "../../../../../server/src/runs.ts";
-import type { TranscriptEntry } from "../../../../../server/src/types.ts";
+import { isLatestCutOff } from "../../../../server/src/runs.ts";
+import type { TranscriptEntry } from "../../../contracts/src/index.ts";
 
 export type Side = "bot" | "user" | "center";
 /** Where a bubble sits in a run of consecutive bubbles; sets which corners are joined. */

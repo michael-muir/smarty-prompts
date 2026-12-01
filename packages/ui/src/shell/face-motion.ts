@@ -1,5 +1,5 @@
 // Bot face motion as numbers: where a bot's eyes look while the pointer is over it, and its reactions to runs.
-import type { BotActivity } from "../../../../../server/src/types.ts";
+import type { BotActivity } from "../../../contracts/src/index.ts";
 
 /** One keyframe for the Web Animations API, kept free of DOM types so tests can read it. */
 export interface Frame {

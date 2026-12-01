@@ -5,10 +5,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BOT_COLORS, botColor, botShape } from "../src/renderer/src/bot-colors.ts";
+import { BOT_COLORS, botColor, botShape } from "../src/bot-colors.ts";
 
-const rendererDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer");
-const tokensFile = join(rendererDir, "src", "theme", "tokens.css");
+const rendererDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const tokensFile = join(rendererDir, "theme", "tokens.css");
 const tokens = readFileSync(tokensFile, "utf8");
 
 /** Custom properties declared in the first block that opens with `selector {`. */

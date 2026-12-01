@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { WINDOW_BACKGROUND } from "../src/main/window-theme.ts";
 
-const css = readFileSync(new URL("../src/renderer/src/theme/tokens.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../../packages/ui/src/theme/tokens.css", import.meta.url), "utf8");
 
 function declared(text: string, selector: string): Map<string, string> {
   const start = text.indexOf(`${selector} {`);

@@ -1,7 +1,7 @@
 // The first-run flow's decisions: provider order, when to ask for a key, the model step, and bot names.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ProviderId, ProviderSummary } from "../../server/src/types.ts";
+import type { ProviderId, ProviderSummary } from "../../contracts/src/index.ts";
 import {
   allowsDefaultModel,
   canContinue,
@@ -12,7 +12,7 @@ import {
   needsKey,
   showKeyField,
   usableProviders,
-} from "../src/renderer/src/onboarding/onboarding-state.ts";
+} from "../src/onboarding/onboarding-state.ts";
 
 const p = (id: ProviderId, over: Partial<ProviderSummary> = {}): ProviderSummary => ({
   id,

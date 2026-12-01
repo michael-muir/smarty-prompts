@@ -1,5 +1,5 @@
 // The Computer settings page's choices and labels (issue 29), apart from React so they can be tested.
-import type { ComputerSettings, ComputerStatus } from "../../../../../server/src/types.ts";
+import type { ComputerSettings, ComputerStatus } from "../../../contracts/src/index.ts";
 
 type Sleep = ComputerSettings["sleepAfterMinutes"];
 

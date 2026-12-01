@@ -1,7 +1,7 @@
 // The right-hand bot panel: the open bot's avatar and name (editable), its computer, its model and its routines.
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { modelLabel } from "../../../../../server/src/model-label.ts";
-import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../../../server/src/types.ts";
+import { modelLabel } from "../../../../server/src/model-label.ts";
+import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../contracts/src/index.ts";
 import { botColor, botShape } from "../bot-colors.ts";
 import { ComputerView } from "../computer/ComputerView.tsx";
 import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.ts";

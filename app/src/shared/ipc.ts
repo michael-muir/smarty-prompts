@@ -1,7 +1,7 @@
 // The contract between the renderer and the main process: call names with their argument and result types,
 // stream events, and the checks main runs on everything the renderer sends.
-import type { BotPatch, ProviderTest, UsageReport } from "../../../server/src/client/gateway-client.ts";
-import type { StreamState } from "../../../server/src/client/subscribe.ts";
+import type { BotPatch, ProviderTest, UsageReport } from "../../../packages/client/src/gateway-client.ts";
+import type { StreamState } from "../../../packages/client/src/subscribe.ts";
 import { isLocalAction } from "../../../server/src/local/rules.ts";
 import type { SearchResult } from "../../../server/src/search.ts";
 import {

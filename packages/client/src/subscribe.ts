@@ -1,6 +1,6 @@
 // Live subscriptions for clients: a bot's transcript (resumes from the last entry it saw, so nothing is lost or
 // repeated) and every bot's activity. Both reconnect with backoff. No Node APIs, so the desktop renderer can use it.
-import type { BotActivity, TranscriptEntry } from "../types.ts";
+import type { BotActivity, TranscriptEntry } from "../../contracts/src/index.ts";
 
 export type StreamState = "connecting" | "live" | "reconnecting";
 

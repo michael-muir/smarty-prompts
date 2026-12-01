@@ -1,5 +1,5 @@
 // Group chats in the app (issue 37): @ suggestions while typing, the room dialog's rules, and what a room's tile says.
-import type { PublicBot, PublicRoom } from "../../../../../server/src/types.ts";
+import type { PublicBot, PublicRoom } from "../../../contracts/src/index.ts";
 
 /** The `@name` being typed just before the caret, if any: where its @ is and what follows it. */
 export function mentionQuery(text: string, caret: number): { start: number; query: string } | undefined {

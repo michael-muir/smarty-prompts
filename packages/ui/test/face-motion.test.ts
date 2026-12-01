@@ -4,15 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  type Frame,
-  GAZE,
-  gaze,
-  POKES,
-  phaseMs,
-  reactions,
-  SURPRISED_SCALE,
-} from "../src/renderer/src/shell/face-motion.ts";
+import { type Frame, GAZE, gaze, POKES, phaseMs, reactions, SURPRISED_SCALE } from "../src/shell/face-motion.ts";
 
 test("motion: over a bot, the eyes follow the pointer, eased, up to their limit at the control's edge", () => {
   const center = { x: 100, y: 100 };
@@ -79,11 +71,11 @@ test("motion: every bot has its own sway phase, the same each time", () => {
 
 test("motion: the CSS and the code agree on the shared numbers", () => {
   const tokens = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "src", "theme", "tokens.css"),
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "theme", "tokens.css"),
     "utf8",
   );
   const director = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "src", "shell", "face-director.ts"),
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "shell", "face-director.ts"),
     "utf8",
   );
   assert.equal(Number(tokens.match(/--face-surprised-scale:\s*([\d.]+)/)?.[1]), SURPRISED_SCALE);
@@ -94,10 +86,7 @@ test("motion: the CSS and the code agree on the shared numbers", () => {
 });
 
 test("motion: reduced motion stops the sway and the eye transitions", () => {
-  const css = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "renderer", "src", "styles.css"),
-    "utf8",
-  );
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "styles.css"), "utf8");
   const block = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
   for (const sel of [
     ".avatar[data-live][data-motion] .avatar-face",

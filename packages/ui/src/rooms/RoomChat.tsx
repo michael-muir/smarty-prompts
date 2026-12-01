@@ -1,9 +1,9 @@
 // A group chat (issue 37): its chat with each bot under its name, @ suggestions, and the room's menu.
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { StreamState } from "../../../../../server/src/client/subscribe.ts";
-import { TranscriptView } from "../../../../../server/src/client/transcript-view.ts";
-import type { CardAnswerIn, PublicBot, PublicRoom, TranscriptEntry } from "../../../../../server/src/types.ts";
-import type { AppSettings } from "../../../shared/settings.ts";
+import type { AppSettings } from "../../../../app/src/shared/settings.ts";
+import type { StreamState } from "../../../client/src/subscribe.ts";
+import { TranscriptView } from "../../../client/src/transcript-view.ts";
+import type { CardAnswerIn, PublicBot, PublicRoom, TranscriptEntry } from "../../../contracts/src/index.ts";
 import { RENDERED_CARD_KINDS } from "../chat/Card.tsx";
 import type { RowContext } from "../chat/ChatRow.tsx";
 import { Composer } from "../chat/Composer.tsx";

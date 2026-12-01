@@ -1,6 +1,6 @@
 // A list of routines (#33) with each row's menu (Run now, Edit, Pause or Resume, Delete), confirmation and editor.
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import type { PublicRoutine } from "../../../../../server/src/types.ts";
+import type { PublicRoutine } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 import { PopupMenu } from "../shell/PopupMenu.tsx";

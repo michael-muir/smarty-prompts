@@ -1,7 +1,7 @@
 // A vault item, new or saved (#35): a login, a payment card or contact info. Saved secrets are never shown: their
 // fields start empty and replace the saved value only when typed in.
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { PublicBot, VaultInput } from "../../../../../server/src/types.ts";
+import type { PublicBot, VaultInput } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { type AddressForm, formProblems, formToInput, KIND_LABELS, type VaultForm } from "./vault-view.ts";
 import "./vault.css";

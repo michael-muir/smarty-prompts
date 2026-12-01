@@ -1,6 +1,6 @@
 // The bot panel's Routines section (#33): the bot's routines and an Add button, kept fresh as the bot's runs end.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PublicRoutine } from "../../../../../server/src/types.ts";
+import type { PublicRoutine } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
 import { NewRoutineEditor, RoutineList } from "./RoutineList.tsx";
 

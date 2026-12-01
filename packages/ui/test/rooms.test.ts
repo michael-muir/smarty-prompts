@@ -2,17 +2,10 @@
 // who's speaking, and the checks main runs on room calls.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { PublicBot, PublicRoom, TranscriptEntry } from "../../server/src/types.ts";
-import { buildRows } from "../src/renderer/src/chat/rows.ts";
-import {
-  applyMention,
-  mentionQuery,
-  roomLabel,
-  roomProblems,
-  suggestions,
-  toggleBot,
-} from "../src/renderer/src/rooms/room-view.ts";
-import { checkCall, checkStreamOpen } from "../src/shared/ipc.ts";
+import { checkCall, checkStreamOpen } from "../../../app/src/shared/ipc.ts";
+import type { PublicBot, PublicRoom, TranscriptEntry } from "../../contracts/src/index.ts";
+import { buildRows } from "../src/chat/rows.ts";
+import { applyMention, mentionQuery, roomLabel, roomProblems, suggestions, toggleBot } from "../src/rooms/room-view.ts";
 
 const BOTS = [
   { id: "nova", name: "Nova" },

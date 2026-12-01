@@ -1,15 +1,8 @@
 // Chat row layout: sides, bubble groups, spacing, time separators and the Thinking row.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EntryBody, TranscriptEntry } from "../../server/src/types.ts";
-import {
-  buildRows,
-  conversation,
-  type Row,
-  replyCounts,
-  separatorLabel,
-  waitingThreads,
-} from "../src/renderer/src/chat/rows.ts";
+import type { EntryBody, TranscriptEntry } from "../../contracts/src/index.ts";
+import { buildRows, conversation, type Row, replyCounts, separatorLabel, waitingThreads } from "../src/chat/rows.ts";
 
 const T0 = new Date(2026, 10, 26, 15, 19).getTime(); // local time, so labels don't depend on the time zone
 const NOW = new Date(2026, 10, 26, 18, 0);

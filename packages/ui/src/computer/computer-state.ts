@@ -1,6 +1,6 @@
 // The live view's states (issue 107), apart from React and noVNC so they can be tested: what the panel card says, and
 // how the view moves between waking, connecting, showing the desktop, asleep and failed.
-import type { BotComputerStatus } from "../../../../../server/src/types.ts";
+import type { BotComputerStatus } from "../../../contracts/src/index.ts";
 
 /** The card's line under "Bot's computer"; `undefined` while it's still being read. */
 export function cardState(status: BotComputerStatus | undefined): string {

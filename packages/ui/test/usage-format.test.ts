@@ -1,7 +1,7 @@
 // The Usage page's formatting: tokens, cost, bar shares and day labels.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { barShares, dayLabel, formatCost, formatTokens } from "../src/renderer/src/settings/usage-format.ts";
+import { barShares, dayLabel, formatCost, formatTokens } from "../src/settings/usage-format.ts";
 
 test("usage format: tokens read short, cost to the cent", () => {
   assert.deepEqual([0, 950, 1_000, 12_345, 123_456, 4_500_000].map(formatTokens), [

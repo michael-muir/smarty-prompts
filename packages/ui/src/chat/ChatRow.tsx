@@ -9,7 +9,7 @@ import {
   type LocalCardInput,
   REACTIONS,
   type TranscriptEntry,
-} from "../../../../../server/src/types.ts";
+} from "../../../contracts/src/index.ts";
 import { routineCardView, routineLabel } from "../routines/routine-form.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { type MenuItem, PopupMenu, ReactionPicker } from "../shell/PopupMenu.tsx";

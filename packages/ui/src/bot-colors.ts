@@ -1,6 +1,6 @@
 // Avatar names the theme and the drawings know (`--color-bot-*` and `[data-bot-color]` in theme/tokens.css; the
 // shapes in shell/Avatar.tsx). The lists are the gateway's; a test keeps the colors and the theme file in step.
-import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "../../../../server/src/types.ts";
+import { AVATAR_COLORS, AVATAR_SHAPES, type AvatarColor, type AvatarShape } from "../../contracts/src/index.ts";
 
 export const BOT_COLORS = AVATAR_COLORS;
 

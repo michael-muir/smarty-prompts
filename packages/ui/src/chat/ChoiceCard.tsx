@@ -1,7 +1,7 @@
 // The choice card: the bot asks a question with lettered choices (the reference's widget card), and with
 // allowCustom the user can type their own answer instead.
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import type { EntryBody } from "../../../../../server/src/types.ts";
+import type { EntryBody } from "../../../contracts/src/index.ts";
 
 type Choice = Extract<EntryBody, { kind: "choice" }>;
 

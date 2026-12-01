@@ -1,6 +1,6 @@
 // The sidebar's decisions as pure functions: which bots show where, each bot's menu, each tile's badge, which bots
 // have a new reply, the working button's label and target, and how a typed bot name is cleaned.
-import { type BotActivity, MAX_BOT_NAME, type PublicBot } from "../../../../../server/src/types.ts";
+import { type BotActivity, MAX_BOT_NAME, type PublicBot } from "../../../contracts/src/index.ts";
 
 /**
  * Above the divider: the main bot (always first, always shown), then pinned bots. Below: the rest. Hidden bots
@@ -103,7 +103,7 @@ export function workingButton(
 export const MAX_NAME = MAX_BOT_NAME;
 
 /** The gateway's rule, so a bot made here and one made through the API start alike. */
-export { freeColor } from "../../../../../server/src/types.ts";
+export { freeColor } from "../../../contracts/src/index.ts";
 
 /** A typed bot name, trimmed and capped; undefined when nothing usable is left. */
 export function cleanName(typed: string): string | undefined {

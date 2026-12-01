@@ -1,0 +1,13 @@
+{
+  "name": "@smarty-prompts/contracts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "description": "Types shared by the SmartyPrompts gateway and its clients",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

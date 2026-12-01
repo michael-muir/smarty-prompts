@@ -1,7 +1,8 @@
 // Settings › Vault logic (#35): tabs and search, row lines, the item form both ways, and the approval card's text.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { EntryBody, VaultItem } from "../../server/src/types.ts";
+import { checkCall } from "../../../app/src/shared/ipc.ts";
+import type { EntryBody, VaultItem } from "../../contracts/src/index.ts";
 import {
   emptyForm,
   formFromItem,
@@ -12,8 +13,7 @@ import {
   shownItems,
   tabCount,
   vaultCardView,
-} from "../src/renderer/src/vault/vault-view.ts";
-import { checkCall } from "../src/shared/ipc.ts";
+} from "../src/vault/vault-view.ts";
 
 const base = { createdAt: 0, updatedAt: 0, grants: [] };
 const ITEMS: VaultItem[] = [

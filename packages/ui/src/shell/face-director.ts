@@ -1,6 +1,6 @@
 // Brings bot faces to life in this window: eyes that follow the pointer over a bot, a busier sway while it works,
 // and a reaction when its run ends. It changes the DOM directly, so none of this re-renders React.
-import type { BotActivity } from "../../../../../server/src/types.ts";
+import type { BotActivity } from "../../../contracts/src/index.ts";
 import type { Face } from "./avatar-faces.ts";
 import { type Frame, gaze, POKES, type Poke, phaseMs, reactions } from "./face-motion.ts";
 
