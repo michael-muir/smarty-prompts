@@ -1,0 +1,97 @@
+# Offline CI (#178, VR-7): the suite and the smoke launch with outbound network blocked except loopback, failing on
+# any outbound attempt. Nightly, from the Run workflow button, and when a pull request changes it.
+name: verify-offline
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/verify-offline.yml"
+      - ".github/scripts/offline-run.sh"
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  offline:
+    name: Offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ELECTRON_CACHE: ${{ github.workspace }}/.electron-cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            app/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.electron-cache
+          key: electron-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+
+      # Online: dependencies, Electron's libraries and the app build's inputs.
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm ci --prefix app
+      - name: Linux libraries for Electron
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libnotify4 libnss3 libxss1 libxtst6 libgbm1 \
+            libxshmfence1 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 \
+            libcairo2 xdg-utils libgtk-3-0t64 libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64
+
+      # Electron fetches its binary on first use: do that while online.
+      - name: Electron binary
+        shell: bash
+        run: cd app && xvfb-run -a node ./node_modules/electron/cli.js --version --no-sandbox
+
+      # The check itself must catch an attempt: a connection and a lookup each have to fail it.
+      - name: Self-check
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          off() { sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" "$1"; }
+          off 'curl -s -m 5 -o /dev/null http://1.1.1.1/ || true'; s1=$?
+          off 'getent hosts example.com || true'; s2=$?
+          off 'node -e "require(\"node:http\").createServer((q, r) => r.end(\"ok\")).listen(0, \"127.0.0.1\", function () { require(\"node:http\").get(\"http://127.0.0.1:\" + this.address().port, (r) => { console.log(\"loopback\", r.statusCode); process.exit(0); }); })"'; s3=$?
+          echo "connection: $s1, lookup: $s2, loopback: $s3"
+          if [ "$s1" -ne 3 ] || [ "$s2" -ne 3 ] || [ "$s3" -ne 0 ]; then
+            echo "::error::The offline check doesn't catch attempts (or blocks loopback)." >&2
+            exit 1
+          fi
+
+      - name: Offline verify
+        shell: bash
+        run: sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" 'npm run verify'
+
+      - name: Offline smoke launch
+        shell: bash
+        run: |
+          sudo env "PATH=$PATH" "HOME=$HOME" "CI=$CI" "ELECTRON_CACHE=$ELECTRON_CACHE" .github/scripts/offline-run.sh "$USER" '
+            set -euo pipefail
+            # Bot computers as folders: with Docker present, the first start builds the bot image, which needs
+            # the network by design (an offline install would ship the image instead).
+            export BOT_COMPUTER=folder
+            # "Check spelling while typing" off: spell-check is the one feature that reaches out by itself (on Linux
+            # it downloads its dictionaries), and the user can turn it off (FR-IND-2).
+            export XDG_CONFIG_HOME="$(mktemp -d)"
+            mkdir -p "$XDG_CONFIG_HOME/SmartyPrompts"
+            echo "{\"spellcheck\": false}" > "$XDG_CONFIG_HOME/SmartyPrompts/settings.json"
+            npm --prefix app run build
+            cd app
+            xvfb-run -a -s "-screen 0 1280x1024x24" node ./node_modules/electron/cli.js . --smoke \
+              --no-sandbox --disable-gpu --disable-dev-shm-usage
+          '

@@ -10,12 +10,13 @@ import { startGateway } from "../src/main/gateway-process.ts";
 
 const serverDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "server");
 const quiet = () => {};
-// The user's own GATEWAY_URL would switch the launcher to attach mode.
-const noAttach = { ...process.env, GATEWAY_URL: "" };
+// The user's own GATEWAY_URL would switch the launcher to attach mode. Bot computers are plain folders: a Docker on
+// the test machine would otherwise build the bot image, which needs the network (#178).
+const noAttach = { ...process.env, GATEWAY_URL: "", BOT_COMPUTER: "folder" };
 
 test("starts the gateway with a token, attaches to it by URL, and stops it", { timeout: 60_000 }, async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "smarty-app-"));
-  const env = { ...process.env, DATA_DIR: dataDir, GATEWAY_URL: "" };
+  const env = { ...noAttach, DATA_DIR: dataDir };
   const handle = await startGateway({ serverDir, env, log: quiet });
   try {
     assert.equal(handle.spawned, true);

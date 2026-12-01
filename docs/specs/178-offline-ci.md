@@ -55,5 +55,10 @@ Triggers: nightly, the Run workflow button, and pull requests that change the wo
 
 ## Risks and open questions
 
-- Electron or Chromium might try to connect at start-up (component updates, safe browsing). If the smoke launch
-  trips the check, the fix belongs in the app (turn the feature off), not in the check.
+- Spell-check is the one exception, and the user can switch it off (FR-IND-2). The owner chose to keep the
+  common default: spell-check is on, and on Linux the spell checker downloads its dictionaries; none are bundled. The
+  offline smoke launch runs with "Check spelling while typing" off (Settings › General). With it off, no dictionary
+  is downloaded, and the job must show zero outbound attempts. There is no exemption in the check.
+- Bot computers: with Docker present, the first start builds the bot image, which needs the network by design. The
+  gateway launcher tests and the offline smoke launch use folder computers (`BOT_COMPUTER=folder`).
+- Any other start-up connection the smoke launch makes is fixed in the app, not exempted in the check.
