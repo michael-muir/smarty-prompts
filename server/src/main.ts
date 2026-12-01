@@ -22,6 +22,8 @@ import { endAllNow } from "./providers/stdio-rpc.ts";
 import { RoomStore } from "./rooms/store.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
+import { ControlLeases } from "./sandbox/desktop.ts";
+import { ScreenGateway } from "./sandbox/screen.ts";
 import { WorkspaceStore } from "./sandbox/workspaces.ts";
 import {
   chooseSecretBackend,
@@ -180,7 +182,23 @@ gateway.useVault(vault);
 gateway.useRooms(new RoomStore(dataDir));
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
+const allowedOrigins = (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+// The screen gateway (#167): live views and Take control go through it, by capability, to the containers' desktops.
+const leases = new ControlLeases();
+const screen = containers
+  ? {
+      leases,
+      gateway: new ScreenGateway({
+        leases,
+        desktopOf: (botId, signal) => containers.desktop(botId, signal),
+      }),
+    }
+  : undefined;
 const server = createHttpServer({
+  ...(screen ? { screen } : {}),
   gateway,
   bots,
   store,
@@ -200,10 +218,7 @@ const server = createHttpServer({
   ...(webDir ? { webDir } : {}),
   auth,
   ...(publicUrl ? { publicUrl } : {}),
-  allowedOrigins: (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean),
+  allowedOrigins,
 });
 
 if (!credentials.key("claude")) {

@@ -8,6 +8,7 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       bash coreutils findutils grep sed git curl ca-certificates python3 procps less nano unzip \
       xvfb openbox tint2 xterm x11vnc websockify dbus-x11 fonts-dejavu-core x11-utils x11-xserver-utils \
+      xdotool imagemagick \
  && rm -rf /var/lib/apt/lists/*
 
 # Claude Code (#101): the Linux build of the version the gateway's Agent SDK runs, checked against npm's sha512. The
