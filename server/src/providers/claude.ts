@@ -14,12 +14,12 @@
 import { posix } from "node:path";
 import { type Options, query, type SDKAssistantMessage, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { apiErrorMessage } from "../agent/openai-compatible.ts";
-import { short } from "../agent/tools.ts";
 import { childEnv } from "../child-env.ts";
 import { BOX_HOME } from "../container/computers.ts";
 import { labelPath } from "../display-path.ts";
 import { NotConfiguredError } from "../errors.ts";
 import { hostedToolNamed } from "../hosted-tools.ts";
+import { short } from "../tools/index.ts";
 import type { AgentProvider, ProviderInfo, RunCallbacks, RunOutcome, RunRequest, SandboxRef } from "../types.ts";
 import {
   appTools,

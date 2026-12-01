@@ -9,8 +9,8 @@ import { declaration, GeminiAdapter, toGeminiContents } from "../src/agent/gemin
 import { LoopProvider } from "../src/agent/loop.ts";
 import type { ChatMessage, ModelEvent, ModelRequest } from "../src/agent/model.ts";
 import { SessionStore } from "../src/agent/sessions.ts";
-import type { Tool } from "../src/agent/tools.ts";
 import { geminiProvider } from "../src/providers/gemini.ts";
+import type { Tool } from "../src/tools/index.ts";
 import { type ContractScenario, describeProviderContract } from "./contract/provider-contract.ts";
 import { MockOpenAI, type RecordedRequest } from "./support/mock-openai.ts";
 
@@ -30,7 +30,7 @@ const textReply = (text: string) => [
 
 const doThing: Tool = {
   spec: { name: "do_thing", description: "Does a thing", inputSchema: { type: "object", properties: {} } },
-  readOnly: false,
+  approval: "ask",
   summarize: () => "Doing the thing",
   run: async () => ({ ok: true, output: "thing done" }),
 };

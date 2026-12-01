@@ -10,7 +10,6 @@ import { LoopProvider } from "../src/agent/loop.ts";
 import type { ChatMessage, ModelEvent, ModelRequest } from "../src/agent/model.ts";
 import { OpenAICompatibleAdapter, parseArguments, sseData, toWireMessages } from "../src/agent/openai-compatible.ts";
 import { SessionStore } from "../src/agent/sessions.ts";
-import type { Tool } from "../src/agent/tools.ts";
 import { BotRegistry } from "../src/bots.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
@@ -19,6 +18,7 @@ import { Credentials, MemoryKeyStore } from "../src/keys.ts";
 import { ClaudeProvider } from "../src/providers/claude.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
 import { OPENAI_PRESETS, openAICompatibleProvider } from "../src/providers/openai-compatible.ts";
+import type { Tool } from "../src/tools/index.ts";
 import { TranscriptStore } from "../src/transcript.ts";
 import type { AgentProvider, ProviderId } from "../src/types.ts";
 import { type ContractScenario, describeProviderContract } from "./contract/provider-contract.ts";
@@ -33,7 +33,7 @@ const tempDir = () => {
 
 const doThing: Tool = {
   spec: { name: "do_thing", description: "Does a thing", inputSchema: { type: "object", properties: {} } },
-  readOnly: false,
+  approval: "ask",
   summarize: () => "Doing the thing",
   run: async () => ({ ok: true, output: "thing done" }),
 };

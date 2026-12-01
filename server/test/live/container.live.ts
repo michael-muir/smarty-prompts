@@ -10,9 +10,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { shellTool } from "../../src/agent/tools.ts";
 import { ContainerComputers, containerName, DEFAULT_IMAGE_DIR } from "../../src/container/computers.ts";
 import { ContainerCli } from "../../src/container/runtime.ts";
+import { shellTool } from "../../src/tools/index.ts";
 import type { SandboxRef } from "../../src/types.ts";
 
 const skip = process.env.LIVE_CONTAINERS !== "1" && "only with LIVE_CONTAINERS=1";

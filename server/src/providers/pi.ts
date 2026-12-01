@@ -6,7 +6,7 @@ import { type Message, Type, type UserMessage } from "@mariozechner/pi-ai";
 import { toPiModel } from "../agent/connections.ts";
 import { DEFAULT_MAX_STEPS, offeredTools, runShape, runToolCall, systemPrompt } from "../agent/loop.ts";
 import type { SessionStore } from "../agent/sessions.ts";
-import { defaultTools, type Tool } from "../agent/tools.ts";
+import { defaultTools, type Tool } from "../tools/index.ts";
 import type {
   AgentProvider,
   ModelConnection,
