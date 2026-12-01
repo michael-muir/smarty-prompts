@@ -1,0 +1,49 @@
+{
+  "source": "Transcribed from the vendor's published streaming example (tool call), not captured live. Replace with a real capture when keys are available.",
+  "model": "gemini-2.5-flash",
+  "request": {
+    "systemInstruction": {
+      "parts": [
+        {
+          "text": "You are a helpful assistant."
+        }
+      ]
+    },
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "What's the weather in Paris?"
+          },
+          {
+            "inlineData": {
+              "mimeType": "image/png",
+              "data": "iVBORw0KGgo="
+            }
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "functionDeclarations": [
+          {
+            "name": "get_weather",
+            "description": "Get the weather for a city",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "location": {
+                  "type": "string"
+                }
+              },
+              "required": ["location"]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "sse": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Let me look up the weather\"}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":58,\"totalTokenCount\":58,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":58}]},\"modelVersion\":\"gemini-2.5-flash\",\"responseId\":\"8Q0aaYyXGqKxz7IPsZ7r-Ak\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" in Paris.\"}],\"role\":\"model\"},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":58,\"totalTokenCount\":58,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":58}]},\"modelVersion\":\"gemini-2.5-flash\",\"responseId\":\"8Q0aaYyXGqKxz7IPsZ7r-Ak\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"get_weather\",\"args\":{\"location\":\"Paris\"}}}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":58,\"candidatesTokenCount\":15,\"totalTokenCount\":73,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":58}]},\"modelVersion\":\"gemini-2.5-flash\",\"responseId\":\"8Q0aaYyXGqKxz7IPsZ7r-Ak\"}\r\n\r\n"
+}

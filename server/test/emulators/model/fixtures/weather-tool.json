@@ -1,0 +1,9 @@
+{
+  "turns": [
+    {
+      "thinking": "I need the weather tool.",
+      "toolCalls": [{ "id": "call_weather_1", "name": "get_weather", "args": { "location": "Paris" } }]
+    },
+    { "text": "It is sunny in Paris." }
+  ]
+}
