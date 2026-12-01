@@ -1,0 +1,58 @@
+// The push notifier (#177): sends one event to every registered device whose kind is on. Fire-and-forget: a push
+// never delays or fails a run, and a target the service calls gone is dropped.
+import type { PushKind, PushPayload, PushSender } from "./types.ts";
+
+export interface PushRegistrations {
+  pushTargets(): { deviceId: string; kind: PushKind; target: string }[];
+  clearPush(deviceId: string): void;
+}
+
+export class PushNotifier {
+  private readonly senders: Map<PushKind, PushSender>;
+  private readonly registrations: PushRegistrations;
+  private readonly inFlight = new Set<Promise<void>>();
+
+  constructor(registrations: PushRegistrations, senders: readonly PushSender[]) {
+    this.registrations = registrations;
+    this.senders = new Map(senders.map((s) => [s.kind, s]));
+  }
+
+  /** Starts sending; returns at once. */
+  notify(payload: PushPayload): void {
+    const work = this.sendAll(payload).catch((err: unknown) => {
+      console.error("push notification failed", err instanceof Error ? err.message : err);
+    });
+    this.inFlight.add(work);
+    void work.finally(() => this.inFlight.delete(work));
+  }
+
+  /** Waits for every send under way (tests, and a clean shutdown). */
+  async settled(): Promise<void> {
+    await Promise.all([...this.inFlight]);
+  }
+
+  private async sendAll(payload: PushPayload): Promise<void> {
+    let targets: ReturnType<PushRegistrations["pushTargets"]>;
+    try {
+      targets = this.registrations.pushTargets();
+    } catch (err) {
+      console.error("couldn't read push registrations", err instanceof Error ? err.message : err);
+      return;
+    }
+    await Promise.all(
+      targets.map(async (t) => {
+        const sender = this.senders.get(t.kind);
+        try {
+          if (!sender?.enabled()) return;
+          const r = await sender.send(t.target, payload, AbortSignal.timeout(15_000));
+          if (r.ok) return;
+          // The target itself is never logged: it's an address for this person's device.
+          if (r.gone) this.registrations.clearPush(t.deviceId);
+          else console.warn(`push via ${t.kind} failed: ${r.error}`);
+        } catch (err) {
+          console.warn(`push via ${t.kind} failed`, err instanceof Error ? err.message : err);
+        }
+      }),
+    );
+  }
+}

@@ -13,6 +13,7 @@ import type { LocalGate } from "./local/gate.ts";
 import { modelLabel } from "./model-label.ts";
 import { chatText, findBot, replyText, stateFromTranscript, statusList, unknownBot } from "./peers/text.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
+import type { PushPayload } from "./push/types.ts";
 import { RoomError, type RoomStore, roomLog } from "./rooms/store.ts";
 import { firstTurns, MAX_HANDOFFS, mentions, roomPrompt } from "./rooms/turns.ts";
 import { routineAccess } from "./routines/access.ts";
@@ -194,6 +195,8 @@ export class Gateway {
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
   private modelRoles: RolesStore | undefined;
+  /** Push notifications to paired devices (#177): ids only, fire-and-forget. */
+  private push: { notify(payload: PushPayload): void } | undefined;
   /** Every source of connected apps a run gets tools from (#171-#173), or just the connector hub. */
   private connectors: Pick<ConnectorHub, "prepare"> | undefined;
   private vault: VaultStore | undefined;
@@ -234,6 +237,11 @@ export class Gateway {
   /** The vault (#35): loop and Claude runs get its tools; a deleted bot loses its standing grants. */
   useVault(store: VaultStore): void {
     this.vault = store;
+  }
+
+  /** Push notifications (#177): approvals, questions, finished runs and routine results. */
+  usePush(push: { notify(payload: PushPayload): void }): void {
+    this.push = push;
   }
 
   /** Account-level model roles and approval mode (#165), under each bot's and routine's own. */
@@ -290,6 +298,7 @@ export class Gateway {
         session: mainSession(bot),
         cardKinds: [...CARD_KINDS],
         ...(routine.roles ? { roles: routine.roles } : {}),
+        fromRoutine: true,
       },
       () => {
         this.store.append(
@@ -1230,6 +1239,7 @@ export class Gateway {
       hop = 0,
       room,
       roles: routineRoles,
+      fromRoutine,
     }: {
       runId: string;
       threadId: string | undefined;
@@ -1242,6 +1252,8 @@ export class Gateway {
       room?: RoomTurn;
       /** A routine's own model roles (#165). */
       roles?: Partial<ModelRoles>;
+      /** Started by a routine (#33): its end is a routine result for push (#177). */
+      fromRoutine?: true;
     },
   ): Promise<void> {
     const logId = room ? roomLog(room.roomId) : bot.id;
@@ -1419,6 +1431,7 @@ export class Gateway {
             let card: TranscriptEntry;
             try {
               card = append({ kind: "approval", ...req, state: "pending" }, cardId);
+              if (!room) this.push?.notify({ event: "approval", botId: bot.id, entryId: card.id });
             } catch (err) {
               this.approvals.answer(cardId, { allow: false, reason: "The card couldn't be shown." }); // drop the waiter
               throw err;
@@ -1444,7 +1457,8 @@ export class Gateway {
             const cancelled = AbortSignal.any([signal, controller.signal, runOver.signal]);
             const answer = this.choices.wait(cardId, cancelled);
             try {
-              append({ kind: "choice", ...req, state: "pending" }, cardId);
+              const asked = append({ kind: "choice", ...req, state: "pending" }, cardId);
+              if (!room) this.push?.notify({ event: "question", botId: bot.id, entryId: asked.id });
             } catch (err) {
               this.choices.answer(cardId, undefined); // drop the waiter
               throw err;
@@ -1466,7 +1480,8 @@ export class Gateway {
             const cancelled = AbortSignal.any([signal, controller.signal, runOver.signal]);
             const answer = this.cards.wait(cardId, cancelled);
             try {
-              append({ kind: "card", card, state: "pending" }, cardId);
+              const shown = append({ kind: "card", card, state: "pending" }, cardId);
+              if (!room) this.push?.notify({ event: "question", botId: bot.id, entryId: shown.id });
             } catch (err) {
               this.cards.answer(cardId, undefined); // drop the waiter
               throw err;
@@ -1506,6 +1521,10 @@ export class Gateway {
       if (session.sessionAt !== undefined && sessionNow === undefined) saveSession({});
     }
     this.lastRuns.set(bot.id, outcome.status);
+    // A run that ended by itself (not a Stop) tells the person's devices; a routine's says it's a routine result.
+    if (!room && (outcome.status === "finished" || outcome.status === "failed")) {
+      this.push?.notify({ event: fromRoutine ? "routine_result" : "run_finished", botId: bot.id, runId });
+    }
     // A resume that got anywhere settles the run it resumed; a failed one leaves it to try again.
     if (resumes && outcome.status !== "failed") {
       set(resumes, (x) => (x.kind === "run" ? { ...x, resumed: true } : x));

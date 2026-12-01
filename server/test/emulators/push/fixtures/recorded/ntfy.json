@@ -1,0 +1,11 @@
+{
+  "source": "Transcribed from ntfy's publishing docs (JSON response example), read 2026-12-01. Not captured live.",
+  "publish": {
+    "id": "sPs71M8A2T",
+    "time": 1643145877,
+    "expires": 1643189077,
+    "event": "message",
+    "topic": "mytopic",
+    "message": "Backup successful"
+  }
+}
