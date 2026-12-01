@@ -11,7 +11,7 @@ import { CursorProvider } from "../src/providers/cursor.ts";
 import type { RunRequest, SandboxRef } from "../src/types.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "signin-cli-"));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+after(() => rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 /** A fake `podman`: records its arguments and the variables it was given, then exits (the run then fails, as fine). */
 function fakeCli(name: string) {

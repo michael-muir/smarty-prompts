@@ -15,7 +15,7 @@ function withWorkspace(fn: (ws: string, base: string) => void) {
     mkdirSync(ws);
     fn(ws, base);
   } finally {
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

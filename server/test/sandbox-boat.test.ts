@@ -18,7 +18,7 @@ const emu = await startBoatEmulator({ key: KEY });
 const data = mkdtempSync(join(tmpdir(), "sandbox-boat-"));
 after(async () => {
   await emu.close();
-  rmSync(data, { recursive: true, force: true });
+  rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const provider = new RemoteSandboxProvider(

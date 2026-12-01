@@ -39,7 +39,7 @@ test("bots: pinned and hidden are saved and survive a restart; the main bot can'
     assert.throws(() => t.gateway.updateBot("main", { hidden: true }), BotRuleError);
     assert.equal(t.gateway.updateBot("main", { pinned: false }).pinned, false, "other changes to it are fine");
   } finally {
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -65,7 +65,7 @@ test("bots: deleting removes the bot, its transcript and its computer, and leave
       ["main"],
     );
   } finally {
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -80,7 +80,7 @@ test("bots: the main bot and a running bot can't be deleted", async () => {
     await t.gateway.deleteBot("nova");
     assert.equal(t.bots.get("nova"), undefined);
   } finally {
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -128,7 +128,7 @@ test("HTTP: PATCH pinned/hidden, DELETE a bot, and the refusals", async () => {
   } finally {
     server.closeAllConnections();
     server.close();
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -171,7 +171,7 @@ test("bots: files that can't be deleted keep the bot, and no run starts while it
     await deleting;
     assert.equal(bots.get("nova"), undefined);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -199,6 +199,6 @@ test("HTTP: an open event stream for a bot ends when the bot is deleted", async 
   } finally {
     server.closeAllConnections();
     server.close();
-    rmSync(t.dir, { recursive: true, force: true });
+    rmSync(t.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

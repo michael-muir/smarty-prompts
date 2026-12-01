@@ -40,7 +40,7 @@ test("helper: it stops when the app's channel closes", async () => {
     child.disconnect();
     assert.equal(await within(exited, 10_000), 0);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -51,7 +51,7 @@ test("helper: it stops when the leases stop coming", async () => {
     // No lease sent: it must go on its own, channel still open.
     assert.equal(await within(exited, 10_000), 0);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -66,7 +66,7 @@ test("helper: it won't start without the app's channel", async () => {
     const code = await within(new Promise((r) => child.once("exit", r)), 10_000);
     assert.equal(code, 2);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -93,7 +93,7 @@ test("helper: the app starts it again when it stops, and stops it for good on qu
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(s.starts, after, "no restart after stop");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -112,6 +112,6 @@ test("helper: stopping the supervisor stops a running helper", async () => {
       lines.join("\n"),
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

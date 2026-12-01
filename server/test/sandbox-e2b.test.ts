@@ -16,7 +16,7 @@ const emu = await startE2bEmulator({ key: KEY });
 const data = mkdtempSync(join(tmpdir(), "sandbox-e2b-"));
 after(async () => {
   await emu.close();
-  rmSync(data, { recursive: true, force: true });
+  rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const provider = new RemoteSandboxProvider(

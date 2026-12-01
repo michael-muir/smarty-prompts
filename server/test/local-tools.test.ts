@@ -18,7 +18,7 @@ import { calls, ScriptedModel, says } from "./support/scripted-model.ts";
 
 const dirs: string[] = [];
 after(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const machine = { name: "Workstation", platform: "win32", shell: "PowerShell", localRoot: "C:\\Users\\me" };

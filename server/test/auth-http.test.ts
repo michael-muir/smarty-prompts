@@ -57,7 +57,7 @@ async function withGateway(
       await new Promise<void>((done) => s.close(() => done()));
     }
     auth.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   // Secrets never reach the logs.
   assert.ok(!logs.some((l) => l.includes(PASSWORD)), "a password was logged");

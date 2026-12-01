@@ -47,7 +47,7 @@ async function setup() {
     cleanup() {
       server.closeAllConnections();
       server.close();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }
@@ -213,7 +213,7 @@ test("restart: runs, cards, text and steps left mid-flight are closed when the g
     });
     assert.deepEqual(states, ["run:interrupted", "text:false", "status:failed", "approval:expired", "choice:expired"]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -277,9 +277,9 @@ test("rename: an existing default bot still named Grok Bot or Smarty becomes Sma
         "a new install starts with SmartyPrompt",
       );
     } finally {
-      rmSync(fresh, { recursive: true, force: true });
+      rmSync(fresh, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

@@ -78,7 +78,7 @@ function setup() {
     gateway,
     providers,
     keychain,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
@@ -275,7 +275,7 @@ test("loop: request_secret is offered with secret cards, and a command's output 
     assert.ok(!JSON.stringify(model.requests).includes(VALUE), "no model request holds the value");
     for (const file of allText(dir)) assert.ok(!file.text.includes(VALUE), `${file.path} holds the value`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -302,7 +302,7 @@ test("claude: request_secret and run_command come with secret cards; run_command
     assert.match(out.content[0]?.text ?? "", /\[secret MY_TOKEN\]/);
     assert.ok(!(out.content[0]?.text ?? "").includes(VALUE));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 
   // Claude Code itself never gets the values: its environment is the gateway's, minus secrets.
@@ -353,7 +353,7 @@ test("secrets: a value straddling the cut in long output is redacted whole, neve
       assert.match(r.output, /\[secret S\]/);
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

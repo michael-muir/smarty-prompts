@@ -230,7 +230,13 @@ function setup(names = ["Nova", "Starry"]) {
   const provider = new ScriptedProvider();
   const providers: ProviderRegistry = new Map([["fake", provider]]);
   const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
-  return { dir, store, gateway, provider, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    store,
+    gateway,
+    provider,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 const peersOf = (req: RunRequest) => {

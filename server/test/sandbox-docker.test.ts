@@ -11,7 +11,7 @@ import { DockerSandboxProvider, insideWorkspace, realInsideWorkspace } from "../
 import { describeSandboxContract } from "./contract/sandbox-contract.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "sandbox-docker-test-"));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+after(() => rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const BOX = join(TMP, "box");
 mkdirSync(BOX, { recursive: true });

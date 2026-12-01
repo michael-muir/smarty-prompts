@@ -122,6 +122,6 @@ test("screen tools: a screenshot lands in the workspace; actions say when the us
       true,
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

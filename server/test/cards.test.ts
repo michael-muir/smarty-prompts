@@ -171,7 +171,14 @@ function setup(provider: AgentProvider = new FakeProvider(1)) {
   const store = new TranscriptStore(dir);
   const providers: ProviderRegistry = new Map<ProviderId, AgentProvider>([["fake", provider]]);
   const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
-  return { dir, bots, store, gateway, providers, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    bots,
+    store,
+    gateway,
+    providers,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 async function until<T>(get: () => T | undefined, ms = 2000): Promise<T> {
@@ -413,7 +420,7 @@ test("loop: show_card is offered only with card kinds, and a refused kind tells 
     await run();
     assert.ok(!offered(4).includes("show_card"), "no card kinds, no card tool");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

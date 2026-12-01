@@ -28,7 +28,7 @@ test("auth store: a new file gets the schema; reopening keeps it; a newer schema
     raw.close();
     assert.throws(() => new AuthStore(file), /newer version/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

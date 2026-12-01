@@ -19,7 +19,7 @@ import { TranscriptStore } from "../src/transcript.ts";
 import type { ProviderId } from "../src/types.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "sleep-test-"));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+after(() => rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const MIN = 60_000;
 
@@ -128,7 +128,7 @@ test("sleep: the routes read and change the setting; the live view's touch marks
     assert.deepEqual(used, ["nova"]);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

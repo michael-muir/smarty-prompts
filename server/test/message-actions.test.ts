@@ -37,7 +37,7 @@ function setup(dir = mkdtempSync(join(tmpdir(), "smarty-actions-"))) {
     gateway,
     providers,
     exchange,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
@@ -132,7 +132,7 @@ test("transcript: mark changes an entry in place, streams it, and removes a mark
     assert.equal("feedback" in cleared, false);
     assert.deepEqual(cleared.reactions, ["👍"], "other marks stay");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

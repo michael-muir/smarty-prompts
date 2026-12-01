@@ -60,7 +60,15 @@ function setup(scripts: { nova?: Turn[]; pip?: Turn[]; zed?: Turn[] }) {
   const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
   const rooms = new RoomStore(dir);
   gateway.useRooms(rooms);
-  return { dir, bots, store, gateway, rooms, models, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return {
+    dir,
+    bots,
+    store,
+    gateway,
+    rooms,
+    models,
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+  };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -149,7 +157,7 @@ test("rooms store: members, lead and name rules; a deleted bot leaves and passes
     const after = new RoomStore(dir).get(r.id);
     assert.deepEqual([after?.botIds, after?.leadId], [["zed"], "zed"]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

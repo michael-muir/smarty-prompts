@@ -66,7 +66,7 @@ async function setup(computers: ComputerManager | undefined) {
     call,
     close: async () => {
       await new Promise<void>((r) => server.close(() => r()));
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

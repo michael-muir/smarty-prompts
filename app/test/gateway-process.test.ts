@@ -38,7 +38,7 @@ test("starts the gateway with a token, attaches to it by URL, and stops it", { t
     assert.match(tokenless, /Unauthorized/);
   } finally {
     await handle.stop();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   let stopped = false;
   await Promise.race([handle.exited.then(() => (stopped = true)), new Promise((r) => setTimeout(r, 100))]);
@@ -63,7 +63,7 @@ test("stopping asks the gateway to finish: a run in progress is recorded as inte
     const run = new TranscriptStore(dataDir).list("nova").find((e) => e.body.kind === "run");
     assert.equal(run?.body.kind === "run" && run.body.state, "interrupted");
   } finally {
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -88,7 +88,7 @@ test("an aborted start gives up at once and stops the process", async () => {
     assert.match(result, /Stopped while the gateway was starting/);
     assert.ok(Date.now() - started < 5000, "didn't wait for the timeout");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -105,7 +105,7 @@ test("a gateway that exits before it's ready is reported at once, with its error
     assert.match(result, /port in use/);
     assert.ok(Date.now() - started < 5000, "didn't wait for the timeout");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

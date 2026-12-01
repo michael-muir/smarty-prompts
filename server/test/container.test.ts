@@ -25,7 +25,7 @@ import { shellTool } from "../src/tools/index.ts";
 import type { SandboxRef } from "../src/types.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "container-test-"));
-after(() => rmSync(TMP, { recursive: true, force: true }));
+after(() => rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const DOCKERFILE_DIR = join(TMP, "box");
 const DOCKERFILE = "FROM scratch\n";

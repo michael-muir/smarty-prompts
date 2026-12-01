@@ -59,7 +59,7 @@ test("settings store: defaults when there's no file, saves changes, reloads them
       "defaults, but a damaged file means someone has used the app",
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -73,7 +73,7 @@ test("settings store: a save that fails leaves the settings as they were", () =>
     assert.throws(() => store.set({ sendWithCtrlEnter: true }));
     assert.equal(store.get().sendWithCtrlEnter, false, "not changed in memory either");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -92,7 +92,7 @@ test("settings: a file saved under the app's old name is brought over once, neve
     assert.equal(new SettingsStore(newFile).get().theme, "light", "an existing file is never replaced");
     adoptOldSettings(join(dir, "missing.json"), join(dir, "elsewhere", "settings.json"));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

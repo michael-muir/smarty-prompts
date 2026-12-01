@@ -55,7 +55,7 @@ function setup() {
     say,
     remembers,
     visible,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
@@ -342,7 +342,7 @@ test("transcript: hide marks entries hidden, bumps updatedSeq, tells listeners, 
       ],
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -366,7 +366,7 @@ test("bots: a provider switch drops thread sessions and a pending fork too", () 
     assert.equal(next.sessionAt, undefined);
     assert.equal(next.threadSessions, undefined);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

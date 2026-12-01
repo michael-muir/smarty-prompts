@@ -56,7 +56,7 @@ before(async () => {
 after(async () => {
   await composio.stop();
   await pipedream.stop();
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function setup(keys: { composio?: string; pipedream?: string } = { composio: COMPOSIO_KEY, pipedream: PD_CREDS }) {

@@ -62,7 +62,7 @@ test("routines: saved and loaded, with webhook tokens in the secret store and no
     assert.equal(view.scheduleText, "Weekdays at 9:00");
     assert.equal("lastDueAt" in view, false);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -83,7 +83,7 @@ test("routines: bad input is refused in words", () => {
     assert.throws(() => store.update(other.id, { name: "daily" }), /already a routine/);
     store.update(r.id, { name: "daily" });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -106,7 +106,7 @@ test("routines: turning the webhook off and on makes a new URL; deleting a bot t
     );
     assert.equal(secrets.values.size, 0);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -127,7 +127,7 @@ test("routines: deleting works even when the keychain won't drop the token", () 
     assert.equal(store.tokenMatches(r.id, "anything"), false);
   } finally {
     console.warn = quiet;
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -167,7 +167,7 @@ function schedulerSetup(start: number) {
       busy = b;
     },
     timers: () => ticks,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
@@ -284,7 +284,7 @@ function gatewaySetup() {
     gateway,
     routines,
     secrets,
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
@@ -644,6 +644,6 @@ test("webhooks: the port is kept across launches, and moves when another program
     console.log = quiet.log;
     console.warn = quiet.warn;
     for (const s of servers) s.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
