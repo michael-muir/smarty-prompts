@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, nativeTheme, session, shell } from "electron";
-import type { GatewayClient } from "../../../server/src/client/gateway-client.ts";
+import type { GatewayClient } from "../../../packages/client/src/gateway-client.ts";
 import { GrantStore } from "../../../server/src/local/grants.ts";
 import { CHANNELS, type ConnectionInfo } from "../shared/ipc.ts";
 import { type GatewayHandle, startGateway } from "./gateway-process.ts";

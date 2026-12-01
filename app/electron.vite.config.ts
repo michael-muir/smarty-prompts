@@ -26,7 +26,7 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react()],
-    // The renderer imports shared types and the transcript view from ../server.
+    // The renderer is packages/ui, which imports shared types from ../server and ../packages.
     server: { fs: { allow: [".."] } },
   },
 });

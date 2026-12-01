@@ -1,0 +1,419 @@
+// Typed client for the gateway's HTTP API, with token auth. No Node APIs, so any JavaScript runtime can use it;
+// the desktop app runs it in its main process, which keeps the token out of the renderer.
+
+import type { SearchResult } from "../../../server/src/search.ts";
+import type { UsageSummary } from "../../../server/src/usage.ts";
+import type {
+  ApprovalDecision,
+  AvatarColor,
+  AvatarShape,
+  BotComputerStatus,
+  CardAnswerIn,
+  CardKind,
+  CatalogEntry,
+  ComputerSettings,
+  ComputerStatus,
+  ConnectorChange,
+  Feedback,
+  LocalStatus,
+  NewBot,
+  NewConnector,
+  NewRoom,
+  NewRoutine,
+  ProviderId,
+  ProviderSummary,
+  PublicBot,
+  PublicConnector,
+  PublicRoom,
+  PublicRoutine,
+  RoomChange,
+  RoutineChange,
+  TranscriptEntry,
+  VaultDetails,
+  VaultInput,
+  VaultItem,
+} from "../../contracts/src/index.ts";
+import { type ActivityOptions, type SubscribeOptions, subscribeActivity, subscribeTranscript } from "./subscribe.ts";
+
+export interface GatewayClientOptions {
+  baseUrl: string;
+  token?: string;
+  fetch?: typeof fetch;
+}
+
+export type BotPatch = Partial<
+  Pick<PublicBot, "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden"> & {
+    avatar: { shape: AvatarShape; color: AvatarColor };
+    /** Makes this bot the main one. */
+    main: true;
+  }
+>;
+
+/** GET /usage. */
+export type UsageReport = UsageSummary;
+
+export type ProviderTest = { ok: true; models: string[] } | { ok: false; error: string };
+
+/** The gateway answered with an error status. `message` is the gateway's own explanation. */
+export class GatewayError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export class GatewayClient {
+  readonly baseUrl: string;
+  private readonly token: string | undefined;
+  private readonly fetchFn: typeof fetch;
+
+  constructor(opts: GatewayClientOptions) {
+    this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
+    this.token = opts.token;
+    this.fetchFn = opts.fetch ?? fetch;
+  }
+
+  /** True when the gateway answers and accepts the token; false when it isn't (yet) answering properly. */
+  async health(signal?: AbortSignal): Promise<boolean> {
+    try {
+      await this.request("GET", "/health", undefined, signal);
+      return true;
+    } catch (err) {
+      // A refused token won't fix itself by waiting: say so instead of reporting "not up yet".
+      if (err instanceof GatewayError && (err.status === 401 || err.status === 403)) throw err;
+      return false;
+    }
+  }
+
+  listBots(): Promise<PublicBot[]> {
+    return this.request("GET", "/bots");
+  }
+
+  updateBot(botId: string, patch: BotPatch): Promise<PublicBot> {
+    return this.request("PATCH", `/bots/${enc(botId)}`, patch);
+  }
+
+  /** Creates a bot on the main bot's model. */
+  createBot(input: NewBot): Promise<PublicBot> {
+    return this.request("POST", "/bots", input);
+  }
+
+  /** Deletes the bot with its transcript and computer. Refused (409) for the main bot or while it's running. */
+  async deleteBot(botId: string): Promise<void> {
+    await this.request("DELETE", `/bots/${enc(botId)}`);
+  }
+
+  transcript(botId: string, since = -1): Promise<TranscriptEntry[]> {
+    return this.request("GET", `/bots/${enc(botId)}/transcript?since=${since}`);
+  }
+
+  /**
+   * Sends a message and returns the id of the user entry it became. `clientNonce` comes back on that entry, so a
+   * pending local copy can be matched to it (the id covers gateways that don't echo nonces). With `threadId` (a
+   * main-chat message's id) it goes in that message's thread.
+   */
+  async sendMessage(
+    botId: string,
+    text: string,
+    clientNonce?: string,
+    threadId?: string,
+    cardKinds?: readonly CardKind[],
+  ): Promise<string> {
+    const res = await this.request<{ entryId?: unknown }>("POST", `/bots/${enc(botId)}/messages`, {
+      text,
+      ...(clientNonce ? { clientNonce } : {}),
+      ...(threadId ? { threadId } : {}),
+      ...(cardKinds?.length ? { cardKinds } : {}),
+    });
+    return typeof res?.entryId === "string" ? res.entryId : "";
+  }
+
+  /** Resumes a reply the app cut off (#22), in the same conversation. */
+  async resumeRun(botId: string, runId: string, cardKinds?: readonly CardKind[]): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/runs/${enc(runId)}/resume`, cardKinds?.length ? { cardKinds } : {});
+  }
+
+  /** Starts the bot's conversation over. The old one stays in the transcript. Refused (409) while it's working. */
+  async startFresh(botId: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/fresh`, {});
+  }
+
+  /** Adds or removes one of the user's reactions on a message; returns its reactions now. */
+  async react(botId: string, entryId: string, emoji: string, on: boolean): Promise<string[]> {
+    const res = await this.request<{ reactions?: unknown }>(
+      "POST",
+      `/bots/${enc(botId)}/entries/${enc(entryId)}/reactions`,
+      { emoji, on },
+    );
+    return Array.isArray(res?.reactions) ? res.reactions.filter((r): r is string => typeof r === "string") : [];
+  }
+
+  /** Rates a bot message (null clears the rating). */
+  async rate(botId: string, entryId: string, vote: Feedback | null): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/entries/${enc(entryId)}/feedback`, { vote });
+  }
+
+  /** Rolls the conversation back to before one of the user's messages. Returns that message's text. */
+  async rollBack(botId: string, entryId: string): Promise<string> {
+    const res = await this.request<{ text?: unknown }>("POST", `/bots/${enc(botId)}/rollback`, { entryId });
+    return typeof res?.text === "string" ? res.text : "";
+  }
+
+  async interrupt(botId: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/interrupt`, {});
+  }
+
+  async answerApproval(botId: string, entryId: string, decision: ApprovalDecision): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/approvals/${enc(entryId)}`, decision);
+  }
+
+  /** Answers a card; refused (400) with the reason when the answer doesn't fit it. */
+  async answerCard(botId: string, entryId: string, answer: CardAnswerIn): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/cards/${enc(entryId)}`, { answer });
+  }
+
+  async answerChoice(botId: string, entryId: string, answer: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/choices/${enc(entryId)}`, { answer });
+  }
+
+  /** Each bot's latest message, and the messages that contain `q` (#23). */
+  search(q: string): Promise<SearchResult> {
+    return this.request("GET", `/search?q=${enc(q)}`);
+  }
+
+  /** Connected apps (#34): every one, with its status and tools. */
+  listConnectors(): Promise<PublicConnector[]> {
+    return this.request("GET", "/connectors");
+  }
+
+  connectorCatalog(): Promise<CatalogEntry[]> {
+    return this.request("GET", "/connectors/catalog");
+  }
+
+  addConnector(input: NewConnector): Promise<PublicConnector> {
+    return this.request("POST", "/connectors", input);
+  }
+
+  updateConnector(id: string, change: ConnectorChange): Promise<PublicConnector> {
+    return this.request("PATCH", `/connectors/${enc(id)}`, change);
+  }
+
+  async removeConnector(id: string): Promise<void> {
+    await this.request("DELETE", `/connectors/${enc(id)}`);
+  }
+
+  refreshConnector(id: string): Promise<PublicConnector> {
+    return this.request("POST", `/connectors/${enc(id)}/refresh`, {});
+  }
+
+  /** Starts signing in: the URL to open in the browser, or ready when no sign-in was needed. */
+  signInConnector(id: string): Promise<{ authorizeUrl: string } | { ready: true }> {
+    return this.request("POST", `/connectors/${enc(id)}/sign-in`, {});
+  }
+
+  signOutConnector(id: string): Promise<PublicConnector> {
+    return this.request("POST", `/connectors/${enc(id)}/sign-out`, {});
+  }
+
+  /** The vault (#35): every item, as lists show it. No answer ever holds a password, card number or code. */
+  listVault(): Promise<VaultItem[]> {
+    return this.request("GET", "/vault");
+  }
+
+  /** One item with the private details its edit dialog shows. */
+  vaultItem(id: string): Promise<{ item: VaultItem; details: VaultDetails }> {
+    return this.request("GET", `/vault/${enc(id)}`);
+  }
+
+  addVaultItem(input: VaultInput): Promise<VaultItem> {
+    return this.request("POST", "/vault", input);
+  }
+
+  updateVaultItem(id: string, input: VaultInput): Promise<VaultItem> {
+    return this.request("PUT", `/vault/${enc(id)}`, input);
+  }
+
+  async removeVaultItem(id: string): Promise<void> {
+    await this.request("DELETE", `/vault/${enc(id)}`);
+  }
+
+  /** Group chats (#37). A room's chat reads and streams like a bot's, under /rooms/:id. */
+  listRooms(): Promise<PublicRoom[]> {
+    return this.request("GET", "/rooms");
+  }
+
+  createRoom(input: NewRoom): Promise<PublicRoom> {
+    return this.request("POST", "/rooms", input);
+  }
+
+  updateRoom(id: string, change: RoomChange): Promise<PublicRoom> {
+    return this.request("PATCH", `/rooms/${enc(id)}`, change);
+  }
+
+  async deleteRoom(id: string): Promise<void> {
+    await this.request("DELETE", `/rooms/${enc(id)}`);
+  }
+
+  roomTranscript(id: string, since = -1): Promise<TranscriptEntry[]> {
+    return this.request("GET", `/rooms/${enc(id)}/transcript?since=${since}`);
+  }
+
+  sendRoomMessage(
+    id: string,
+    text: string,
+    clientNonce?: string,
+    cardKinds?: readonly CardKind[],
+  ): Promise<{ entryId: string }> {
+    return this.request("POST", `/rooms/${enc(id)}/messages`, {
+      text,
+      ...(clientNonce ? { clientNonce } : {}),
+      ...(cardKinds ? { cardKinds } : {}),
+    });
+  }
+
+  async interruptRoom(id: string): Promise<void> {
+    await this.request("POST", `/rooms/${enc(id)}/interrupt`, {});
+  }
+
+  async answerRoomApproval(id: string, entryId: string, decision: ApprovalDecision): Promise<void> {
+    await this.request(
+      "POST",
+      `/rooms/${enc(id)}/approvals/${enc(entryId)}`,
+      decision.allow ? { allow: true } : { allow: false, reason: decision.reason },
+    );
+  }
+
+  async answerRoomChoice(id: string, entryId: string, answer: string): Promise<void> {
+    await this.request("POST", `/rooms/${enc(id)}/choices/${enc(entryId)}`, { answer });
+  }
+
+  async answerRoomCard(id: string, entryId: string, answer: CardAnswerIn): Promise<void> {
+    await this.request("POST", `/rooms/${enc(id)}/cards/${enc(entryId)}`, { answer });
+  }
+
+  /** One bot's routines (#33), or every bot's without `botId`. */
+  listRoutines(botId?: string): Promise<PublicRoutine[]> {
+    return this.request("GET", botId === undefined ? "/routines" : `/bots/${enc(botId)}/routines`);
+  }
+
+  createRoutine(botId: string, input: NewRoutine): Promise<PublicRoutine> {
+    return this.request("POST", `/bots/${enc(botId)}/routines`, input);
+  }
+
+  updateRoutine(botId: string, routineId: string, change: RoutineChange): Promise<PublicRoutine> {
+    return this.request("PATCH", `/bots/${enc(botId)}/routines/${enc(routineId)}`, change);
+  }
+
+  async deleteRoutine(botId: string, routineId: string): Promise<void> {
+    await this.request("DELETE", `/bots/${enc(botId)}/routines/${enc(routineId)}`);
+  }
+
+  /** Run now: starts the routine's run in its bot's chat. */
+  async runRoutine(botId: string, routineId: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/routines/${enc(routineId)}/run`, {});
+  }
+
+  /** A bot's computer for the panel: a folder, or a container's state and, when awake, its desktop (#106). */
+  botComputer(botId: string): Promise<BotComputerStatus> {
+    return this.request("GET", `/bots/${enc(botId)}/computer`);
+  }
+
+  /** The live view is open: the bot's computer isn't idle (#29). */
+  async touchBotComputer(botId: string): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/computer/touch`, {});
+  }
+
+  /** Whether the user's own computer is connected to this gateway, and which (#30). */
+  localStatus(): Promise<LocalStatus> {
+    return this.request("GET", "/local/status");
+  }
+
+  /** How long an idle computer waits before it sleeps (#29). */
+  computerSettings(): Promise<ComputerSettings> {
+    return this.request("GET", "/computer/settings");
+  }
+
+  setComputerSettings(settings: ComputerSettings): Promise<ComputerSettings> {
+    return this.request("PUT", "/computer/settings", settings);
+  }
+
+  /** Wakes a bot's computer (making it if need be) and returns its desktop. */
+  wakeBotComputer(botId: string): Promise<BotComputerStatus> {
+    return this.request("POST", `/bots/${enc(botId)}/computer/wake`, {});
+  }
+
+  /** Which kind of computer bots get: their own containers, or plain folders and why (#100). */
+  computerStatus(): Promise<ComputerStatus> {
+    return this.request("GET", "/computer");
+  }
+
+  /** Token and cost totals per day and per bot for the last `days` days (7, 30 or 90). */
+  usage(days: number): Promise<UsageReport> {
+    return this.request("GET", `/usage?days=${days}`);
+  }
+
+  listProviders(): Promise<ProviderSummary[]> {
+    return this.request("GET", "/providers");
+  }
+
+  async listModels(provider: ProviderId): Promise<string[]> {
+    const { models } = await this.request<{ models: string[] }>("GET", `/providers/${enc(provider)}/models`);
+    return models;
+  }
+
+  /** Lists the provider's models as a test. `cached` accepts a recent list (the model picker opening). */
+  testProvider(provider: ProviderId, baseUrl?: string, cached?: boolean): Promise<ProviderTest> {
+    return this.request("POST", `/providers/${enc(provider)}/test`, {
+      ...(baseUrl ? { baseUrl } : {}),
+      ...(cached ? { cached: true } : {}),
+    });
+  }
+
+  async setKey(provider: ProviderId, key: string): Promise<void> {
+    await this.request("PUT", `/providers/${enc(provider)}/key`, { key });
+  }
+
+  async deleteKey(provider: ProviderId): Promise<void> {
+    await this.request("DELETE", `/providers/${enc(provider)}/key`);
+  }
+
+  /** Streams a bot's transcript until the signal aborts. See subscribeTranscript. */
+  subscribe(botId: string, opts: Omit<SubscribeOptions, "token" | "fetch">): Promise<void> {
+    return subscribeTranscript(this.baseUrl, botId, { ...opts, token: this.token, fetch: this.fetchFn });
+  }
+
+  /** Streams every bot's activity (running or not) until the signal aborts. See subscribeActivity. */
+  activity(opts: Omit<ActivityOptions, "token" | "fetch">): Promise<void> {
+    return subscribeActivity(this.baseUrl, { ...opts, token: this.token, fetch: this.fetchFn });
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    if (body !== undefined) headers["content-type"] = "application/json";
+    const res = await this.fetchFn(`${this.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+    const text = await res.text();
+    if (!res.ok) throw new GatewayError(res.status, errorMessage(res.status, text));
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+}
+
+const enc = encodeURIComponent;
+
+function errorMessage(status: number, text: string): string {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && "error" in parsed && typeof parsed.error === "string") {
+      return parsed.error;
+    }
+  } catch {
+    // Not JSON (a proxy's error page, say): fall through to the status.
+  }
+  return `The gateway answered ${status}`;
+}

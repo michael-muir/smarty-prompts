@@ -1,8 +1,8 @@
 // Main-process side of the IPC contract: checks every message from the renderer, runs gateway calls, and relays
 // transcript streams to the window that opened them.
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
-import { type GatewayClient, GatewayError } from "../../../server/src/client/gateway-client.ts";
-import type { StreamState } from "../../../server/src/client/subscribe.ts";
+import { type GatewayClient, GatewayError } from "../../../packages/client/src/gateway-client.ts";
+import type { StreamState } from "../../../packages/client/src/subscribe.ts";
 import type { GrantStore } from "../../../server/src/local/grants.ts";
 import type { ApprovalNote } from "../../../server/src/local/helper.ts";
 import { suggestRule } from "../../../server/src/local/rules.ts";

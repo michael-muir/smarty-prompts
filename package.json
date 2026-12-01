@@ -9,10 +9,13 @@
     "review": "npm --prefix app run review",
     "check": "biome check .",
     "fix": "biome check --write .",
-    "typecheck": "npm --prefix server run typecheck && npm --prefix app run typecheck",
-    "test": "npm --prefix server test && npm --prefix app test",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix app run typecheck && npm run typecheck --workspaces --if-present",
+    "test": "npm --prefix server test && npm --prefix app test && npm test --workspaces --if-present",
     "verify": "npm run check && npm run typecheck && npm test"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "devDependencies": {
     "@biomejs/biome": "2.6.6"
   }

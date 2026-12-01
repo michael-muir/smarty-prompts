@@ -8,7 +8,7 @@ on:
     paths:
       - ".github/workflows/**"
       - "app/src/main/platform/**"
-      - "app/src/renderer/**/*.css"
+      - "packages/ui/**/*.css"
   schedule:
     - cron: "15 7 * * 1"
   workflow_dispatch:
@@ -47,6 +47,7 @@ jobs:
         with:
           path: ${{ github.workspace }}/.electron-cache
           key: electron-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+      - run: npm ci
       - run: npm ci --prefix server
       - run: npm ci --prefix app
       # Screenshots of the core screens as macOS renders them (fonts, spacing), to compare with Windows and Linux.

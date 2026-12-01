@@ -2,13 +2,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { EYE, eyeRects, FACES, STROKE, VIEW } from "../src/renderer/src/shell/avatar-faces.ts";
+import { EYE, eyeRects, FACES, STROKE, VIEW } from "../../packages/ui/src/shell/avatar-faces.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** A color from the app's theme tokens (the dark theme's, the default), never a copy of one. */
 function token(name: string): string {
-  const css = readFileSync(join(here, "..", "src", "renderer", "src", "theme", "tokens.css"), "utf8");
+  const css = readFileSync(join(here, "..", "..", "packages", "ui", "src", "theme", "tokens.css"), "utf8");
   const found = new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{3,8})\\s*;`).exec(css)?.[1];
   if (!found) throw new Error(`No --${name} color in tokens.css`);
   return found;

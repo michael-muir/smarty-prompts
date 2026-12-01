@@ -1,5 +1,5 @@
 // The core screens the visual review captures, and the fixture data the app renders for them.
-import type { ProviderTest } from "../../../server/src/client/gateway-client.ts";
+import type { ProviderTest } from "../../../packages/client/src/gateway-client.ts";
 import type {
   BotActivity,
   ProviderSummary,

@@ -9,7 +9,14 @@ import { fileURLToPath } from "node:url";
 
 /** The repo, from this file's own place: the check must not depend on where it's run from. */
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const SHIPPED = ["app/src", "server/src", "container"].map((d) => join(ROOT, d));
+const SHIPPED = [
+  "app/src",
+  "server/src",
+  "packages/contracts/src",
+  "packages/client/src",
+  "packages/ui/src",
+  "container",
+].map((d) => join(ROOT, d));
 const BUILT = join(ROOT, "app", "out");
 /** The reference app's names: its product name, and "Grok" on its own (as in its copy). */
 const NAMES = /grok[ _-]?bot|\bgrok\b/i;

@@ -45,6 +45,7 @@ jobs:
         with:
           path: ${{ github.workspace }}/.electron-cache
           key: electron-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
+      - run: npm ci
       - run: npm ci --prefix server
       - run: npm ci --prefix app
 

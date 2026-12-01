@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { GatewayClient } from "../../../server/src/client/gateway-client.ts";
+import { GatewayClient } from "../../../packages/client/src/gateway-client.ts";
 
 export interface StartGatewayOptions {
   /** The gateway's package directory (`server/`). */
