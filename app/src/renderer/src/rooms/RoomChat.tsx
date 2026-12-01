@@ -1,5 +1,4 @@
-// A group chat (issue 37): the room's chat, each bot's replies under its name, @ suggestions in the composer, and the
-// room's menu (change it, delete it).
+// A group chat (issue 37): its chat with each bot under its name, @ suggestions, and the room's menu.
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { StreamState } from "../../../../../server/src/client/subscribe.ts";
 import { TranscriptView } from "../../../../../server/src/client/transcript-view.ts";
@@ -76,7 +75,7 @@ export function RoomChat({
   }, [entries]);
 
   const shown = useMemo(() => conversation(entries), [entries]);
-  const busy = room.working !== null || entries.some((e) => e.body.kind === "run" && e.body.state === "running");
+  const busy = room.running || entries.some((e) => e.body.kind === "run" && e.body.state === "running");
 
   const report = useCallback((err: unknown) => {
     setProblem(message(err));
@@ -93,11 +92,17 @@ export function RoomChat({
         call("answerRoomApproval", room.id, entry.id, allow ? { allow } : { allow, reason: reason ?? "" }).catch(
           report,
         ),
-      // A card about the user's own computer is answered as any approval: "always" rules are set in a bot's own chat.
-      answerLocalApproval: (entry: TranscriptEntry, _card, allow: boolean, reason?: string) =>
-        call("answerRoomApproval", room.id, entry.id, allow ? { allow } : { allow, reason: reason ?? "" }).catch(
-          report,
-        ),
+      // A card about the user's own computer: the helper hears it for the bot that asked, as in its own chat.
+      answerLocalApproval: (entry: TranscriptEntry, card, allow: boolean, reason?: string, remember?: boolean) =>
+        call(
+          "answerRoomLocalApproval",
+          room.id,
+          entry.speaker ?? "",
+          entry.id,
+          allow ? { allow } : { allow, reason: reason ?? "" },
+          card,
+          remember === true,
+        ).catch(report),
       answerChoice: (entry: TranscriptEntry, answer: string) =>
         call("answerRoomChoice", room.id, entry.id, answer).catch(report),
       answerCard: (entry: TranscriptEntry, answer: CardAnswerIn) => call("answerRoomCard", room.id, entry.id, answer),

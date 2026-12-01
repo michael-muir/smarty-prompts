@@ -458,9 +458,12 @@ function sameRow(a: { row: Row; context: RowContext }, b: { row: Row; context: R
     a.context.botAvatar.color !== b.context.botAvatar.color
   )
     return false;
+  // In a room, a speaker renamed or given a new face shows on its rows at once.
+  if (a.context.speakers !== b.context.speakers) return false;
   const x = a.row;
   const y = b.row;
   if (x.type !== y.type || x.key !== y.key || x.gap !== y.gap) return false;
+  if (x.type === "entry" && y.type === "entry" && x.speaker !== y.speaker) return false;
   if (x.type === "separator" && y.type === "separator") return x.label === y.label;
   if (x.type === "thinking" && y.type === "thinking") return true;
   if (x.type === "entry" && y.type === "entry") {

@@ -163,6 +163,17 @@ export interface Calls {
     args: [botId: string, entryId: string, decision: ApprovalDecision, card: LocalCardInput, remember: boolean];
     result: undefined;
   };
+  answerRoomLocalApproval: {
+    args: [
+      roomId: string,
+      botId: string,
+      entryId: string,
+      decision: ApprovalDecision,
+      card: LocalCardInput,
+      remember: boolean,
+    ];
+    result: undefined;
+  };
   /** Wakes a bot's computer for the live view; its result carries the desktop's address and password. */
   wakeBotComputer: { args: [botId: string]; result: BotComputerStatus };
   listModels: { args: [provider: ProviderId]; result: string[] };
@@ -543,6 +554,14 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   removeLocalRule: (a): a is [string] => a.length === 1 && isId(a[0]),
   answerLocalApproval: (a): a is [string, string, ApprovalDecision, LocalCardInput, boolean] =>
     a.length === 5 && isId(a[0]) && isId(a[1]) && isDecision(a[2]) && isLocalCard(a[3]) && isBoolean(a[4]),
+  answerRoomLocalApproval: (a): a is [string, string, string, ApprovalDecision, LocalCardInput, boolean] =>
+    a.length === 6 &&
+    isId(a[0]) &&
+    isId(a[1]) &&
+    isId(a[2]) &&
+    isDecision(a[3]) &&
+    isLocalCard(a[4]) &&
+    isBoolean(a[5]),
   setComputerSettings: (a): a is [ComputerSettings] => {
     const s = a[0] as { sleepAfterMinutes?: unknown } | undefined;
     return (

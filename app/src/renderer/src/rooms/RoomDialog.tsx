@@ -19,11 +19,12 @@ export function RoomDialog({
   onSave(form: RoomForm): Promise<void>;
   onClose(): void;
 }) {
-  const [form, setForm] = useState<RoomForm>(() =>
-    room
-      ? { name: room.name, botIds: room.botIds.filter((id) => bots.some((b) => b.id === id)), leadId: room.leadId }
-      : { name: "", botIds: [], leadId: "" },
-  );
+  const [form, setForm] = useState<RoomForm>(() => {
+    if (!room) return { name: "", botIds: [], leadId: "" };
+    // Bots deleted since the room was read are left out, and the lead with them.
+    const botIds = room.botIds.filter((id) => bots.some((b) => b.id === id));
+    return { name: room.name, botIds, leadId: botIds.includes(room.leadId) ? room.leadId : (botIds[0] ?? "") };
+  });
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();

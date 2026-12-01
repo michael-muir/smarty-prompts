@@ -339,7 +339,15 @@ const vaultCard: readonly TranscriptEntry[] = [
 
 /** A group chat (issue 37) of the two review bots. */
 export const REVIEW_ROOMS: readonly PublicRoom[] = [
-  { id: "room-trip", name: "Trip planning", botIds: ["smarty", "nova"], leadId: "smarty", createdAt: 0, working: null },
+  {
+    id: "room-trip",
+    name: "Trip planning",
+    botIds: ["smarty", "nova"],
+    leadId: "smarty",
+    createdAt: 0,
+    working: null,
+    running: false,
+  },
 ];
 
 const spoke = (id: string, speaker: string, text: string): TranscriptEntry => ({

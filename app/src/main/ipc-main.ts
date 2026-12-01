@@ -107,6 +107,16 @@ const HANDLERS: Handlers = {
     if (rule) d.local.grants.add(rule);
     return undefined;
   },
+  // The same in a group chat (#37): the helper hears it for the bot that asked, the room's card gets the answer.
+  answerRoomLocalApproval: async (c, [roomId, botId, entryId, decision, card, remember], d) => {
+    if (decision.allow && !d.local.approve({ approval: entryId, botId, action: card.local })) {
+      throw new Error("This computer's helper isn't running, so it can't do this now. Try again in a moment.");
+    }
+    await c.answerRoomApproval(roomId, entryId, decision.allow ? { allow: true } : decision);
+    const rule = decision.allow && remember ? suggestRule(botId, card.local, card.machine) : undefined;
+    if (rule) d.local.grants.add(rule);
+    return undefined;
+  },
   setComputerSettings: (c, [settings]) => c.setComputerSettings(settings),
   search: (c, [query]) => c.search(query),
   listModels: (c, [provider]) => c.listModels(provider),

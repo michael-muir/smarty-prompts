@@ -118,7 +118,7 @@ export function Sidebar({
         <BotTile
           bot={bot}
           badge={badge}
-          current={bot.id === selected}
+          current={!selectedRoom && bot.id === selected}
           menuOpen={menu?.botId === bot.id}
           onSelect={onSelect}
           onMenu={openMenu}

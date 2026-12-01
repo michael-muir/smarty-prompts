@@ -1,5 +1,4 @@
-/* Group chats (issue 37): the room's faces in its header and tile, a speaker's name over its replies, @ suggestions,
-   and the dialog's bot list. */
+/* Group chats (issue 37): room faces, speaker names, @ suggestions and the dialog's bot list. */
 
 .room-faces {
   display: inline-flex;

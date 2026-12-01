@@ -107,7 +107,8 @@ export function App() {
   const pill = useRef<HTMLButtonElement>(null);
   // The latest values, for the activity listener, which outlives renders.
   const selectedNow = useRef(selected);
-  selectedNow.current = selected;
+  // With a group chat open, no bot's own chat is being read.
+  selectedNow.current = openRoom ? undefined : selected;
   const activityNow = useRef<BotActivity[]>([]);
 
   useEffect(() => {
@@ -245,9 +246,13 @@ export function App() {
   }, []);
 
   const connected = connection?.ok === true;
+  // Only the latest answer counts: an older one arriving late mustn't show a room as still answering.
+  const roomsAsked = useRef(0);
   const reloadRooms = useCallback(async () => {
+    const asked = ++roomsAsked.current;
     try {
-      setRooms(await call("listRooms"));
+      const list = await call("listRooms");
+      if (asked === roomsAsked.current) setRooms(list);
     } catch (err) {
       console.warn("Couldn't read the group chats:", err);
     }
@@ -524,7 +529,10 @@ export function App() {
         onRefocus={setRefocus}
         rooms={rooms}
         selectedRoom={openRoom}
-        onSelectRoom={setOpenRoom}
+        onSelectRoom={(roomId) => {
+          setOpenRoom(roomId);
+          void reloadRooms();
+        }}
         onNewRoom={() => setCreatingRoom(true)}
       />
       <main className="chat">

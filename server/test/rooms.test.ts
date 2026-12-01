@@ -229,6 +229,12 @@ test("rooms: a bot busy in its own chat is skipped with a notice; Stop ends the 
     const own = await t.gateway.sendMessage("pip", "Work on this");
     const first = t.gateway.sendRoomMessage(room.id, "@Pip @Nova hello");
     await until(() => (t.gateway.listRooms()[0]?.working === "nova" ? true : undefined));
+    assert.equal(t.gateway.listRooms()[0]?.running, true);
+    assert.equal(
+      t.gateway.activity().find((a) => a.botId === "nova")?.room,
+      room.id,
+      "the activity says where it answers",
+    );
     assert.deepEqual(said(t, room.id), ["(Pip is busy elsewhere, so it didn't answer.)"]);
     assert.throws(() => t.gateway.sendRoomMessage(room.id, "again"), /still answering/);
     assert.throws(() => t.gateway.deleteRoom(room.id), /still answering/);

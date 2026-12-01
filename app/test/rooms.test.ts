@@ -62,6 +62,7 @@ test("rooms: a tile says who's in the room and who's answering", () => {
     leadId: "nova",
     createdAt: 0,
     working: "pip",
+    running: true,
   };
   assert.equal(roomLabel(room, bots), "Trip, group chat with Nova, Pip. Pip is answering");
 });

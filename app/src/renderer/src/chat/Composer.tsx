@@ -56,6 +56,11 @@ export function Composer({
   const offered = query && query.start !== dismissed && mentions ? suggestions(mentions, query.query) : [];
   const current = offered[Math.min(picked, offered.length - 1)];
 
+  // An @ waved away or picked is forgotten once it's gone (deleted, or the message sent).
+  useEffect(() => {
+    if (dismissed !== undefined && draft[dismissed] !== "@") setDismissed(undefined);
+  }, [draft, dismissed]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: draft is the trigger: the caret moves once it's shown.
   useLayoutEffect(() => {
     const el = field.current;
@@ -72,6 +77,8 @@ export function Composer({
     caretAt.current = next.caret;
     update(next.text);
     setPicked(0);
+    // Picked: closed until the next @, so Enter now sends rather than picks a longer name ("Nova" in "Nova Pro").
+    setDismissed(query.start);
     field.current?.focus();
   };
 

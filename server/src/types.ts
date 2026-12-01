@@ -290,6 +290,8 @@ export interface BotActivity {
   running: boolean;
   /** How the bot's last run since the gateway started ended; absent before its first. Lets a client react to it. */
   lastRun?: RunOutcome["status"];
+  /** The group chat (#37) it's answering in, while it is: its own chat has nothing new from that run. */
+  room?: string;
 }
 
 /** Where a provider's API key came from. */
@@ -843,6 +845,8 @@ export interface PublicRoom {
   leadId: string;
   createdAt: number;
   working: string | null;
+  /** Answering a message: from the moment it's sent until its last turn (and hand-off) is done. */
+  running: boolean;
 }
 
 export interface NewRoom {
