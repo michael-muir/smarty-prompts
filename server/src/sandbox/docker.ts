@@ -1,7 +1,7 @@
 // The Docker/Podman sandbox provider (#166): the bot containers of #100, #29 and #106 behind SandboxProvider. A thin
 // layer over server/src/container/, so containers behave exactly as before.
 import { randomBytes } from "node:crypto";
-import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { type ContainerComputers, containerName } from "../container/computers.ts";
 import type { ContainerCli } from "../container/runtime.ts";
@@ -123,11 +123,34 @@ export function insideWorkspace(workspaceDir: string, path: string): string {
   return full;
 }
 
+/**
+ * insideWorkspace, also through symlinks: the container can make a link in the mounted folder that points anywhere
+ * on this host, so the deepest part of the path that exists must really be inside the workspace.
+ */
+export async function realInsideWorkspace(workspaceDir: string, path: string): Promise<string> {
+  const full = insideWorkspace(workspaceDir, path);
+  const root = await realpath(workspaceDir);
+  let probe = full;
+  for (;;) {
+    try {
+      const real = await realpath(probe);
+      const rel = relative(root, real);
+      if (rel.startsWith(`..${sep}`) || rel === ".." || isAbsolute(rel)) {
+        throw new Error(`"${path}" isn't a path inside the workspace.`);
+      }
+      return full;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT" || probe === dirname(probe)) throw err;
+      probe = dirname(probe);
+    }
+  }
+}
+
 /** Files of a workspace that is a folder on this host (a container's bind mount, or the local computer). */
 export const hostFolderFiles: SandboxFiles = {
   async list(h, path, signal) {
     signal.throwIfAborted();
-    const dir = insideWorkspace(h.workspaceDir, path);
+    const dir = await realInsideWorkspace(h.workspaceDir, path);
     const entries: SandboxEntry[] = [];
     for (const d of await readdir(dir, { withFileTypes: true })) {
       if (!d.isFile() && !d.isDirectory()) continue;
@@ -137,10 +160,10 @@ export const hostFolderFiles: SandboxFiles = {
     return entries.sort((a, b) => a.name.localeCompare(b.name));
   },
   async read(h, path, signal) {
-    return new Uint8Array(await readFile(insideWorkspace(h.workspaceDir, path), { signal }));
+    return new Uint8Array(await readFile(await realInsideWorkspace(h.workspaceDir, path), { signal }));
   },
   async write(h, path, data, signal) {
-    const file = insideWorkspace(h.workspaceDir, path);
+    const file = await realInsideWorkspace(h.workspaceDir, path);
     signal.throwIfAborted();
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, data, { signal });

@@ -1,13 +1,13 @@
 // The Docker/Podman sandbox provider (#166), offline: the sandbox contract over a scripted runtime. Lifecycle commands
 // go to an in-process fake; `exec` spawns a small script standing in for the CLI, which runs the command's JavaScript.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ContainerComputers, readInspect, WORKSPACE_LABEL } from "../src/container/computers.ts";
 import { ContainerCli, type RunResult } from "../src/container/runtime.ts";
-import { DockerSandboxProvider, insideWorkspace } from "../src/sandbox/docker.ts";
+import { DockerSandboxProvider, insideWorkspace, realInsideWorkspace } from "../src/sandbox/docker.ts";
 import { describeSandboxContract } from "./contract/sandbox-contract.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "sandbox-docker-test-"));
@@ -105,4 +105,20 @@ test("docker sandbox: a workspace path can't leave the workspace", () => {
   for (const bad of ["..", "a/../../b", "/abs", "a\\..\\..\\b", "C:/x"]) {
     assert.throws(() => insideWorkspace(root, bad), /inside the workspace/, bad);
   }
+});
+
+test("docker sandbox: a symlink the container made can't reach outside the workspace", async () => {
+  const root = join(TMP, "ws-link");
+  const outside = join(TMP, "outside");
+  mkdirSync(root, { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "secret.txt"), "host file");
+  try {
+    symlinkSync(outside, join(root, "escape"), "junction");
+  } catch {
+    return; // no permission to make links here
+  }
+  await assert.rejects(realInsideWorkspace(root, "escape/secret.txt"), /inside the workspace/);
+  await assert.rejects(realInsideWorkspace(root, "escape/new/file.txt"), /inside the workspace/);
+  assert.equal(await realInsideWorkspace(root, "fine/new.txt"), join(root, "fine", "new.txt"));
 });
