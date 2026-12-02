@@ -58,11 +58,11 @@ model call the `save_skill` tool with the same three strings. It returns the sav
 // server/src/types.ts
 export interface SkillSummary { slug: string; name: string; description: string; updatedAt: number }
 export interface Skill extends SkillSummary { instructions: string }
-export interface SkillDraft { name: string; description: string; instructions: string }
+export interface SkillInput { name: string; description: string; instructions: string }
 export interface SkillAccess {
   list(): SkillSummary[];
   read(nameOrSlug: string): Skill | undefined;
-  save(draft: SkillDraft): Skill;      // throws SkillError
+  save(draft: SkillInput): Skill;      // throws SkillError
 }
 ```
 
