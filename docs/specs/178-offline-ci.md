@@ -62,3 +62,47 @@ Triggers: nightly, the Run workflow button, and pull requests that change the wo
 - Bot computers: with Docker present, the first start builds the bot image, which needs the network by design. The
   gateway launcher tests and the offline smoke launch use folder computers (`BOT_COMPUTER=folder`).
 - Any other start-up connection the smoke launch makes is fixed in the app, not exempted in the check.
+
+## Second half: computer replay (VR-6)
+
+A scripted agent drives a real bot computer, and checks the result by screenshot and file state. It is stacked on
+#229, which puts the screen and browser tools into runs.
+
+- **Where:** `server/test/replay/computer.replay.ts`, run by `npm --prefix server run test:replay`.
+  - Locally it is opt-in (`REPLAY_COMPUTER=1`). Without a container runtime it reports "not run" (a skip), and it
+    never fails for that reason.
+  - It needs the network once, to build the bot image.
+- **The computer:**
+  - a real Docker bot container (the shared desktop image with Chromium), made by `ContainerComputers`;
+  - its screen through `SharedDesktop`, and its browser through `DockerSandboxProvider.pageBrowser`, exactly as
+    `main.ts` binds them.
+- **The fixture site:** `server/test/replay/site/`.
+  - It is copied into the bot's workspace and served inside the sandbox by `python3 -m http.server` on
+    `127.0.0.1:8765`, so nothing leaves the container.
+  - It is one page with a name field and a Save button. Saving shows "Saved: <name>".
+- **The agent:**
+  - the Pi provider against the model emulator (#162), with a script that reads each tool result and picks its
+    next step;
+  - its steps: `screenshot` → `browser_navigate` → `browser_snapshot` (it finds the field's and the button's
+    refs) → `browser_act` type → `browser_act` click → `browser_snapshot` → `screen_actions` (a click on the page)
+    → `screenshot` → `write_file result.txt` with what the page says → a final answer.
+  - Every approval is allowed by the test.
+- **Asserted:**
+  - the run finishes;
+  - the last snapshot says "Saved: Ada Lovelace";
+  - `result.txt` in the workspace holds the same text;
+  - the two screenshots are real PNGs of the 1280×800 screen;
+  - the model got them as images (the emulator counts image parts).
+- **Artifacts:** the screenshots, the result file and the transcript of tool calls are copied to
+  `REPLAY_ARTIFACTS` (default `server/test/replay/out/`, gitignored).
+- **CI:**
+  - `.github/workflows/replay.yml` runs on Linux, nightly and from the Run workflow button, and on pull requests
+    that change the workflow or `server/test/replay/`.
+  - It builds the image, runs the replay, and uploads the artifacts.
+
+| Acceptance criterion | Shown by |
+| --- | --- |
+| A scripted agent drives a real bot computer with the screen and browser tools | `computer replay: the agent fills the form on the fixture site and saves the result` |
+| The result is checked by screenshot and file state | same test: PNG checks, image parts seen, `result.txt` |
+| Not run without a runtime | the test skips with "not run: no container runtime" |
+| Nightly and manual on Linux, with artifacts | `replay.yml` |
