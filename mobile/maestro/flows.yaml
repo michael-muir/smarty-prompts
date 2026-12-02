@@ -1,0 +1,43 @@
+# The phone app's core flows (issue 176): pair with a code, chat, the drawer and Settings, an approval card.
+# Run with: maestro test -e GATEWAY=<address the device sees> -e CODE=<pairing code> mobile/maestro/flows.yaml
+appId: com.smartyprompts.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Pair with your bots"
+    timeout: 30000
+- tapOn: "Server address"
+- inputText: ${GATEWAY}
+- tapOn: "Code"
+- inputText: ${CODE}
+- hideKeyboard
+- tapOn: "Pair"
+- extendedWaitUntil:
+    visible: "Message Nova"
+    timeout: 30000
+
+# Chat with the fake bot.
+- tapOn: "Message Nova"
+- inputText: "hello from the phone"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Nova here. You said: hello from the phone"
+    timeout: 20000
+
+# An approval card, answered on the phone.
+- tapOn: "Message Nova"
+- inputText: "/tool"
+- pressKey: Enter
+- tapOn:
+    text: "Allow"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Done. The command printed hello."
+    timeout: 20000
+
+# The drawer and Settings.
+- hideKeyboard
+- tapOn: "Open menu"
+- tapOn: "Settings"
+- assertVisible: "General"

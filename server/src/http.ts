@@ -278,8 +278,21 @@ export function createHttpServer(given: HttpDeps): Server {
     ...(given.publicUrl ? [new URL(given.publicUrl).origin] : []),
   ];
   const server = createServer((req, res) => {
-    const refused = refuseForeignRequest(req, allowedOrigins, publicHost ? [publicHost] : []);
+    // The phone app (issue 176) is on its own origin and signs in with a device token, never a cookie.
+    const app = appOriginCheck(req);
+    if (app === "preflight") return answerPreflight(req, res);
+    if (app === "refused") return send(res, 403, { error: "The phone app signs in with its device token." });
+    const refused = refuseForeignRequest(
+      app === "app" ? withoutOrigin(req) : req,
+      allowedOrigins,
+      publicHost ? [publicHost] : [],
+    );
     if (refused) return send(res, 403, { error: refused });
+    if (app === "app") {
+      const origin = req.headers.origin;
+      if (origin) res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "Origin");
+    }
     handle(req, res, deps).catch((err) => {
       console.error(err);
       if (!res.headersSent) send(res, 500, { error: "Internal error" });
@@ -949,6 +962,37 @@ function publicBot(bot: Bot): PublicBot {
 }
 
 const SESSION_COOKIE = "sp_session";
+
+/** Where the phone app's pages live (issue 176): Capacitor's own origins on iOS and Android. */
+export const APP_ORIGINS: readonly string[] = ["capacitor://localhost", "https://localhost"];
+
+/**
+ * A request from the phone app: "none" when it isn't one; a CORS preflight; "refused" when it carries a cookie
+ * (the app never has one, so it's someone else's); else "app", which decideAccess then checks as usual.
+ */
+export function appOriginCheck(req: IncomingMessage): "none" | "preflight" | "refused" | "app" {
+  const origin = req.headers.origin;
+  if (!origin || !APP_ORIGINS.includes(origin)) return "none";
+  if (req.method === "OPTIONS") return "preflight";
+  return req.headers.cookie ? "refused" : "app";
+}
+
+function answerPreflight(req: IncomingMessage, res: ServerResponse): void {
+  res.writeHead(204, {
+    "access-control-allow-origin": req.headers.origin ?? "",
+    "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+    "access-control-allow-headers": "authorization, content-type, x-smartyprompts, last-event-id",
+    "access-control-max-age": "600",
+    vary: "Origin",
+  });
+  res.end();
+}
+
+/** The same request without its Origin, for the checks that don't apply to the phone app's own origin. */
+function withoutOrigin(req: IncomingMessage): IncomingMessage {
+  const { origin: _origin, ...headers } = req.headers;
+  return { headers, method: req.method, url: req.url } as unknown as IncomingMessage;
+}
 
 function sameSecret(given: string, want: string): boolean {
   const a = Buffer.from(given);

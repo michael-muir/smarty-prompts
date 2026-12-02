@@ -1,0 +1,139 @@
+# The phone app (#176): build it for Android and the iOS simulator, then run the Maestro flows against a gateway with
+# the fake provider. Android on every pull request that touches the app; iOS (macOS minutes cost 10x) on pull
+# requests that touch mobile/, weekly, and from the Run workflow button.
+name: mobile
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mobile.yml"
+      - "mobile/**"
+      - "packages/**"
+      - "web/src/web-platform.ts"
+      - "server/src/http.ts"
+      - "server/src/auth/**"
+  schedule:
+    - cron: "30 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  android:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PORT: "8788"
+      GATEWAY_TOKEN: maestro-launch-token
+      # The emulator sees this machine as 10.0.2.2.
+      GATEWAY_PUBLIC_URL: http://10.0.2.2:8788
+      MAESTRO_VERSION: 2.12.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - run: npm ci --prefix server
+      - name: Build the app
+        working-directory: mobile
+        run: |
+          npm run build
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Gateway
+        run: |
+          nohup node mobile/maestro/gateway.ts > gateway.log 2>&1 &
+          echo "CODE=$(node mobile/maestro/pair-code.ts)" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Flows
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            maestro test -e GATEWAY=http://10.0.2.2:8788 -e CODE=${{ env.CODE }} mobile/maestro/flows.yaml
+      - name: Keep the gateway's log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-gateway-log
+          path: gateway.log
+          retention-days: 7
+
+  ios:
+    name: iOS simulator
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      PORT: "8788"
+      GATEWAY_TOKEN: maestro-launch-token
+      MAESTRO_VERSION: 2.12.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server
+      - name: Build the app for the simulator
+        working-directory: mobile
+        run: |
+          npm run build
+          npx cap sync ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build
+      - name: Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Gateway
+        run: |
+          nohup node mobile/maestro/gateway.ts > gateway.log 2>&1 &
+          echo "CODE=$(node mobile/maestro/pair-code.ts)" >> "$GITHUB_ENV"
+      - name: Flows
+        run: |
+          device=$(xcrun simctl list devices available -j | node -e '
+            const d = JSON.parse(require("fs").readFileSync(0, "utf8")).devices;
+            const phone = Object.values(d).flat().find((x) => /^iPhone/.test(x.name));
+            if (!phone) process.exit(1);
+            console.log(phone.udid);')
+          xcrun simctl boot "$device"
+          xcrun simctl install "$device" mobile/ios/build/Build/Products/Debug-iphonesimulator/App.app
+          maestro --device "$device" test -e GATEWAY=http://127.0.0.1:8788 -e CODE="$CODE" mobile/maestro/flows.yaml
+      - name: Keep the gateway's log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-gateway-log
+          path: gateway.log
+          retention-days: 7

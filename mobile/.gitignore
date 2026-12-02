@@ -1,0 +1,5 @@
+dist/
+android/app/build/
+android/.gradle/
+android/build/
+ios/App/build/

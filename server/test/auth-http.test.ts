@@ -197,3 +197,38 @@ test("auth http: /health needs credentials, as the app expects: it tells a gatew
     assert.equal((await fetch(`${base}/health`, { headers: { authorization: "Bearer launch" } })).status, 200);
   });
 });
+
+test("phone app (issue 176): its origin gets CORS with a device token; a cookie from it is refused", async () => {
+  await withGateway({ token: "launch" }, async (base) => {
+    const origin = "capacitor://localhost";
+    const pre = await fetch(`${base}/api/v1/bots`, {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": "GET" },
+    });
+    assert.equal(pre.status, 204);
+    assert.equal(pre.headers.get("access-control-allow-origin"), origin);
+    assert.match(pre.headers.get("access-control-allow-headers") ?? "", /authorization/);
+
+    const offer = (await (
+      await fetch(`${base}/api/v1/pairing`, { method: "POST", headers: { authorization: "Bearer launch" } })
+    ).json()) as { code: string };
+    const redeemed = await fetch(
+      `${base}/api/v1/pairing/redeem`,
+      json({ code: offer.code, label: "Phone", platform: "android" }, { origin }),
+    );
+    assert.equal(redeemed.status, 200);
+    const { token } = (await redeemed.json()) as { token: string };
+
+    const ok = await fetch(`${base}/api/v1/bots`, { headers: { origin, authorization: `Bearer ${token}` } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("access-control-allow-origin"), origin);
+    assert.equal((await fetch(`${base}/api/v1/bots`, { headers: { origin } })).status, 401);
+    const cookie = await fetch(`${base}/api/v1/bots`, { headers: { origin, cookie: "sp_session=x" } });
+    assert.equal(cookie.status, 403);
+    // Any other site is still refused.
+    const other = await fetch(`${base}/api/v1/bots`, {
+      headers: { origin: "https://evil.example", authorization: `Bearer ${token}` },
+    });
+    assert.equal(other.status, 403);
+  });
+});

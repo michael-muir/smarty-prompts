@@ -82,3 +82,21 @@ that build the phone apps; `npm run verify` doesn't need them.
 - **Store accounts and signing.** Running on a real iPhone, TestFlight and the App Store need an Apple Developer
   account; the Play Store needs a Play Console account. This issue stops at emulator and simulator builds.
 - **Capacitor 8 vs 9.** This spec uses 8.6.2; 9.0 is out but under two weeks old. Moving to 9 is a later bump.
+
+## As built
+
+- The mobile Platform is the web Platform (#175) with a `fetch` that sends the device token (`credentials: "omit"`),
+  so the two shells share every call. The app's own settings stay in the WebView's storage, which Capacitor keeps
+  across launches; `@capacitor/preferences` isn't needed and isn't added.
+- Sends (`sendMessage`, `sendRoomMessage`) go through `SendQueue`: one at a time, retried while the network is
+  down (until the `online` event, or a few seconds), never retried on a refusal.
+- The gateway accepts the Capacitor origins only without a cookie; their requests then go through the usual access
+  rules (a device token, or the public pairing route). Preflights are answered for those origins only.
+- A gateway on the local network may be plain http: Android allows mixed content and cleartext, iOS allows local
+  networking (`NSAllowsLocalNetworking`), and the pairing screen refuses plain http anywhere else.
+- `smartyprompts://bot/<id>` links open the app; going straight to that chat comes with push on the phone, which
+  needs a way for the shell to tell the UI which chat to show.
+- iOS uses Swift Package Manager (Capacitor 8's default). `@capacitor-mlkit/barcode-scanning` ships no Swift package,
+  so on iOS the pairing screen offers address and code only; the camera scan works on Android. Adding CocoaPods
+  for iOS scanning is a follow-up.
+- Maestro 2.12.1 (2026-11-02) and `reactivecircus/android-emulator-runner` v2.38.0 in CI.

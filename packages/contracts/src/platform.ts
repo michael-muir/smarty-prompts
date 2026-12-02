@@ -64,4 +64,6 @@ export interface Platform {
   readonly updates?: UpdateControls;
   readonly window?: WindowControls;
   readonly where?: WhereControls;
+  /** Reads a QR code with the camera (mobile, for pairing); undefined when the person cancels. */
+  scanCode?(): Promise<string | undefined>;
 }
