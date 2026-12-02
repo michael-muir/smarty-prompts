@@ -3,6 +3,8 @@ import type { ProviderTest } from "../../../packages/client/src/gateway-client.t
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type {
   BotActivity,
+  BotTask,
+  LibraryItem,
   ProviderSummary,
   PublicBot,
   PublicConnector,
@@ -160,6 +162,49 @@ const thread: readonly TranscriptEntry[] = [
   }),
   entry("e3", { kind: "run", provider: "ollama", state: "finished" }),
 ];
+
+/** A bot at work on a plan (#263): its tasks, and a helper it handed a part to. */
+export const REVIEW_TASKS: readonly BotTask[] = [
+  { id: "t1", kind: "task", title: "Collect this week's invoices", state: "done", createdAt: at, updatedAt: at + 3 },
+  {
+    id: "t2",
+    kind: "task",
+    title: "Draft the summary for the team",
+    state: "open",
+    createdAt: at + 1,
+    updatedAt: at + 1,
+  },
+  {
+    id: "t3",
+    kind: "todo",
+    title: "Ask about the missing receipt",
+    state: "open",
+    note: "Taxi on Tuesday",
+    createdAt: at + 2,
+    updatedAt: at + 2,
+  },
+];
+
+const withHelper: readonly TranscriptEntry[] = [
+  ...thread,
+  entry("e5", {
+    kind: "subagent_result",
+    goal: "Total the invoices in invoices/",
+    tools: ["list_files", "read_file"],
+    state: "finished",
+    summary: "Seven invoices, $4,210 in all.",
+  }),
+];
+
+/** What the bot made (#258, #263), for the viewer scene. */
+export const REVIEW_LIBRARY: readonly LibraryItem[] = [
+  { id: "lib-report", kind: "page", title: "Weekly report", path: "pages/report.html", pinned: true, updatedAt: at },
+  { id: "lib-notes", kind: "doc", title: "Meeting notes", path: "notes.md", pinned: false, updatedAt: at - 86_400_000 },
+];
+
+export const REVIEW_PAGE =
+  '<!doctype html><html><body style="font: 15px system-ui; margin: 32px"><h1>Weekly report</h1>' +
+  "<p>Seven invoices, $4,210 in all.</p></body></html>";
 
 const choice: readonly TranscriptEntry[] = [
   entry("e1", { kind: "user_message", text: "Help me choose." }),
@@ -599,6 +644,54 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: "#bot-panel",
+  },
+  {
+    id: "panel-tasks",
+    title: "Bot panel: Activity with tasks",
+    reference: null,
+    note: "Open tasks and to-dos with a Mark done button, the latest done ones struck through, and a helper (#263).",
+    onboarded: true,
+    entries: withHelper,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: ".task-list" },
+    ],
+    start: chatStart,
+    until: ".task-list",
+  },
+  {
+    id: "panel-library",
+    title: "Bot panel: Library",
+    reference: "31-panel-library.png",
+    note: "The Library tab of a bot that hasn't made anything yet.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#panel-tab-library" },
+      { kind: "press", selector: "#panel-tab-library" },
+      { kind: "wait", selector: ".library-empty" },
+    ],
+    start: chatStart,
+    until: ".library-empty",
+  },
+  {
+    id: "page-viewer",
+    title: "Library page viewer",
+    reference: null,
+    note: "A page open full screen in a sandboxed frame, with Copy link (#263).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#panel-tab-library" },
+      { kind: "press", selector: "#panel-tab-library" },
+      { kind: "wait", selector: ".library-open" },
+      { kind: "press", selector: ".library-open" },
+      { kind: "wait", selector: ".page-viewer-frame" },
+    ],
+    start: chatStart,
+    until: ".page-viewer-frame",
   },
   {
     id: "bot-menu",

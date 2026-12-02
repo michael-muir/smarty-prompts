@@ -1,4 +1,5 @@
-// The right-hand bot panel: the open bot's avatar and name (editable), its computer, its model and its routines.
+// The right-hand bot panel: the open bot's avatar and name (editable), then its Activity (tasks, helpers, computer,
+// model, routines) and its Library (issue 263).
 
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { modelLabel } from "../../../../server/src/model-label.ts";
@@ -10,6 +11,9 @@ import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.t
 import { MoveComputerDialog } from "../computer/MoveComputerDialog.tsx";
 import { labelOf } from "../computer/sandbox-choice.ts";
 import { call } from "../gateway.ts";
+import { BotActivity } from "../library/BotActivity.tsx";
+import { BotLibrary } from "../library/BotLibrary.tsx";
+import { PANEL_TABS, type PanelTab, tabForKey } from "../library/panel-state.ts";
 import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
 import { useVoice } from "../voice/use-voice.ts";
@@ -45,6 +49,16 @@ export function BotPanel({
   const [picking, setPicking] = useState(false);
   // The latest pick: each pick builds on it, not on the saved avatar, which lags while saves are on their way.
   const [picked, setPicked] = useState<{ shape: AvatarShape; color: AvatarColor }>();
+  const [tab, setTab] = useState<PanelTab>("activity");
+  const tabButtons = useRef<Partial<Record<PanelTab, HTMLButtonElement | null>>>({});
+  // Arrows, Home and End move between the tabs and select them (the tab pattern's automatic activation).
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const next = tabForKey(e.key, tab);
+    if (!next) return;
+    e.preventDefault();
+    setTab(next);
+    tabButtons.current[next]?.focus();
+  };
   const shown = picked ?? { shape: botShape(bot.avatar.shape), color: botColor(bot.avatar.color) };
 
   // Another bot: its own avatar, and the picker closed so a stray click can't restyle it.
@@ -52,6 +66,7 @@ export function BotPanel({
   useEffect(() => {
     setPicking(false);
     setPicked(undefined);
+    setTab("activity");
   }, [bot.id]);
 
   // Opening the panel moves focus into it, so keyboard users land on its first control.
@@ -178,115 +193,147 @@ export function BotPanel({
         <NameField key={bot.id} saved={bot.name} onRename={onRename} />
       </div>
 
-      <PanelSection title="Computer">
-        {canOpen(computer) && localGateway ? (
-          // A container: the card opens its live view (issue 107).
+      <div className="panel-tabs" role="tablist" aria-label={`${bot.name}'s panel`}>
+        {PANEL_TABS.map((t) => (
           <button
-            ref={card}
+            key={t}
+            ref={(el) => {
+              tabButtons.current[t] = el;
+            }}
             type="button"
-            className="panel-row panel-row-button"
-            aria-haspopup="dialog"
-            onClick={() => setViewing(true)}
+            role="tab"
+            id={`panel-tab-${t}`}
+            className="panel-tab"
+            aria-selected={tab === t}
+            aria-controls={`panel-tabpanel-${t}`}
+            tabIndex={tab === t ? 0 : -1}
+            onClick={() => setTab(t)}
+            onKeyDown={onTabKey}
           >
-            <span className="row-text">
-              <span className="row-title">Bot's computer</span>
-              <span className="row-subtitle">{cardState(computer)}</span>
-            </span>
-            <span className="computer-thumb" aria-hidden="true">
-              <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
-            </span>
+            {t === "activity" ? "Activity" : "Library"}
           </button>
-        ) : (
-          // A plain folder has no desktop: informational, not a button, so it doesn't promise an action.
-          <div className="panel-row">
-            <span className="row-text">
-              <span className="row-title">Bot's computer</span>
-              <span className="row-subtitle">{cardState(computer)}</span>
-            </span>
-            <span className="computer-thumb" aria-hidden="true">
-              <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
-            </span>
-          </div>
-        )}
-        {sandboxes && runsOn !== undefined && (
-          <div className="panel-row">
-            <span className="row-text">
-              <span className="row-title">Runs on</span>
-              <span className="row-subtitle">{labelOf(sandboxes.providers, runsOn)}</span>
-            </span>
-            <button
-              ref={moveButton}
-              type="button"
-              className="panel-action"
-              aria-haspopup="dialog"
-              onClick={() => setMoving(true)}
-            >
-              Move
-            </button>
-          </div>
-        )}
-        {moving && sandboxes && (
-          <MoveComputerDialog
-            botId={bot.id}
-            botName={bot.name}
-            current={runsOn}
-            options={sandboxes.providers}
-            onMoved={(provider) => {
-              setRunsOn(provider);
-              setMoving(false);
-              void refreshComputer();
-              requestAnimationFrame(() => moveButton.current?.focus());
-            }}
-            onClose={() => {
-              setMoving(false);
-              requestAnimationFrame(() => moveButton.current?.focus());
-            }}
-          />
-        )}
-        {viewing && computer?.kind === "container" && (
-          <ComputerView
-            botId={bot.id}
-            botName={bot.name}
-            existed={computer.state !== "absent"}
-            onClose={() => {
-              setViewing(false);
-              void refreshComputer();
-              // Back to what opened it.
-              requestAnimationFrame(() => card.current?.focus());
-            }}
-          />
-        )}
-      </PanelSection>
+        ))}
+      </div>
 
-      <PanelSection
-        title="Model"
-        action={
-          <button type="button" className="panel-action" onClick={onChangeModel}>
-            Change
-          </button>
-        }
-      >
-        <div className="panel-row">
-          <span className="row-title">Provider</span>
-          <span className="row-value">{providerLabel}</span>
+      {tab === "library" ? (
+        <div role="tabpanel" id="panel-tabpanel-library" aria-labelledby="panel-tab-library">
+          <BotLibrary key={bot.id} botId={bot.id} running={running} />
         </div>
-        <div className="panel-row">
-          <span className="row-title">Model</span>
-          <span className="row-value">{bot.model ? modelLabel(bot.model) : "Default"}</span>
-        </div>
-        <div className="panel-row">
-          <span className="row-title">Roles</span>
-          <span className="row-value">{bot.roles || bot.approvals ? "Its own" : "The account's"}</span>
-        </div>
-      </PanelSection>
+      ) : (
+        <div role="tabpanel" id="panel-tabpanel-activity" aria-labelledby="panel-tab-activity">
+          <BotActivity key={bot.id} botId={bot.id} running={running} />
 
-      {voiceLanguages && (
-        <PanelSection title="Voice chat">
-          <VoiceCard bot={bot} languages={voiceLanguages} />
-        </PanelSection>
+          <PanelSection title="Computer">
+            {canOpen(computer) && localGateway ? (
+              // A container: the card opens its live view (issue 107).
+              <button
+                ref={card}
+                type="button"
+                className="panel-row panel-row-button"
+                aria-haspopup="dialog"
+                onClick={() => setViewing(true)}
+              >
+                <span className="row-text">
+                  <span className="row-title">Bot's computer</span>
+                  <span className="row-subtitle">{cardState(computer)}</span>
+                </span>
+                <span className="computer-thumb" aria-hidden="true">
+                  <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
+                </span>
+              </button>
+            ) : (
+              // A plain folder has no desktop: informational, not a button, so it doesn't promise an action.
+              <div className="panel-row">
+                <span className="row-text">
+                  <span className="row-title">Bot's computer</span>
+                  <span className="row-subtitle">{cardState(computer)}</span>
+                </span>
+                <span className="computer-thumb" aria-hidden="true">
+                  <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
+                </span>
+              </div>
+            )}
+            {sandboxes && runsOn !== undefined && (
+              <div className="panel-row">
+                <span className="row-text">
+                  <span className="row-title">Runs on</span>
+                  <span className="row-subtitle">{labelOf(sandboxes.providers, runsOn)}</span>
+                </span>
+                <button
+                  ref={moveButton}
+                  type="button"
+                  className="panel-action"
+                  aria-haspopup="dialog"
+                  onClick={() => setMoving(true)}
+                >
+                  Move
+                </button>
+              </div>
+            )}
+            {moving && sandboxes && (
+              <MoveComputerDialog
+                botId={bot.id}
+                botName={bot.name}
+                current={runsOn}
+                options={sandboxes.providers}
+                onMoved={(provider) => {
+                  setRunsOn(provider);
+                  setMoving(false);
+                  void refreshComputer();
+                  requestAnimationFrame(() => moveButton.current?.focus());
+                }}
+                onClose={() => {
+                  setMoving(false);
+                  requestAnimationFrame(() => moveButton.current?.focus());
+                }}
+              />
+            )}
+            {viewing && computer?.kind === "container" && (
+              <ComputerView
+                botId={bot.id}
+                botName={bot.name}
+                existed={computer.state !== "absent"}
+                onClose={() => {
+                  setViewing(false);
+                  void refreshComputer();
+                  // Back to what opened it.
+                  requestAnimationFrame(() => card.current?.focus());
+                }}
+              />
+            )}
+          </PanelSection>
+
+          <PanelSection
+            title="Model"
+            action={
+              <button type="button" className="panel-action" onClick={onChangeModel}>
+                Change
+              </button>
+            }
+          >
+            <div className="panel-row">
+              <span className="row-title">Provider</span>
+              <span className="row-value">{providerLabel}</span>
+            </div>
+            <div className="panel-row">
+              <span className="row-title">Model</span>
+              <span className="row-value">{bot.model ? modelLabel(bot.model) : "Default"}</span>
+            </div>
+            <div className="panel-row">
+              <span className="row-title">Roles</span>
+              <span className="row-value">{bot.roles || bot.approvals ? "Its own" : "The account's"}</span>
+            </div>
+          </PanelSection>
+
+          {voiceLanguages && (
+            <PanelSection title="Voice chat">
+              <VoiceCard bot={bot} languages={voiceLanguages} />
+            </PanelSection>
+          )}
+
+          <BotRoutines key={bot.id} botId={bot.id} botName={bot.name} running={running} />
+        </div>
       )}
-
-      <BotRoutines key={bot.id} botId={bot.id} botName={bot.name} running={running} />
     </aside>
   );
 }

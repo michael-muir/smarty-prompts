@@ -11,7 +11,7 @@ import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
 import { createHttpServer } from "../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
-import { PAGE_CSP } from "../src/library/routes.ts";
+import { APP_FRAME_ANCESTORS, PAGE_CSP, VIEW_TTL_MS, ViewTokens } from "../src/library/routes.ts";
 import { cleanPath, LibraryError, LibraryStore } from "../src/library/store.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
 import { defaultTools, libraryListTool, librarySaveTool } from "../src/tools/index.ts";
@@ -232,4 +232,38 @@ test("library page: served sandboxed with a strict CSP, only to signed-in people
     assert.equal(shared.status, 200);
     assert.equal(await shared.text(), PAGE);
   });
+});
+
+test("library view link: opens one item without a token, for a few minutes, sandboxed with scripts and no network", async () => {
+  await withServer(async ({ base, library }) => {
+    const page = library.save("nova", { kind: "app", title: "Counter", path: "c.html", content: PAGE });
+    const other = library.save("nova", { kind: "page", title: "Other", path: "o.html", content: "x" });
+    const made = await fetch(`${base}/api/v1/bots/nova/library/${page.id}/view`, { method: "POST", headers: bearer });
+    const { path } = (await made.json()) as { path: string };
+    assert.match(path, new RegExp(`^/api/v1/library/nova/${page.id}\\?view=`));
+
+    const res = await fetch(`${base}${path}`);
+    assert.equal(res.status, 200, "the capability is the authorization");
+    assert.equal(await res.text(), PAGE);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    assert.match(csp, /sandbox allow-scripts(;|$)/);
+    assert.match(csp, /script-src 'unsafe-inline'/);
+    assert.match(csp, /default-src 'none'/);
+    assert.ok(csp.includes(`frame-ancestors ${APP_FRAME_ANCESTORS}`), "the desktop's frame is a file page");
+    assert.doesNotMatch(APP_FRAME_ANCESTORS, /(^|\s)\*(\s|$)/, "never any site");
+
+    const token = path.split("view=")[1] ?? "";
+    assert.equal((await fetch(`${base}/api/v1/library/nova/${other.id}?view=${token}`)).status, 401, "one item only");
+    assert.equal((await fetch(`${base}/api/v1/library/nova/${page.id}?view=nope`)).status, 401);
+  });
+});
+
+test("library view tokens expire", () => {
+  let now = 0;
+  const views = new ViewTokens(() => now);
+  const t = views.issue("nova", "a");
+  assert.ok(views.allows(t, "nova", "a"));
+  assert.ok(!views.allows(t, "nova", "b"));
+  now = VIEW_TTL_MS + 1;
+  assert.ok(!views.allows(t, "nova", "a"));
 });

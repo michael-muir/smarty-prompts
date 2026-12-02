@@ -27,6 +27,7 @@ import type {
   ApprovalMode,
   BotActivity,
   BotComputerStatus,
+  BotTask,
   CardAnswerIn,
   CardKind,
   CatalogEntry,
@@ -34,6 +35,7 @@ import type {
   ComputerStatus,
   ConnectorChange,
   Feedback,
+  LibraryItem,
   LocalCardInput,
   LocalExecution,
   LocalGrants,
@@ -52,6 +54,7 @@ import type {
   RoomChange,
   RoutineChange,
   SkillDraft,
+  TaskState,
   TeachInfo,
   TranscriptEntry,
   VaultDetails,
@@ -132,6 +135,16 @@ export interface Calls {
   updateRoutine: { args: [botId: string, routineId: string, change: RoutineChange]; result: PublicRoutine };
   deleteRoutine: { args: [botId: string, routineId: string]; result: undefined };
   runRoutine: { args: [botId: string, routineId: string]; result: undefined };
+  /** A bot's Library (#258, #263): its items, pinning one, its share link, and its content to show. */
+  listLibrary: { args: [botId: string]; result: LibraryItem[] };
+  pinLibraryItem: { args: [botId: string, itemId: string, pinned: boolean]; result: LibraryItem };
+  shareLibraryItem: { args: [botId: string, itemId: string]; result: { url: string } };
+  libraryContent: { args: [botId: string, itemId: string]; result: string };
+  /** A short-lived link that opens a page or app in the viewer's frame, with the gateway's sandbox CSP. */
+  viewLibraryItem: { args: [botId: string, itemId: string]; result: string };
+  /** A bot's tasks and to-dos (#259, #263), and marking one done (or open again, or cancelled). */
+  listTasks: { args: [botId: string]; result: BotTask[] };
+  setTaskState: { args: [botId: string, taskId: string, state: TaskState]; result: BotTask };
   /** The live view is open: the computer isn't idle. */
   touchBotComputer: { args: [botId: string]; result: undefined };
   /** How long an idle computer waits before it sleeps. */

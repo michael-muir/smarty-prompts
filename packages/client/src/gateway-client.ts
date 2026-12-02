@@ -9,6 +9,7 @@ import type {
   AvatarColor,
   AvatarShape,
   BotComputerStatus,
+  BotTask,
   BotVoice,
   CardAnswerIn,
   CardKind,
@@ -17,6 +18,7 @@ import type {
   ComputerStatus,
   ConnectorChange,
   Feedback,
+  LibraryItem,
   LocalStatus,
   ModelRoles,
   NewBot,
@@ -32,6 +34,7 @@ import type {
   RoomChange,
   RoutineChange,
   SkillDraft,
+  TaskState,
   TeachInfo,
   TranscriptEntry,
   VaultDetails,
@@ -434,6 +437,49 @@ export class GatewayClient {
   /** Run now: starts the routine's run in its bot's chat. */
   async runRoutine(botId: string, routineId: string): Promise<void> {
     await this.request("POST", `/bots/${enc(botId)}/routines/${enc(routineId)}/run`, {});
+  }
+
+  /** A bot's Library items (#258), pinned first. */
+  listLibrary(botId: string): Promise<LibraryItem[]> {
+    return this.request("GET", `/bots/${enc(botId)}/library`);
+  }
+
+  pinLibraryItem(botId: string, itemId: string, pinned: boolean): Promise<LibraryItem> {
+    return this.request("PATCH", `/bots/${enc(botId)}/library/${enc(itemId)}`, { pinned });
+  }
+
+  /** The link that opens the item for anyone signed in on this gateway: a path when it has no public address. */
+  shareLibraryItem(botId: string, itemId: string): Promise<{ url: string }> {
+    return this.request("GET", `/bots/${enc(botId)}/library/${enc(itemId)}/share`);
+  }
+
+  /** The item's content as text, to show in a sandboxed frame. */
+  async libraryContent(botId: string, itemId: string): Promise<string> {
+    const res = await this.fetchFn(`${this.baseUrl}/library/${enc(botId)}/${enc(itemId)}`, {
+      headers: this.token ? { authorization: `Bearer ${this.token}` } : {},
+    });
+    const text = await res.text();
+    if (!res.ok) throw new GatewayError(res.status, errorMessage(res.status, text));
+    return text;
+  }
+
+  /** A view link (#263) for a page or app: the absolute URL the viewer's frame loads, good for a few minutes. */
+  async viewLibraryItem(botId: string, itemId: string): Promise<string> {
+    const { path } = await this.request<{ path: string }>(
+      "POST",
+      `/bots/${enc(botId)}/library/${enc(itemId)}/view`,
+      {},
+    );
+    return new URL(path, this.baseUrl).toString();
+  }
+
+  /** A bot's tasks and to-dos (#259), open first. */
+  listTasks(botId: string): Promise<BotTask[]> {
+    return this.request("GET", `/bots/${enc(botId)}/tasks`);
+  }
+
+  setTaskState(botId: string, taskId: string, state: TaskState): Promise<BotTask> {
+    return this.request("PATCH", `/bots/${enc(botId)}/tasks/${enc(taskId)}`, { state });
   }
 
   /** A bot's computer for the panel: a folder, or a container's state and, when awake, its desktop (#106). */
