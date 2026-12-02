@@ -28,6 +28,16 @@ xsetroot -solid "#5a5a5a" || true
 tint2 >/dev/null 2>&1 &
 x11vnc -display :1 -localhost -rfbport 5900 -rfbauth "$vnc/passwd" -forever -shared -quiet -noxdamage &
 websockify 6080 localhost:5900 >/dev/null 2>&1 &
+# The bot's browser (#169): DevTools on this container's loopback only, its profile kept in the workspace. Started
+# again if it's closed, so closing it doesn't stop the desktop.
+(
+  while true; do
+    chromium --no-first-run --no-default-browser-check --disable-dev-shm-usage --no-sandbox \
+      --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+      --user-data-dir="$HOME/.browser-profile" about:blank >/dev/null 2>&1 || true
+    sleep 2
+  done
+) &
 
 # Ends (and so stops the container) as soon as any of them exits.
 wait -n

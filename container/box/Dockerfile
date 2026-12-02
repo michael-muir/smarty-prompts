@@ -8,7 +8,7 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       bash coreutils findutils grep sed git curl ca-certificates python3 procps less nano unzip \
       xvfb openbox tint2 xterm x11vnc websockify dbus-x11 fonts-dejavu-core x11-utils x11-xserver-utils \
-      xdotool imagemagick \
+      xdotool imagemagick chromium \
  && rm -rf /var/lib/apt/lists/*
 
 # Claude Code (#101): the Linux build of the version the gateway's Agent SDK runs, checked against npm's sha512. The
@@ -72,6 +72,8 @@ RUN set -eu; \
 # The desktop (#106): started as the container's command, served over VNC to the app.
 COPY desktop.sh /usr/local/bin/box-desktop
 RUN chmod 0755 /usr/local/bin/box-desktop
+# The browser tools' DevTools client (#169), run through exec: DevTools stays on the container's loopback.
+COPY cdp.py /opt/smarty/cdp.py
 
 ENV HOME=/home/box LANG=C.UTF-8 DISPLAY=:1
 WORKDIR /home/box

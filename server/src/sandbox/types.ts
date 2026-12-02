@@ -65,9 +65,25 @@ export interface SandboxDesktop {
   liveSession(h: SandboxHandle, signal: AbortSignal): Promise<{ port: number; password: string }>;
 }
 
-/** The sandbox's Chromium over DevTools (7-13). */
+/** Where the page is now. */
+export interface PageLocation {
+  url: string;
+  title: string;
+}
+
+/** A page as the model reads it: its text, and the elements it can act on by ref. */
+export interface PageSnapshot extends PageLocation {
+  text: string;
+  elements: { ref: number; role: string; name: string; value?: string }[];
+}
+
+export type PageAction = { ref: number; action: "click" | "type" | "press" | "select"; text?: string };
+
+/** The sandbox's Chromium, driven over DevTools inside the sandbox (#169). */
 export interface SandboxPageBrowser {
-  devtoolsUrl(h: SandboxHandle, signal: AbortSignal): Promise<string>;
+  navigate(h: SandboxHandle, url: string, signal: AbortSignal): Promise<PageLocation>;
+  snapshot(h: SandboxHandle, signal: AbortSignal): Promise<PageSnapshot>;
+  act(h: SandboxHandle, act: PageAction, signal: AbortSignal): Promise<PageLocation>;
 }
 
 export interface SandboxProvider {
