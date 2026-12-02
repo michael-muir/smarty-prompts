@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Replay form</title>
+  </head>
+  <body>
+    <h1>Replay form</h1>
+    <label for="name">Name</label>
+    <input id="name" name="name" type="text" />
+    <button id="save" type="button">Save</button>
+    <p id="result">Not saved yet</p>
+    <script>
+      document.getElementById("save").addEventListener("click", () => {
+        const name = document.getElementById("name").value.trim();
+        document.getElementById("result").textContent = name ? `Saved: ${name}` : "Give a name first";
+      });
+    </script>
+  </body>
+</html>
