@@ -1456,7 +1456,9 @@ export class Gateway {
           ...(resumes ? { resuming: true as const } : {}),
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
-          ...this.runComputer(bot.id, computer.sandbox, computer.workspaceDir),
+          ...(place?.computer
+            ? { computer: place.computer }
+            : this.runComputer(bot.id, computer.sandbox, computer.workspaceDir)),
           ...(place?.remote ? { remote: place.remote } : {}),
           ...this.localFor(bot.id),
           peers: this.peersFor(bot.id, hop, cardKinds),

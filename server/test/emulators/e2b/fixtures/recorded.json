@@ -10,6 +10,7 @@
         "clientID": "6532622b",
         "envdVersion": "0.2.0",
         "envdAccessToken": "token",
+        "trafficAccessToken": "traffic-token",
         "domain": null,
         "cpuCount": 2,
         "memoryMB": 512

@@ -59,10 +59,18 @@ export interface SandboxFiles {
   exportWorkspace(h: SandboxHandle, toDir: string, signal: AbortSignal): Promise<void>;
 }
 
+/**
+ * Where a desktop's VNC WebSocket is: a port on this host (a container), or a cloud sandbox's URL with the headers it
+ * needs (#170, E2B's traffic token). The headers are secrets: only the screen gateway's upstream socket sees them.
+ */
+export type DesktopEndpoint =
+  | { port: number; password: string }
+  | { url: string; headers: Readonly<Record<string, string>>; password: string };
+
 /** The sandbox's screen. Observe and act come with the shared desktop (7-11). */
 export interface SandboxDesktop {
-  /** Wakes the computer and returns where its VNC WebSocket listens on this host, and its password. */
-  liveSession(h: SandboxHandle, signal: AbortSignal): Promise<{ port: number; password: string }>;
+  /** Wakes the computer (and its desktop) and says where its VNC WebSocket is, and its password. */
+  liveSession(h: SandboxHandle, signal: AbortSignal): Promise<DesktopEndpoint>;
 }
 
 /** Where the page is now. */

@@ -1011,6 +1011,8 @@ export interface RunPlace {
   /** The workspace folder on this host (for a cloud sandbox, the store's copy of its files). */
   workspaceDir: string;
   remote?: RunRemote;
+  /** The cloud sandbox's screen and browser (#170, E2B), when it has a desktop. */
+  computer?: RunComputer;
   /** After the run: a cloud sandbox's files are copied back to the store. */
   done(signal: AbortSignal): Promise<void>;
 }

@@ -1,6 +1,6 @@
 // The shared desktop (#167, TRD §2.6): a bot sees and works its sandbox's screen through `exec`, whatever provider
 // runs it, and the person's Take control pauses that until Hand back.
-import type { ScreenAction } from "../types.ts";
+import type { RunComputer, ScreenAction } from "../types.ts";
 import type { ExecSink, SandboxHandle, SandboxProvider } from "./types.ts";
 
 // The shared contract lives in types.ts; re-exported for the sandbox code that names it here.
@@ -97,6 +97,32 @@ export function xdotoolArgs(a: ScreenAction): string[] {
     default:
       throw new Error("Unknown screen action.");
   }
+}
+
+/**
+ * A run's screen and browser on a sandbox with the shared desktop; undefined when it has no browser. `ready` runs
+ * before each call (a cloud sandbox starts its desktop on first use, #170).
+ */
+export function desktopTools(
+  provider: SandboxProvider,
+  h: SandboxHandle,
+  leases: ControlLeases,
+  ready: (signal: AbortSignal) => Promise<void> = async () => {},
+): RunComputer | undefined {
+  const browser = provider.pageBrowser;
+  if (!browser) return undefined;
+  const desktop = new SharedDesktop(provider, leases);
+  return {
+    screen: {
+      screenshot: async (signal) => (await ready(signal), desktop.screenshot(h, signal)),
+      act: async (actions, signal) => (await ready(signal), desktop.act(h, actions, signal)),
+    },
+    browser: {
+      navigate: async (url, signal) => (await ready(signal), browser.navigate(h, url, signal)),
+      snapshot: async (signal) => (await ready(signal), browser.snapshot(h, signal)),
+      act: async (action, signal) => (await ready(signal), browser.act(h, action, signal)),
+    },
+  };
 }
 
 export class SharedDesktop {

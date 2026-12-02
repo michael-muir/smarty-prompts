@@ -5,7 +5,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import { connect as tlsConnect } from "node:tls";
 import type { ControlLeases } from "./desktop.ts";
+import type { DesktopEndpoint } from "./types.ts";
 
 export type ScreenCapability = "view" | "control";
 
@@ -22,8 +24,8 @@ interface Grant {
 
 export interface ScreenGatewayDeps {
   leases: ControlLeases;
-  /** Wakes the bot's computer and says where its desktop's WebSocket listens on this host. */
-  desktopOf(botId: string, signal: AbortSignal): Promise<{ port: number; password: string }>;
+  /** Wakes the bot's computer and says where its desktop's WebSocket is: on this host, or a cloud sandbox's URL. */
+  desktopOf(botId: string, signal: AbortSignal): Promise<DesktopEndpoint>;
   now?: () => number;
 }
 
@@ -112,10 +114,29 @@ export class ScreenGateway {
     socket.on("close", () => ctl.abort());
     this.deps
       .desktopOf(botId, ctl.signal)
-      .then(({ port }) => {
+      .then((ep) => {
         if (ctl.signal.aborted) return;
-        const upstream = connect({ host: "127.0.0.1", port });
-        this.pipe(botId, kind, req, socket, head, upstream);
+        if ("port" in ep) {
+          this.pipe(botId, kind, req, socket, head, connect({ host: "127.0.0.1", port: ep.port }), {
+            host: "127.0.0.1",
+            path: "/",
+            headers: {},
+          });
+          return;
+        }
+        // A cloud desktop (#170): TLS to the vendor's per-port host, with its headers (the traffic token) added here
+        // and nowhere else. Plain TCP only for an http: url, which only the emulator gives.
+        const u = new URL(ep.url);
+        const secure = u.protocol === "https:";
+        const port = Number(u.port || (secure ? 443 : 80));
+        const upstream = secure
+          ? tlsConnect({ host: u.hostname, port, servername: u.hostname })
+          : connect({ host: u.hostname, port });
+        this.pipe(botId, kind, req, socket, head, upstream, {
+          host: u.host,
+          path: `${u.pathname}${u.search}`,
+          headers: ep.headers,
+        });
       })
       .catch((err: unknown) => {
         console.warn(`Couldn't open ${botId}'s screen:`, err instanceof Error ? err.message : err);
@@ -130,6 +151,7 @@ export class ScreenGateway {
     client: Duplex,
     head: Buffer,
     upstream: Socket,
+    to: { host: string; path: string; headers: Readonly<Record<string, string>> },
   ): void {
     const entry = {
       kind,
@@ -151,17 +173,25 @@ export class ScreenGateway {
     };
     client.on("close", done);
     upstream.on("close", done);
+    // An upgraded socket is half-open: one side ending must end both, or neither ever closes.
+    client.on("end", done);
+    upstream.on("end", done);
     client.on("error", done);
     upstream.on("error", done);
 
     // The same upgrade request, minus our capability, to the desktop's own WebSocket server.
-    const lines = [`GET / HTTP/1.1`];
+    const lines = [`GET ${to.path} HTTP/1.1`];
+    const added = new Set(Object.keys(to.headers).map((k) => k.toLowerCase()));
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const name = req.rawHeaders[i] ?? "";
-      if (/^(host|origin|authorization|cookie)$/i.test(name)) continue;
+      if (/^(host|origin|authorization|cookie)$/i.test(name) || added.has(name.toLowerCase())) continue;
       lines.push(`${name}: ${req.rawHeaders[i + 1] ?? ""}`);
     }
-    lines.push("Host: 127.0.0.1");
+    lines.push(`Host: ${to.host}`);
+    for (const [name, value] of Object.entries(to.headers)) {
+      if (/[\r\n]/.test(name) || /[\r\n]/.test(value)) continue; // never a header that splits the request
+      lines.push(`${name}: ${value}`);
+    }
     upstream.write(`${lines.join("\r\n")}\r\n\r\n`);
     upstream.pipe(client);
     if (kind === "control") {
