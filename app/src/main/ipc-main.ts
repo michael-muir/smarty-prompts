@@ -1,7 +1,7 @@
 // Main-process side of the IPC contract: checks every message from the renderer, runs gateway calls, and relays
 // transcript streams to the window that opened them.
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
-import { CLIENT_CALLS } from "../../../packages/client/src/calls.ts";
+import { type DesktopCall, isClientCall, runCall } from "../../../packages/client/src/calls.ts";
 import { type GatewayClient, GatewayError } from "../../../packages/client/src/gateway-client.ts";
 import type { StreamState } from "../../../packages/client/src/subscribe.ts";
 import type { ScreenFrames, WhereChoice } from "../../../packages/contracts/src/platform.ts";
@@ -19,19 +19,20 @@ import {
   checkCall,
   checkStreamOpen,
   checkWhereChoice,
+  isCallId,
   isSignInUrl,
   type StreamEvent,
 } from "../shared/ipc.ts";
 
+/** The calls only the desktop makes; the rest are the shared ones (runCall). */
 type Handlers = {
-  [K in CallName]: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]>;
+  [K in DesktopCall]: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]>;
 };
 
 /** A call with no result sends `undefined` back over IPC. */
 const done = (p: Promise<void>): Promise<undefined> => p.then(() => undefined);
 
 const HANDLERS: Handlers = {
-  ...CLIENT_CALLS,
   signInConnector: async (c, [id], d) => {
     const r = await c.signInConnector(id);
     if (!("authorizeUrl" in r)) return { ready: true };
@@ -72,9 +73,19 @@ const HANDLERS: Handlers = {
 };
 
 // Generic over the name, so TypeScript ties each handler to its own argument types (checkCall paired them).
-function dispatch<K extends CallName>(client: GatewayClient, call: { name: K; args: Calls[K]["args"] }, deps: IpcDeps) {
-  const handler: (client: GatewayClient, args: Calls[K]["args"], deps: IpcDeps) => Promise<Calls[K]["result"]> =
-    HANDLERS[call.name];
+function dispatch<K extends CallName>(
+  client: GatewayClient,
+  call: { name: K; args: Calls[K]["args"] },
+  deps: IpcDeps,
+  signal: AbortSignal,
+): Promise<Calls[K]["result"]> {
+  const name: CallName = call.name;
+  if (isClientCall(name)) return runCall(client, name, call.args as never, signal);
+  const handler = HANDLERS[name] as (
+    client: GatewayClient,
+    args: Calls[K]["args"],
+    deps: IpcDeps,
+  ) => Promise<Calls[K]["result"]>;
   return handler(client, call.args, deps);
 }
 
@@ -150,16 +161,41 @@ export function registerIpc(deps: IpcDeps): void {
     return deps.updates.install();
   });
 
-  ipcMain.handle(CHANNELS.call, async (event, name: unknown, args: unknown): Promise<CallResult<unknown>> => {
-    if (!trusted(event)) return { ok: false, error: { message: "Refused: not the app's page", status: 403 } };
-    const call = checkCall(name, args);
-    if (typeof call === "string") return { ok: false, error: { message: call, status: 400 } };
-    try {
-      return { ok: true, value: await dispatch(await deps.gateway, call, deps) };
-    } catch (err) {
-      const status = err instanceof GatewayError ? err.status : 0;
-      return { ok: false, error: { message: err instanceof Error ? err.message : String(err), status } };
-    }
+  // Calls the renderer may stop, by sender and id; a closed window stops its own.
+  const running = new Map<string, AbortController>();
+  const callKey = (sender: WebContents, id: string) => `${sender.id}:${id}`;
+  ipcMain.handle(
+    CHANNELS.call,
+    async (event, name: unknown, args: unknown, id: unknown): Promise<CallResult<unknown>> => {
+      if (!trusted(event)) return { ok: false, error: { message: "Refused: not the app's page", status: 403 } };
+      const call = checkCall(name, args);
+      if (typeof call === "string") return { ok: false, error: { message: call, status: 400 } };
+      if (id !== undefined && !isCallId(id)) return { ok: false, error: { message: "Not a call id", status: 400 } };
+      const controller = new AbortController();
+      const k = id === undefined ? undefined : callKey(event.sender, id);
+      const gone = () => controller.abort();
+      if (k) {
+        running.get(k)?.abort();
+        running.set(k, controller);
+        event.sender.once("destroyed", gone);
+      }
+      try {
+        return { ok: true, value: await dispatch(await deps.gateway, call, deps, controller.signal) };
+      } catch (err) {
+        if (controller.signal.aborted) return { ok: false, error: { message: "Stopped.", status: 0 } };
+        const status = err instanceof GatewayError ? err.status : 0;
+        return { ok: false, error: { message: err instanceof Error ? err.message : String(err), status } };
+      } finally {
+        if (k) {
+          if (running.get(k) === controller) running.delete(k);
+          if (!event.sender.isDestroyed()) event.sender.removeListener("destroyed", gone);
+        }
+      }
+    },
+  );
+  ipcMain.on(CHANNELS.callCancel, (event, id: unknown) => {
+    if (!trusted(event) || !isCallId(id)) return;
+    running.get(callKey(event.sender, id))?.abort();
   });
 
   const streams = new Map<string, AbortController>();

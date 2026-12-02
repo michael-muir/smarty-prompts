@@ -69,12 +69,13 @@ export function webPlatform(opts: {
   const result = async <K extends CallName>(
     name: K,
     args: Calls[K]["args"],
+    signal?: AbortSignal,
   ): Promise<CallResult<Calls[K]["result"]>> => {
     if (!isClientCall(name)) {
       return { ok: false, error: { message: "That works in the desktop app, not in a browser.", status: 0 } };
     }
     try {
-      return { ok: true, value: await runCall(client, name, args as never) };
+      return { ok: true, value: await runCall(client, name, args as never, signal) };
     } catch (err) {
       const status = err instanceof GatewayError ? err.status : 0;
       if (status === 401) opts.onSignedOut();
@@ -102,6 +103,7 @@ export function webPlatform(opts: {
     kind: "web",
     gateway: {
       call: (name, ...args) => result(name, args),
+      callAbortable: (signal, name, ...args) => result(name, args, signal),
       connection: async () => {
         try {
           if (await client.health()) return { ok: true, url: opts.baseUrl, spawned: false };

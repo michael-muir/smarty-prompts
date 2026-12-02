@@ -265,3 +265,11 @@ test("ipc: teach calls are checked (frames, type, length, the reviewed skill) (#
   bad("teachSave", ["nova", { name: "x", description: "y", steps: "one" }]);
   bad("teachSave", ["nova", { name: "x", description: "y", steps: Array(31).fill("s") }]);
 });
+
+test("ipc: a cancellable call's id is checked", async () => {
+  const { isCallId } = await import("../src/shared/ipc.ts");
+  assert.equal(isCallId("3f1c-uuid"), true);
+  assert.equal(isCallId(""), false);
+  assert.equal(isCallId("x".repeat(65)), false);
+  assert.equal(isCallId(7), false);
+});

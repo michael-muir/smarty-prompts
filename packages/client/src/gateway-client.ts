@@ -519,13 +519,14 @@ export class GatewayClient {
     mimeType: string,
     seconds: number,
     note?: string,
+    signal?: AbortSignal,
   ): Promise<{ draft: SkillDraft; model: string }> {
-    return this.request("POST", `/bots/${enc(botId)}/teach/draft`, {
-      frames: frames.map(toBase64),
-      mimeType,
-      seconds,
-      ...(note ? { note } : {}),
-    });
+    return this.request(
+      "POST",
+      `/bots/${enc(botId)}/teach/draft`,
+      { frames: frames.map(toBase64), mimeType, seconds, ...(note ? { note } : {}) },
+      signal,
+    );
   }
 
   /** Saves a reviewed skill for every bot. */

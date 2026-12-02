@@ -72,6 +72,8 @@ export function checkWhereChoice(v: unknown): WhereChoice | undefined {
 
 export const CHANNELS = {
   call: "gateway:call",
+  /** renderer → main: stop the call with this id (a third argument to gateway:call). */
+  callCancel: "gateway:call-cancel",
   connection: "gateway:connection",
   streamOpen: "stream:open",
   streamClose: "stream:close",
@@ -115,6 +117,13 @@ export type StreamOpen = { id: string } /** `room`: the id is a group chat's (is
 /** What the preload puts on `window.desktop`. */
 export interface DesktopApi {
   call<K extends CallName>(name: K, ...args: Calls[K]["args"]): Promise<CallResult<Calls[K]["result"]>>;
+  /** A call that `cancel(id)` stops; `id` is the caller's, unique while the call runs. */
+  callWithId<K extends CallName>(
+    id: string,
+    name: K,
+    ...args: Calls[K]["args"]
+  ): Promise<CallResult<Calls[K]["result"]>>;
+  cancelCall(id: string): void;
   connection(): Promise<ConnectionInfo>;
   /** The running app's version, as in package.json ("0.1.0-rc.2"). */
   version(): Promise<string>;
@@ -675,3 +684,6 @@ export function checkStreamOpen(v: unknown): StreamOpen | undefined {
   if (v.room !== undefined && v.room !== true) return undefined;
   return { id: v.id, topic: "transcript", botId: v.botId, since: v.since, ...(v.room ? { room: true as const } : {}) };
 }
+
+/** A cancellable call's id from the renderer, checked. */
+export const isCallId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;

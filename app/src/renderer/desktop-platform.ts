@@ -8,6 +8,18 @@ export function desktopPlatform(api: DesktopApi): Platform {
     kind: "desktop",
     gateway: {
       call: (name, ...args) => api.call(name, ...args),
+      // The id ties the abort to this call in the main process, which aborts the request to the gateway.
+      callAbortable: async (signal, name, ...args) => {
+        if (signal.aborted) return { ok: false, error: { message: "Stopped.", status: 0 } };
+        const id = crypto.randomUUID();
+        const cancel = () => api.cancelCall(id);
+        signal.addEventListener("abort", cancel, { once: true });
+        try {
+          return await api.callWithId(id, name, ...args);
+        } finally {
+          signal.removeEventListener("abort", cancel);
+        }
+      },
       connection: () => api.connection(),
       subscribe: (botId, since, onEvent) => api.subscribe(botId, since, onEvent),
       subscribeRoom: (roomId, since, onEvent) => api.subscribeRoom(roomId, since, onEvent),

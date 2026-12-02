@@ -33,5 +33,5 @@ A long gateway call started by the UI can be stopped: aborting it ends the fetch
 | --- | --- |
 | Aborting ends the fetch and the gateway's work | `server/test/teach.test.ts` "a client that goes away stops the draft's model call" (the emulator's slow answer is never read) |
 | Desktop IPC passes the id and cancels | `app/test/desktop-platform.test.ts` (callAbortable sends the id, abort sends cancel); `ipc.test.ts` checks the id |
-| Client honours the signal | `packages/client` test: `runCall` with an aborted signal rejects without a response |
+| Client honours the signal | the same server test drives `runCall(client, "teachDraft", …, signal)` |
 | Teach dialog aborts on close | manual: Stop, then Cancel while "Writing the steps…"; the gateway log shows the draft stopped |

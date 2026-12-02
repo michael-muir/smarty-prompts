@@ -3,7 +3,7 @@
 import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TeachInfo } from "../../../contracts/src/index.ts";
 import type { ScreenFrames, ScreenRecording } from "../../../contracts/src/platform.ts";
-import { call } from "../gateway.ts";
+import { call, callWithSignal } from "../gateway.ts";
 import { platform } from "../platform.ts";
 import { canSave, elapsed, type ReviewFields, reviewedDraft, stepsText, type TeachStep } from "./teach-state.ts";
 import "./teach.css";
@@ -39,10 +39,13 @@ export function TeachDialog({
   const id = useId();
   // Closed: answers that arrive after (a recording starting, a draft) are dropped, and a recording deleted.
   const closed = useRef(false);
+  // Closing stops a draft under way, on the gateway too.
+  const drafting = useRef<AbortController>(undefined);
   useEffect(() => {
     closed.current = false;
     return () => {
       closed.current = true;
+      drafting.current?.abort();
     };
   }, []);
 
@@ -57,6 +60,7 @@ export function TeachDialog({
 
   const close = useCallback(() => {
     closed.current = true;
+    drafting.current?.abort();
     discard();
     onClose();
   }, [discard, onClose]);
@@ -85,7 +89,17 @@ export function TeachDialog({
     setStep("drafting");
     setError(undefined);
     try {
-      const r = await call("teachDraft", botId, f.frames, f.mimeType, f.seconds, note.trim() || undefined);
+      const controller = new AbortController();
+      drafting.current = controller;
+      const r = await callWithSignal(
+        controller.signal,
+        "teachDraft",
+        botId,
+        f.frames,
+        f.mimeType,
+        f.seconds,
+        note.trim() || undefined,
+      );
       if (closed.current) return;
       setModel(r.model);
       setFields({ name: r.draft.name, description: r.draft.description, steps: stepsText(r.draft.steps) });
