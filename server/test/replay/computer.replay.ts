@@ -64,7 +64,7 @@ function agent(): (req: EmulatorRequest) => Turn {
       case 3:
         return call("browser_snapshot");
       case 4:
-        input = refOf(result, /textbox/);
+        input = refOf(result, /^(input|textbox)$/);
         button = refOf(result, /button/);
         if (input === undefined || button === undefined) return { text: `No form in the page:\n${result}` };
         return call("browser_act", { ref: input, action: "type", text: NAME });
