@@ -1,9 +1,20 @@
 // The message composer: a growing text field and one round button that sends, or stops the running reply.
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { AudioRecording } from "../../../contracts/src/platform.ts";
 import { call } from "../gateway.ts";
 import { platform } from "../platform.ts";
 import { applyMention, mentionQuery, suggestions } from "../rooms/room-view.ts";
+import { PopupMenu } from "../shell/PopupMenu.tsx";
+import "../teach/teach.css";
 import { composerAction } from "../voice/voice-state.ts";
 import "../voice/voice.css";
 import { draftFor, primaryButton, saveDraft, shouldSend } from "./composer-state.ts";
@@ -22,6 +33,7 @@ export function Composer({
   spellcheck = true,
   mentions,
   voice,
+  teach,
 }: {
   /** Whose unsent text this is: a bot's chat, or one of its threads. */
   draftKey: string;
@@ -47,6 +59,8 @@ export function Composer({
    * and with `turn`, the round button records a voice turn while the draft is empty.
    */
   voice?: { language?: string; turn?(audio: { data: Uint8Array; mimeType: string }): Promise<void> };
+  /** Teach a task (issue 264), where this device and the gateway can: a + button with its menu. */
+  teach?: { onOpen(): void; button: RefObject<HTMLButtonElement | null> };
 }) {
   const [draft, setDraft] = useState(() => draftFor(draftKey));
   // A ref as well as state: a second Enter in the same tick must already see the first send.
@@ -276,9 +290,49 @@ export function Composer({
     return true;
   };
 
+  // The + menu (issue 264): where it opens, above the button.
+  const [plusAt, setPlusAt] = useState<{ x: number; y: number }>();
+  const openPlus = () => {
+    const box = teach?.button.current?.getBoundingClientRect();
+    if (!box) return;
+    setPlusAt(plusAt ? undefined : { x: box.left, y: box.top - PLUS_MENU_HEIGHT });
+  };
+
   const optionId = (id: string) => `${listId}-${id}`;
   return (
     <form className="composer" onSubmit={onSubmit}>
+      {teach && (
+        <button
+          ref={teach.button}
+          type="button"
+          className="composer-plus"
+          aria-label="More"
+          title="More"
+          aria-haspopup="menu"
+          aria-expanded={plusAt !== undefined}
+          onClick={openPlus}
+        >
+          <PlusIcon />
+        </button>
+      )}
+      {teach && plusAt && (
+        <PopupMenu
+          label="More"
+          items={[
+            { key: "teach", label: "Teach a task", icon: <circle className="teach-record-icon" cx="8" cy="8" r="4" /> },
+          ]}
+          at={plusAt}
+          opener={teach.button}
+          onSelect={() => {
+            setPlusAt(undefined);
+            teach.onOpen();
+          }}
+          onClose={(restoreFocus) => {
+            setPlusAt(undefined);
+            if (restoreFocus) teach.button.current?.focus();
+          }}
+        />
+      )}
       {offered.length > 0 && (
         <div id={listId} className="mention-list" role="listbox" aria-label="Bots in this group chat">
           {offered.map((b) => (
@@ -364,6 +418,17 @@ export function Composer({
         </button>
       )}
     </form>
+  );
+}
+
+/** The + menu's height with its one item, so it opens just above the button. */
+const PLUS_MENU_HEIGHT = 56;
+
+function PlusIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
   );
 }
 

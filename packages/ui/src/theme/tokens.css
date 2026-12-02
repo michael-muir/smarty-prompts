@@ -213,6 +213,7 @@
   --size-menu-w: 200px; /* the bot context menu (reference/screens/39-sidebar-ctx.png) */
   --size-menu-item: 34px;
   --size-dialog-w: 360px; /* small confirmation dialogs */
+  --size-teach-dialog-w: 440px; /* the Teach a task dialog and its review card (#264) */
   --size-palette-w: 640px; /* the search palette (reference/screens/26-search.png) */
   --size-palette-list-h: 420px; /* its results, before they scroll */
   --size-shortcuts-w: 900px; /* the shortcuts sheet (reference/screens/25-shortcuts.png) */

@@ -406,6 +406,23 @@ const roomChat: readonly TranscriptEntry[] = [
 
 const chatStart = ".name-pill";
 
+/** Teach a task (#264): the model that sees the frames, and the skill it drafts, in the teach scenes only. */
+export const REVIEW_TEACH_INFO = { model: "gpt-5.4-mini" } as const;
+export const REVIEW_TEACH_DRAFT = {
+  draft: {
+    name: "weekly-sales-report",
+    description: "Exports the weekly sales sheet as a PDF and emails it to the team on Mondays.",
+    steps: [
+      "Open the Sales 2026 sheet in Google Sheets",
+      "Choose File › Download › PDF, current sheet only",
+      "Open Gmail and start a new email to sales-team",
+      "Attach the PDF, set the subject to “Weekly sales”, and send",
+    ],
+  },
+  model: "gpt-5.4-mini",
+} as const;
+export const TEACH_SCENES: readonly string[] = ["teach-menu", "teach-start", "teach-review"];
+
 export const SCENES: readonly ReviewScene[] = [
   {
     id: "welcome",
@@ -933,6 +950,53 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [],
     start: chatStart,
     until: ".card",
+  },
+  {
+    id: "teach-menu",
+    title: "Composer menu",
+    reference: "09-composer-menu.png",
+    note: "The composer's + menu, where the device and the gateway can teach a task (#264).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".composer-plus" },
+      { kind: "wait", selector: ".bot-menu" },
+    ],
+    start: ".composer-plus",
+    until: ".bot-menu",
+  },
+  {
+    id: "teach-start",
+    title: "Teach a task",
+    reference: null,
+    note: "Composer + › Teach a task: what happens and which model sees the screen (#264).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".composer-plus" },
+      { kind: "click", text: "Teach a task" },
+      { kind: "wait", selector: ".teach-dialog .teach-privacy" },
+    ],
+    start: ".composer-plus",
+    until: ".teach-dialog .teach-privacy",
+  },
+  {
+    id: "teach-review",
+    title: "Teach a task: review",
+    reference: null,
+    note: "After Stop: the drafted skill to edit, save or discard (#264).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".composer-plus" },
+      { kind: "click", text: "Teach a task" },
+      { kind: "click", text: "Start recording" },
+      { kind: "wait", selector: ".teach-bar" },
+      { kind: "click", text: "Stop" },
+      { kind: "wait", selector: ".teach-steps" },
+    ],
+    start: ".composer-plus",
+    until: ".teach-steps",
   },
   {
     id: "phone-chat",

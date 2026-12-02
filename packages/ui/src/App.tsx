@@ -23,6 +23,7 @@ import type {
   ProviderSummary,
   PublicBot,
   PublicRoom,
+  TeachInfo,
   TranscriptEntry,
 } from "../../contracts/src/index.ts";
 import { type AppSettings, DEFAULT_SETTINGS } from "../../contracts/src/settings.ts";
@@ -61,6 +62,8 @@ import { Sidebar } from "./shell/Sidebar.tsx";
 import { matchShortcut } from "./shell/shortcuts.ts";
 import { afterDelete, freeColor, type MenuAction, nextUnread, sidebarLayout } from "./shell/sidebar-state.ts";
 import { UpdatePill } from "./shell/UpdatePill.tsx";
+import { TeachDialog } from "./teach/TeachDialog.tsx";
+import { teachInfo, useTeachAvailable } from "./teach/use-teach.ts";
 import { useLayout } from "./theme/breakpoints.ts";
 import { useSpokenReply } from "./voice/use-spoken-reply.ts";
 import { useVoice } from "./voice/use-voice.ts";
@@ -1001,6 +1004,20 @@ function Chat({
   const backToChat = useCallback(() => setThread(undefined), []);
   const consumeFill = useCallback(() => setFill(undefined), []);
 
+  // Teach a task (issue 264): from the composer's + menu, in the main chat, where the device and gateway can.
+  const canTeach = useTeachAvailable(bot.id);
+  const teachButton = useRef<HTMLButtonElement>(null);
+  const [teaching, setTeaching] = useState<TeachInfo>();
+  const openTeach = useCallback(() => {
+    // Asked again: the model roles may have changed since the chat opened.
+    teachInfo(bot.id).then(setTeaching, (err: unknown) => setProblem(message(err)));
+  }, [bot.id]);
+  const closeTeach = useCallback(() => {
+    setTeaching(undefined);
+    teachButton.current?.focus();
+  }, []);
+  const teach = useMemo(() => ({ onOpen: openTeach, button: teachButton }), [openTeach]);
+
   return (
     <div className="chat-body" data-bot-color={colorOf(bot)}>
       <header className="chat-header">
@@ -1086,7 +1103,9 @@ function Chat({
         onFilled={consumeFill}
         sendWithCtrlEnter={settings.sendWithCtrlEnter}
         spellcheck={settings.spellcheck}
+        {...(canTeach && thread === undefined ? { teach } : {})}
       />
+      {teaching && <TeachDialog botId={bot.id} botName={bot.name} info={teaching} onClose={closeTeach} />}
       {rolling && (
         <ConfirmDialog
           title="Roll back to this message?"
