@@ -520,6 +520,38 @@ export const SCENES: readonly ReviewScene[] = [
     until: "[aria-label^='Question:']",
   },
   {
+    id: "voice",
+    title: "Voice picker",
+    reference: "33-voice.png",
+    note: "Bot panel › Voice chat › Voice: speed and the speech provider's voices (#36).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: ".voice-card" },
+      { kind: "press", selector: ".voice-card .panel-row-button" },
+      { kind: "wait", selector: ".voice-popover .voice-grid" },
+    ],
+    start: chatStart,
+    until: ".voice-popover .voice-grid",
+  },
+  {
+    id: "language",
+    title: "Voice language",
+    reference: "34-language.png",
+    note: "Bot panel › Voice chat › Language: Auto-detect first (#36).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: ".voice-card" },
+      { kind: "press", selector: ".voice-card .panel-row-button:nth-of-type(2)" },
+      { kind: "wait", selector: ".voice-languages" },
+    ],
+    start: chatStart,
+    until: ".voice-languages",
+  },
+  {
     id: "panel",
     title: "Bot panel",
     reference: "30-panel-activity.png",
@@ -1016,4 +1048,30 @@ export const SCENES: readonly ReviewScene[] = [
     until: ".settings-dialog",
     size: TABLET_SIZE,
   },
+];
+
+/** The speech provider's voices and languages (#36), in the voice scenes only. Our own provider's voices, not the
+ * reference's names. */
+export const REVIEW_VOICES = {
+  provider: "local",
+  voices: [
+    { id: "en_US-amy-medium", name: "Amy", language: "en_US", description: "English, United States" },
+    { id: "en_GB-alan-medium", name: "Alan", language: "en_GB", description: "English, Great Britain" },
+    { id: "en_US-lessac-medium", name: "Lessac", language: "en_US", description: "English, United States" },
+    { id: "en_US-ryan-high", name: "Ryan", language: "en_US", description: "English, United States" },
+    { id: "de_DE-thorsten-medium", name: "Thorsten", language: "de_DE", description: "German, Germany" },
+    { id: "fr_FR-siwis-medium", name: "Siwis", language: "fr_FR", description: "French, France" },
+  ],
+};
+export const REVIEW_LANGUAGES = [
+  { code: "auto", name: "Auto-detect" },
+  { code: "en", name: "English" },
+  { code: "ar", name: "Arabic" },
+  { code: "bn", name: "Bengali" },
+  { code: "ca", name: "Catalan" },
+  { code: "zh", name: "Chinese" },
+  { code: "da", name: "Danish" },
+  { code: "nl", name: "Dutch" },
+  { code: "fi", name: "Finnish" },
+  { code: "fr", name: "French" },
 ];

@@ -12,7 +12,11 @@ import type {
   IntegrationSources,
   PipedreamKeys,
   ProviderTest,
+  SpokenAudio,
   UsageReport,
+  VoiceLanguage,
+  VoiceList,
+  VoiceTurnResult,
 } from "../../client/src/gateway-client.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
 import type {
@@ -142,6 +146,13 @@ export interface Calls {
   setPipedreamKeys: { args: [keys: PipedreamKeys]; result: undefined };
   removeIntegrationKey: { args: [which: "composio" | "pipedream"]; result: undefined };
   /** The account's model roles and approval mode (#165). */
+  /** Voice (#36): the current speech provider's voices, the languages, and speech in both directions. */
+  voiceVoices: { args: []; result: VoiceList };
+  voiceLanguages: { args: []; result: VoiceLanguage[] };
+  transcribe: { args: [audio: Uint8Array, mimeType: string, language?: string]; result: { text: string } };
+  speak: { args: [text: string, botId?: string, voice?: string, speed?: number]; result: SpokenAudio };
+  /** The audio is transcribed and sent as a normal message; its entry id comes back. */
+  voiceTurn: { args: [botId: string, audio: Uint8Array, mimeType: string, language?: string]; result: VoiceTurnResult };
   modelRoles: { args: []; result: AccountRoles };
   setModelRoles: {
     args: [change: { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }];

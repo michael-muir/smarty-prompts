@@ -1,0 +1,185 @@
+/* Voice chat (#36): the bot panel's card and popovers, and the composer's voice buttons. Tokens only. */
+
+.voice-card {
+  position: relative;
+}
+
+.voice-value {
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-fill);
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-error {
+  margin: var(--space-1) var(--space-2);
+  color: var(--color-danger-text);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+.voice-popover {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space-1-5);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+}
+
+.voice-speed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  font-size: var(--text-sm);
+}
+.voice-speed input {
+  flex: 1;
+  accent-color: var(--color-star);
+}
+.voice-speed-value {
+  min-width: var(--space-10);
+  color: var(--color-text-secondary);
+  text-align: end;
+}
+
+.voice-grid {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1-5);
+}
+
+.voice-tile {
+  position: relative;
+  border: var(--size-hairline) solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-fill-faint);
+}
+.voice-tile[data-selected] {
+  background: var(--color-fill-strong);
+  border-color: var(--color-line-focus);
+}
+
+.voice-pick {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: var(--size-tile);
+  justify-content: end;
+  padding: var(--space-8) var(--space-2-5) var(--space-2-5);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.voice-pick:hover {
+  background: var(--color-fill-hover);
+}
+.voice-name {
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+}
+.voice-description {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+.voice-play {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
+
+.voice-empty {
+  margin: var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.voice-languages {
+  display: flex;
+  flex-direction: column;
+}
+.voice-language {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--size-control-sm);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+.voice-language .icon {
+  flex-shrink: 0;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+.voice-language:hover,
+.voice-language[aria-selected="true"] {
+  background: var(--color-fill-strong);
+}
+
+/* The composer's mic (dictation) and voice (a voice turn) buttons. */
+.composer-voice {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-icon);
+  cursor: pointer;
+}
+.composer-voice:hover {
+  background: var(--color-fill-hover);
+}
+.composer-voice[aria-pressed="true"] {
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+}
+.composer-action[data-kind="voice"] {
+  background: var(--color-star);
+  color: var(--color-on-bot);
+}
+.composer-action[data-kind="voice"][aria-pressed="true"] {
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer-voice[aria-pressed="true"],
+  .composer-action[data-kind="voice"][aria-pressed="true"] {
+    animation: voice-pulse var(--duration-shimmer) var(--ease-in-out) infinite;
+  }
+}
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.7;
+  }
+}

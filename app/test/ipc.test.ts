@@ -193,3 +193,27 @@ test("stream open messages are checked", () => {
   assert.equal(checkStreamOpen({ id: "s2", topic: "everything" }), undefined);
   assert.equal(checkStreamOpen(null), undefined);
 });
+
+test("ipc: voice calls are checked (audio size and type, speed, text)", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  const clip = new Uint8Array([1, 2, 3]);
+  ok("voiceVoices", []);
+  ok("voiceLanguages", []);
+  ok("transcribe", [clip, "audio/wav"]);
+  ok("transcribe", [clip, "audio/wav", "en"]);
+  bad("transcribe", [new Uint8Array(0), "audio/wav"]);
+  bad("transcribe", [clip, "text/plain"]);
+  bad("transcribe", ["not audio", "audio/wav"]);
+  ok("speak", ["Hello"]);
+  ok("speak", ["Hello", "nova", "en_US-lessac-medium", 1.25]);
+  bad("speak", [""]);
+  bad("speak", ["x".repeat(4001)]);
+  bad("speak", ["Hello", "nova", "v", 3]);
+  ok("voiceTurn", ["nova", clip, "audio/wav"]);
+  bad("voiceTurn", ["nova", clip, "video/webm"]);
+  ok("updateBot", ["nova", { voice: { voice: "v", speed: 1, language: "auto" } }]);
+  ok("updateBot", ["nova", { voice: null }]);
+  bad("updateBot", ["nova", { voice: { speed: 9 } }]);
+  bad("updateBot", ["nova", { voice: { pitch: 1 } }]);
+});

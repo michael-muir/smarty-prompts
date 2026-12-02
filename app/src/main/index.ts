@@ -20,6 +20,7 @@ import { CHANNELS, type ConnectionInfo } from "../shared/ipc.ts";
 import { type GatewayHandle, startGateway } from "./gateway-process.ts";
 import { registerIpc } from "./ipc-main.ts";
 import { type HelperSupervisor, superviseHelper } from "./local-helper.ts";
+import { allowPermission } from "./media-permission.ts";
 import { ownPageCheck } from "./own-page.ts";
 import { frameOptions, platformFor } from "./platform/index.ts";
 import { runtimeFor } from "./runtime-paths.ts";
@@ -205,11 +206,31 @@ async function chooseWhere(choice: WhereChoice): Promise<{ ok: true } | { ok: fa
 
 const isOwnPage = ownPageCheck(rendererUrl, rendererFile);
 
+/** The microphone for voice chat (#36): only the app's own page, audio only. Other permissions keep Electron's default. */
+function guardPermissions(): void {
+  const s = session.defaultSession;
+  s.setPermissionRequestHandler((_wc, permission, callback, details) => {
+    const media = "mediaTypes" in details ? details.mediaTypes : undefined;
+    if (permission !== "media") return callback(true);
+    callback(
+      allowPermission(
+        permission,
+        { requestingUrl: details.requestingUrl, ...(media ? { mediaTypes: media } : {}) },
+        isOwnPage,
+      ),
+    );
+  });
+  s.setPermissionCheckHandler((_wc, permission, origin, details) =>
+    permission === "media" ? isOwnPage(details.requestingUrl ?? origin) && details.mediaType !== "video" : true,
+  );
+}
+
 /** Windows that have painted: before that, showing one would flash an empty frame. */
 const readyWindows = new WeakSet<BrowserWindow>();
 let quitting = false;
 
 function createWindow(): BrowserWindow {
+  guardPermissions();
   const win = new BrowserWindow({
     width: 1280,
     height: 820,

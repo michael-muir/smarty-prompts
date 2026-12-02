@@ -331,6 +331,7 @@ function isPatch(v: unknown): v is BotPatch {
     "main",
     "roles",
     "approvals",
+    "voice",
   ]);
   return (
     Object.keys(v).every((k) => known.has(k)) &&
@@ -343,9 +344,26 @@ function isPatch(v: unknown): v is BotPatch {
     optional(isBoolean)(v.pinned) &&
     optional(isBoolean)(v.hidden) &&
     (v.roles === undefined || v.roles === null || isRoles(v.roles)) &&
-    (v.approvals === undefined || v.approvals === null || isApprovalMode(v.approvals))
+    (v.approvals === undefined || v.approvals === null || isApprovalMode(v.approvals)) &&
+    (v.voice === undefined || v.voice === null || isBotVoice(v.voice))
   );
 }
+
+/** A bot's voice settings (#36): the gateway checks the values; here their shape. */
+function isBotVoice(v: unknown): boolean {
+  if (!isRecord(v) || !Object.keys(v).every((k) => k === "voice" || k === "speed" || k === "language")) return false;
+  return (
+    optional(isShortString)(v.voice) &&
+    (v.speed === undefined || (typeof v.speed === "number" && v.speed >= 0.5 && v.speed <= 2)) &&
+    optional(isShortString)(v.language)
+  );
+}
+
+const isShortString = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
+/** Audio for the gateway (#36): bytes, at most what it takes (25 MB). */
+const isAudio = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= 25_000_000;
+const isAudioType = (v: unknown): v is string => isString(v) && /^audio\/[\w.+-]{1,40}$/.test(v);
+const isSpeed = (v: unknown): v is number => typeof v === "number" && v >= 0.5 && v <= 2;
 
 const isApprovalMode = (v: unknown): v is ApprovalMode => v === "ask" || v === "automatic";
 const THINKING = ["off", "low", "medium", "high"];
@@ -507,6 +525,21 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
+  voiceVoices: (a): a is [] => a.length === 0,
+  voiceLanguages: (a): a is [] => a.length === 0,
+  transcribe: (a): a is [Uint8Array, string, string?] =>
+    a.length >= 2 && a.length <= 3 && isAudio(a[0]) && isAudioType(a[1]) && optional(isShortString)(a[2]),
+  speak: (a): a is [string, string?, string?, number?] =>
+    a.length >= 1 &&
+    a.length <= 4 &&
+    isString(a[0]) &&
+    a[0].trim() !== "" &&
+    a[0].length <= 4000 &&
+    optional(isId)(a[1]) &&
+    optional(isShortString)(a[2]) &&
+    optional(isSpeed)(a[3]),
+  voiceTurn: (a): a is [string, Uint8Array, string, string?] =>
+    a.length >= 3 && a.length <= 4 && isId(a[0]) && isAudio(a[1]) && isAudioType(a[2]) && optional(isShortString)(a[3]),
   modelRoles: (a): a is [] => a.length === 0,
   integrationSources: (a): a is [] => a.length === 0,
   integrationCatalog: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,

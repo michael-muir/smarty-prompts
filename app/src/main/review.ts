@@ -17,6 +17,7 @@ import {
   REVIEW_CONNECTORS,
   REVIEW_INTEGRATION_CONNECTIONS,
   REVIEW_INTEGRATION_SOURCES,
+  REVIEW_LANGUAGES,
   REVIEW_MODELS,
   REVIEW_PROVIDERS,
   REVIEW_ROLES,
@@ -25,6 +26,7 @@ import {
   REVIEW_TEST,
   REVIEW_VAULT,
   REVIEW_VAULT_DETAILS,
+  REVIEW_VOICES,
   type ReviewScene,
   type ReviewStep,
   SCENES,
@@ -74,6 +76,11 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "botComputer") return { kind: "folder" };
   if (name === "listConnectors") return REVIEW_CONNECTORS;
   if (name === "modelRoles") return REVIEW_ROLES;
+  // Only the voice scenes have voice (#36): elsewhere it's off, so earlier captures don't change.
+  if (name === "voiceLanguages")
+    if (scene.id === "voice" || scene.id === "language") return REVIEW_LANGUAGES;
+    else throw new Error("Voice isn't available here.");
+  if (name === "voiceVoices") return REVIEW_VOICES;
   // Only the integrations scene shows them: elsewhere the section stays empty, so earlier captures don't change.
   if (name === "integrationSources")
     return scene.id === "settings-integrations" ? REVIEW_INTEGRATION_SOURCES : undefined;

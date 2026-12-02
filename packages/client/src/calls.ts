@@ -74,6 +74,11 @@ export const CLIENT_CALLS: ClientCalls = {
   wakeBotComputer: (c, [botId]) => c.wakeBotComputer(botId),
   touchBotComputer: (c, [botId]) => done(c.touchBotComputer(botId)),
   computerSettings: (c) => c.computerSettings(),
+  voiceVoices: (c) => c.voiceVoices(),
+  voiceLanguages: (c) => c.voiceLanguages(),
+  transcribe: (c, [audio, mimeType, language]) => c.transcribe(audio, mimeType, language),
+  speak: (c, [text, botId, voice, speed]) => c.speak(text, botId, voice, speed),
+  voiceTurn: (c, [botId, audio, mimeType, language]) => c.voiceTurn(botId, audio, mimeType, language),
   modelRoles: (c) => c.modelRoles(),
   // Connected apps from every source (#171-#173).
   integrationSources: (c) => c.integrationSources(),
