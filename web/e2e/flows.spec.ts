@@ -87,7 +87,7 @@ test("the app installs: manifest, icons and a service worker", async ({ page, br
   const page0 = await page.request.get("/");
   expect(page0.headers()["content-security-policy"]).toContain("default-src 'self'");
   // No inline script: every <script> loads a same-origin file.
-  expect(await page0.text()).not.toMatch(/<script(?![^>]*src=)[^>]*>/);
+  expect(await page0.text()).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/);
   // Every engine here supports service workers on http://127.0.0.1 (a secure context).
   const registered = await page.evaluate(async () => {
     const reg = await navigator.serviceWorker.ready;
