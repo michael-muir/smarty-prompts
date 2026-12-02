@@ -2,7 +2,16 @@
   "$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!design", "!reference", "!assets", "!**/package-lock.json", "!**/*.md"]
+    "includes": [
+      "**",
+      "!design",
+      "!reference",
+      "!assets",
+      "!**/package-lock.json",
+      "!mobile/android",
+      "!mobile/ios",
+      "!**/*.md"
+    ]
   },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },

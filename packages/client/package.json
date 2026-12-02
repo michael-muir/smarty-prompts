@@ -9,5 +9,8 @@
   "description": "Typed client for the SmartyPrompts gateway: HTTP, SSE with resume, transcript view",
   "exports": {
     "./*": "./src/*"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
   }
 }

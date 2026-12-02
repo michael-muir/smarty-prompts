@@ -13,11 +13,13 @@
     "test": "npm --prefix server test && npm --prefix app test && npm test --workspaces --if-present",
     "verify": "npm run check && npm run typecheck && npm test",
     "web": "npm --workspace @smarty-prompts/web run build",
-    "web:test": "npm --workspace @smarty-prompts/web run e2e"
+    "web:test": "npm --workspace @smarty-prompts/web run e2e",
+    "mobile": "npm --workspace @smarty-prompts/mobile run build"
   },
   "workspaces": [
     "packages/*",
-    "web"
+    "web",
+    "mobile"
   ],
   "devDependencies": {
     "@biomejs/biome": "2.6.6"

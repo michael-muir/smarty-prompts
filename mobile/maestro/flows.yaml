@@ -1,0 +1,33 @@
+# The phone app's core flow (issue 176): pair with a code, see the bot's chat, open the drawer and Settings.
+# Typing into the chat box isn't covered here: Maestro's text input doesn't reach the WebView's message box on the
+# Android emulator. Sending, replies and approvals run in three browser engines instead (web/e2e, #175).
+# Run with: maestro test -e GATEWAY=<address the device sees> -e CODE=<pairing code> mobile/maestro/flows.yaml
+appId: com.smartyprompts.app
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "Pair with your bots"
+    timeout: 30000
+- tapOn: "Server address"
+- waitForAnimationToEnd
+- inputText: ${GATEWAY}
+- tapOn: "Code"
+- waitForAnimationToEnd
+- inputText: ${CODE}
+# The keyboard covers the Pair button on Android (iOS has no reliable hideKeyboard, and the field leaves it clear).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn: "Pair"
+# Paired: the chat with the fake bot opens (its name is in the header).
+- extendedWaitUntil:
+    visible: "Nova"
+    timeout: 30000
+
+# The drawer and Settings.
+- tapOn: "Open menu"
+- tapOn: "Settings"
+- assertVisible: "General"

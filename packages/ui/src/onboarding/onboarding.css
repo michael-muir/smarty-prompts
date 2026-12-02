@@ -191,6 +191,8 @@
   .onboarding {
     padding: var(--space-8) var(--space-4) var(--space-6);
     overflow-x: hidden;
+    /* One column no wider than the screen: an auto column grows to its widest line. */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .onboarding-step,
