@@ -5,11 +5,13 @@ import type {
   BotActivity,
   BotTask,
   LibraryItem,
+  MemoryList,
   ProviderSummary,
   PublicBot,
   PublicConnector,
   PublicRoom,
   PublicRoutine,
+  Skill,
   TranscriptEntry,
   VaultDetails,
   VaultItem,
@@ -109,6 +111,60 @@ export const REVIEW_ACTIVITY: readonly BotActivity[] = [];
 export const REVIEW_MODELS = ["llama3.2", "llama3.1"];
 
 export const REVIEW_TEST: ProviderTest = { ok: true, models: [...REVIEW_MODELS] };
+
+/** Memory (issue 262): two of the main bot's, one shared, and Nova's memory turned off. */
+export const REVIEW_MEMORIES: MemoryList = {
+  memories: [
+    {
+      id: "m-tea",
+      botId: "smarty",
+      text: "Prefers short answers with the command first.",
+      createdAt: 1_764_000_000_000,
+      updatedAt: 1_764_300_000_000,
+    },
+    {
+      id: "m-repo",
+      botId: "shared",
+      text: "The main project uses npm and Node 23.",
+      createdAt: 1_764_000_000_000,
+      updatedAt: 1_764_200_000_000,
+    },
+    {
+      id: "m-deploy",
+      botId: "smarty",
+      text: "Releases go out on Fridays after the weekly check.",
+      createdAt: 1_764_000_000_000,
+      updatedAt: 1_764_100_000_000,
+    },
+  ],
+  off: ["nova"],
+};
+
+/** Skills (issue 262): three shared skills, as in the reference's list. */
+export const REVIEW_SKILLS: readonly Skill[] = [
+  {
+    slug: "release-notes",
+    name: "Release notes",
+    description: "Collects merged pull requests since the last tag into short release notes.",
+    instructions:
+      "1. List the merged pull requests since the last tag.\n2. Group them by area.\n3. Write one line each.",
+    updatedAt: 1_764_300_000_000,
+  },
+  {
+    slug: "weekly-report",
+    name: "Weekly report",
+    description: "Sums up the week's work from the chat and the files changed.",
+    instructions: "1. Read this week's chats.\n2. Note what changed.\n3. Write five bullet points.",
+    updatedAt: 1_764_200_000_000,
+  },
+  {
+    slug: "inbox-triage",
+    name: "Inbox triage",
+    description: "Sorts new files in the inbox folder and flags anything urgent.",
+    instructions: "1. List new files.\n2. Move each to its folder.\n3. Flag anything urgent.",
+    updatedAt: 1_764_100_000_000,
+  },
+];
 
 /** Routines (issue 33): the main bot's two, and one of Nova's. Times are in the week after "now". */
 const day = 86_400_000;
@@ -928,6 +984,28 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Routines" }],
     start: chatStart,
     until: ".routine-list",
+  },
+  {
+    id: "settings-memory",
+    title: "Settings, Memory",
+    reference: null,
+    note: "Issue 262, our own design: memory on or off per bot, and what the bots remember, to edit, share or delete.",
+    onboarded: true,
+    entries: [],
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Memory" }],
+    start: chatStart,
+    until: ".memory-list",
+  },
+  {
+    id: "settings-skills",
+    title: "Settings, Skills",
+    reference: "27-skills.png",
+    note: "Issue 262: the shared skills as a searchable list with actions, like the reference's Connect Apps list.",
+    onboarded: true,
+    entries: [],
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Skills" }],
+    start: chatStart,
+    until: ".skill-list",
   },
   {
     id: "settings-apps",

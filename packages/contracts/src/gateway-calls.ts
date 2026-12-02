@@ -40,6 +40,9 @@ import type {
   LocalExecution,
   LocalGrants,
   LocalStatus,
+  Memory,
+  MemoryChange,
+  MemoryList,
   ModelRoles,
   NewBot,
   NewConnector,
@@ -53,7 +56,10 @@ import type {
   PublicRoutine,
   RoomChange,
   RoutineChange,
+  Skill,
   SkillDraft,
+  SkillInput,
+  SkillSummary,
   TaskState,
   TeachInfo,
   TranscriptEntry,
@@ -145,6 +151,16 @@ export interface Calls {
   /** A bot's tasks and to-dos (#259, #263), and marking one done (or open again, or cancelled). */
   listTasks: { args: [botId: string]; result: BotTask[] };
   setTaskState: { args: [botId: string, taskId: string, state: TaskState]; result: BotTask };
+  /** Memory (#256, #262): every memory, edits, sharing, deleting, and turning it off per bot. */
+  listMemories: { args: []; result: MemoryList };
+  updateMemory: { args: [id: string, change: MemoryChange]; result: Memory };
+  deleteMemory: { args: [id: string]; result: undefined };
+  setBotMemory: { args: [botId: string, enabled: boolean]; result: undefined };
+  /** Skills (#257, #262): the shared library, read, edited and deleted. */
+  listSkills: { args: []; result: SkillSummary[] };
+  getSkill: { args: [slug: string]; result: Skill };
+  updateSkill: { args: [slug: string, draft: SkillInput]; result: Skill };
+  deleteSkill: { args: [slug: string]; result: undefined };
   /** The live view is open: the computer isn't idle. */
   touchBotComputer: { args: [botId: string]; result: undefined };
   /** How long an idle computer waits before it sleeps. */

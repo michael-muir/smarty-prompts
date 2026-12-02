@@ -17,7 +17,7 @@ import {
 import type { ScreenFrames, WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import type { AppSettings } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
-import type { ApprovalMode, ModelRoles } from "../../../server/src/types.ts";
+import type { ApprovalMode, MemoryChange, ModelRoles, SkillInput } from "../../../server/src/types.ts";
 import {
   type ApprovalDecision,
   type CardAnswerIn,
@@ -321,6 +321,16 @@ function isRoutineChange(v: unknown): v is RoutineChange {
 const isNonce = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
 const isCursor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -1;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A memory edit (#262): text and sharing only; the gateway checks the text for secrets. */
+const isMemoryChange = (v: unknown): v is MemoryChange =>
+  isRecord(v) &&
+  Object.keys(v).every((k) => k === "text" || k === "shared") &&
+  optional(isText(1_000))(v.text) &&
+  (v.shared === undefined || v.shared === true);
+
+const isSkillInput = (v: unknown): v is SkillInput =>
+  isRecord(v) && isText(80)(v.name) && isText(300)(v.description) && isText(50_000)(v.instructions);
 const optional =
   <T>(check: (v: unknown) => v is T) =>
   (v: unknown): v is T | undefined =>
@@ -574,6 +584,14 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   listTasks: (a): a is [string] => a.length === 1 && isId(a[0]),
   setTaskState: (a): a is [string, string, TaskState] =>
     a.length === 3 && isId(a[0]) && isId(a[1]) && (TASK_STATES as readonly unknown[]).includes(a[2]),
+  listMemories: (a): a is [] => a.length === 0,
+  updateMemory: (a): a is [string, MemoryChange] => a.length === 2 && isId(a[0]) && isMemoryChange(a[1]),
+  deleteMemory: (a): a is [string] => a.length === 1 && isId(a[0]),
+  setBotMemory: (a): a is [string, boolean] => a.length === 2 && isId(a[0]) && isBoolean(a[1]),
+  listSkills: (a): a is [] => a.length === 0,
+  getSkill: (a): a is [string] => a.length === 1 && isId(a[0]),
+  updateSkill: (a): a is [string, SkillInput] => a.length === 2 && isId(a[0]) && isSkillInput(a[1]),
+  deleteSkill: (a): a is [string] => a.length === 1 && isId(a[0]),
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,

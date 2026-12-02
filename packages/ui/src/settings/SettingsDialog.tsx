@@ -12,6 +12,8 @@ export type SettingsPage =
   | "apps"
   | "vault"
   | "routines"
+  | "memory"
+  | "skills"
   | "voice"
   | "usage"
   | "updates";
@@ -113,6 +115,33 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
     ),
   },
   {
+    id: "memory",
+    label: "Memory",
+    icon: (
+      <path
+        d="M6 2.5a2.5 2.5 0 00-2.5 2.5 2.5 2.5 0 00-1 4.3A2.5 2.5 0 006 13.5h.5V2.5zM10 2.5a2.5 2.5 0 012.5 2.5 2.5 2.5 0 011 4.3A2.5 2.5 0 0110 13.5h-.5V2.5z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
+    id: "skills",
+    label: "Skills",
+    icon: (
+      <path
+        d="M3.5 2.5h6l3 3v8h-9zM9.5 2.5v3h3M5.5 8.5h5M5.5 11h3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
     id: "voice",
     label: "Voice",
     icon: (
@@ -154,7 +183,10 @@ export function SettingsDialog({
   onClose,
   children,
   voice = false,
+  knowledge = false,
 }: {
+  /** The gateway keeps memory and skills (issue 262): only then are there Memory and Skills pages. */
+  knowledge?: boolean;
   /** Voice chat is on here (#36): only then is there a Voice page. */
   voice?: boolean;
   page: SettingsPage;
@@ -215,7 +247,9 @@ export function SettingsDialog({
         onKeyDown={onKeyDown}
       >
         <nav className="settings-nav" aria-label="Settings pages">
-          {PAGES.filter((p) => voice || p.id !== "voice").map((p) => (
+          {PAGES.filter(
+            (p) => (voice || p.id !== "voice") && (knowledge || (p.id !== "memory" && p.id !== "skills")),
+          ).map((p) => (
             <button
               key={p.id}
               type="button"

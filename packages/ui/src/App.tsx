@@ -42,10 +42,12 @@ import { RoomDialog } from "./rooms/RoomDialog.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { ConnectorsPage } from "./settings/ConnectorsPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
+import { MemoryPage } from "./settings/MemoryPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
 import { PermissionsPage } from "./settings/PermissionsPage.tsx";
 import { RoutinesPage } from "./settings/RoutinesPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
+import { SkillsPage, useKnowledge } from "./settings/SkillsPage.tsx";
 import { UpdatesPage } from "./settings/UpdatesPage.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
 import { VaultPage } from "./settings/VaultPage.tsx";
@@ -135,6 +137,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState<{ page: SettingsPage; botId?: string }>();
   // Settings › Voice is there only when voice chat works here (#36).
   const voiceOn = useVoice() !== undefined;
+  const knowledgeOn = useKnowledge();
   const pill = useRef<HTMLButtonElement>(null);
   // The latest values, for the activity listener, which outlives renders.
   const selectedNow = useRef(selected);
@@ -727,6 +730,7 @@ export function App() {
         <SettingsDialog
           page={settingsOpen.page}
           voice={voiceOn}
+          knowledge={knowledgeOn}
           onPage={(page) => setSettingsOpen((open) => ({ ...open, page }))}
           onClose={() => {
             setSettingsOpen(undefined);
@@ -750,6 +754,10 @@ export function App() {
             <VaultPage bots={bots} />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
+          ) : settingsOpen.page === "memory" ? (
+            <MemoryPage bots={bots} />
+          ) : settingsOpen.page === "skills" ? (
+            <SkillsPage />
           ) : settingsOpen.page === "voice" ? (
             <VoicePage />
           ) : settingsOpen.page === "usage" ? (
