@@ -26,8 +26,15 @@ adb shell chown -R "$uid:$uid" "$prefs"
 adb shell chmod 771 "$prefs"
 adb shell chmod 660 "$prefs/MainPreferences.xml"
 adb shell restorecon -R "/data/data/$pkg" || true
+adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS || true
+# A newly installed app gets no broadcasts until it has been opened once.
+adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+sleep 5
+adb shell input keyevent KEYCODE_HOME
 
 adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+# The permission dialog is the system's; the flow checks the notification, not the dialog.
+adb shell pm grant com.smartyprompts.app android.permission.POST_NOTIFICATIONS
 maestro test --debug-output maestro-debug \
   -e GATEWAY=http://127.0.0.1:8788 -e CODE="$CODE" -e TOKEN="$GATEWAY_TOKEN" \
   mobile/maestro/flows.yaml
