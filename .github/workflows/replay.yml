@@ -1,0 +1,47 @@
+# Computer replay (#178, VR-6): a scripted agent drives a real bot computer (the shared desktop image with Chromium)
+# through the screen and browser tools, against a fixture site inside the sandbox; checked by screenshot and file
+# state. Nightly, from the Run workflow button, and when a pull request changes it. Screenshots are uploaded.
+name: replay
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/replay.yml"
+      - "server/test/replay/**"
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replay-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  replay:
+    name: Computer replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install the gateway
+        run: npm --prefix server ci
+      - name: Replay
+        env:
+          REPLAY_COMPUTER: "1"
+          REPLAY_ARTIFACTS: ${{ github.workspace }}/replay-artifacts
+        run: npm --prefix server run test:replay
+      - name: Upload screenshots and results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: computer-replay
+          path: replay-artifacts
+          if-no-files-found: warn
