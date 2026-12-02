@@ -194,7 +194,8 @@ export class Gateway {
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
   private modelRoles: RolesStore | undefined;
-  private connectors: ConnectorHub | undefined;
+  /** Every source of connected apps a run gets tools from (#171-#173), or just the connector hub. */
+  private connectors: Pick<ConnectorHub, "prepare"> | undefined;
   private vault: VaultStore | undefined;
   private rooms: RoomStore | undefined;
   /** Rooms answering now (#37): one user message's queue of turns each. */
@@ -226,7 +227,7 @@ export class Gateway {
   }
 
   /** Connected apps (#34): each run gets the tools of the bot's apps that are ready. */
-  useConnectors(hub: ConnectorHub): void {
+  useConnectors(hub: Pick<ConnectorHub, "prepare">): void {
     this.connectors = hub;
   }
 

@@ -40,6 +40,15 @@
 //   POST  /bots/:id/entries/:entryId/feedback  {vote}      -> 200 {feedback}; vote "up", "down" or null; bot replies
 //   POST  /bots/:id/approvals/:entryId   {allow, reason?}
 //
+// Integrations (#171-#173), see integrations/routes.ts:
+//   GET   /integrations/catalog?q=       every source's apps, each with its source
+//   GET   /integrations/sources          the sources, and whether Composio and Pipedream have keys
+//   GET   /integrations/connections      API sources and catalog connections, with allowed bots
+//   POST  /integrations/connect          {app, account} -> the ConnectStep; 400 with why not
+//   DELETE /integrations/connections/:provider/:id                -> 204
+//   PUT   /integrations/connections/:provider/:id/bots {bots | null}
+//   PUT   /integrations/keys/composio    {key}; PUT /integrations/keys/pipedream {clientId, clientSecret, projectId,
+//                                         environment}; DELETE either -> 204. Keys are never sent back.
 // Routines (#33). The webhooks themselves are on a listener of their own (createWebhookServer, below).
 //   GET   /routines                      every bot's routines
 //   GET   /bots/:id/routines             one bot's routines
@@ -108,6 +117,7 @@ import {
   BotRuleError,
   type Gateway,
 } from "./gateway.ts";
+import { type IntegrationRouteDeps, integrationRoute } from "./integrations/routes.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
@@ -204,6 +214,8 @@ export interface HttpDeps {
   webhookBase?: () => string | undefined;
   /** Connected apps (#34). */
   connectors?: { store: ConnectorStore; hub: ConnectorHub };
+  /** Every source of connected apps, for the /integrations routes (#171-#173). */
+  integrations?: Omit<IntegrationRouteDeps, "isBot">;
   /** The vault (#35). */
   vault?: VaultStore;
   /** The web app's build, served at / (#159). */
@@ -340,6 +352,23 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     return send(res, 200, d.computerStatus ?? { mode: "folder", reason: "containers aren't set up" });
   }
   if (parts[0] === "providers") return handleProviders(req, res, parts, method, d);
+  if (parts[0] === "integrations") {
+    if (!d.integrations) return send(res, 404, { error: "There are no integrations here." });
+    const r = await integrationRoute(
+      { ...d.integrations, isBot: (id) => d.bots.get(id) !== undefined },
+      method,
+      parts.slice(1),
+      url.searchParams,
+      () => readJson(req),
+      AbortSignal.timeout(60_000),
+    );
+    if (!r) return send(res, 404, { error: "Not found" });
+    if (r.status === 204) {
+      res.writeHead(204).end();
+      return;
+    }
+    return send(res, r.status, r.body);
+  }
   if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
     const q = url.searchParams.get("q") ?? "";

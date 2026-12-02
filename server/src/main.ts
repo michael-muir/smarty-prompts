@@ -13,6 +13,10 @@ import { ContainerCli } from "./container/runtime.ts";
 import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
 import { BotBusyError, Gateway } from "./gateway.ts";
 import { createHttpServer, createWebhookServer, listenForWebhooks } from "./http.ts";
+import { ApiSourceStore } from "./integrations/api-sources.ts";
+import { CatalogConnectionStore } from "./integrations/catalog-store.ts";
+import { integrationProviders } from "./integrations/index.ts";
+import { IntegrationRuns } from "./integrations/runs.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
 import { LocalExecutor } from "./local/executor.ts";
 import { LocalGate } from "./local/gate.ts";
@@ -172,8 +176,17 @@ const hub = new ConnectorHub({
   callbackBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   ...(process.env.npm_package_version ? { version: process.env.npm_package_version } : {}),
 });
-gateway.useConnectors(hub);
 const connectors = { store: connectorStore, hub };
+// Every source of connected apps (#171-#173): runs get their tools through IntegrationProvider.
+const apiSources = new ApiSourceStore(dataDir, secretStore);
+const catalogConnections = new CatalogConnectionStore(dataDir);
+const integrations = {
+  providers: integrationProviders({ connectorStore, hub, apiSources, catalogConnections, secrets: secretStore }),
+  apiSources,
+  catalogConnections,
+  secrets: secretStore,
+};
+gateway.useConnectors(new IntegrationRuns([...integrations.providers.values()]));
 const webhooks = createWebhookServer({ routines, gateway, connectors });
 // The vault (#35): its secrets in the same store as bot secrets.
 const vault = new VaultStore(dataDir, secretStore);
@@ -212,6 +225,7 @@ const server = createHttpServer({
   local,
   routines,
   connectors,
+  integrations,
   vault,
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token,
