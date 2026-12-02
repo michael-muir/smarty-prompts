@@ -14,7 +14,7 @@ import {
   isLocalCard,
   type StreamEvent,
 } from "../../../packages/contracts/src/gateway-calls.ts";
-import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
+import type { ScreenFrames, WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import type { AppSettings } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type { ApprovalMode, ModelRoles } from "../../../server/src/types.ts";
@@ -38,6 +38,7 @@ import {
   type ProviderId,
   type RoomChange,
   type RoutineChange,
+  type SkillDraft,
   SLEEP_CHOICES,
   TOOL_PERMISSIONS,
   VAULT_KINDS,
@@ -94,6 +95,12 @@ export const CHANNELS = {
   fullScreen: "window:full-screen",
   /** Where the bots run (issue 161): this computer, or a server signed in to; the app restarts after. */
   whereChoose: "where:choose",
+  /** Teach a task (#261): start and stop recording the screen, and delete the recording. */
+  teachStart: "teach:start",
+  teachStop: "teach:stop",
+  teachDiscard: "teach:discard",
+  /** main → renderer: the recording ended without the app asking (Stop on the indicator, the time limit). */
+  teachStopped: "teach:stopped",
 } as const;
 
 /** One checked call, with the name and arguments tied together. */
@@ -140,6 +147,13 @@ export interface DesktopApi {
   onFullScreen(listener: (fullScreen: boolean) => void): () => void;
   /** Chooses where the bots run; on success the app restarts with it. */
   chooseWhere(choice: WhereChoice): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Teach a task (#261): recording the screen, kept in a temp folder until discarded. */
+  teach: {
+    start(): Promise<void>;
+    stop(): Promise<ScreenFrames>;
+    discard(): Promise<void>;
+    onStopped(listener: () => void): () => void;
+  };
 }
 
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -363,6 +377,20 @@ const isShortString = (v: unknown): v is string => isString(v) && v.length > 0 &
 /** Audio for the gateway (#36): bytes, at most what it takes (25 MB). */
 const isAudio = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= 25_000_000;
 const isAudioType = (v: unknown): v is string => isString(v) && /^audio\/[\w.+-]{1,40}$/.test(v);
+/** A recording's frames for drafting a skill (#261): up to 16 images of at most 4 MB each. */
+const isFrames = (v: unknown): v is Uint8Array[] =>
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.length <= 16 &&
+  v.every((f) => f instanceof Uint8Array && f.length > 0 && f.length <= 4_000_000);
+/** A reviewed skill (#261); the gateway checks it in full. */
+const isSkillDraft = (v: unknown): v is SkillDraft =>
+  isRecord(v) &&
+  isText(64)(v.name) &&
+  isText(300)(v.description) &&
+  Array.isArray(v.steps) &&
+  v.steps.length <= 30 &&
+  v.steps.every(isText(500));
 /** A local speech engine's address (#36). */
 const isEngineUrl = (v: unknown): v is string => isString(v) && v.length <= 500 && /^https?:\/\/\S+$/.test(v);
 const isSpeed = (v: unknown): v is number => typeof v === "number" && v >= 0.5 && v <= 2;
@@ -567,6 +595,18 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   voiceTurn: (a): a is [string, Uint8Array, string, string?] =>
     a.length >= 3 && a.length <= 4 && isId(a[0]) && isAudio(a[1]) && isAudioType(a[2]) && optional(isShortString)(a[3]),
   modelRoles: (a): a is [] => a.length === 0,
+  teachInfo: (a): a is [string] => a.length === 1 && isId(a[0]),
+  teachDraft: (a): a is [string, Uint8Array[], string, number, string?] =>
+    a.length >= 4 &&
+    a.length <= 5 &&
+    isId(a[0]) &&
+    isFrames(a[1]) &&
+    (a[2] === "image/jpeg" || a[2] === "image/png") &&
+    typeof a[3] === "number" &&
+    Number.isFinite(a[3]) &&
+    a[3] >= 0 &&
+    optional(isText(2000))(a[4]),
+  teachSave: (a): a is [string, SkillDraft] => a.length === 2 && isId(a[0]) && isSkillDraft(a[1]),
   integrationSources: (a): a is [] => a.length === 0,
   integrationCatalog: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,
   integrationConnections: (a): a is [] => a.length === 0,

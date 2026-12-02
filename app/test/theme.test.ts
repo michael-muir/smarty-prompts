@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { INDICATOR_TOKENS, indicatorHtml } from "../src/main/teach-pill.ts";
 import { WINDOW_BACKGROUND } from "../src/main/window-theme.ts";
 
 const css = readFileSync(new URL("../../packages/ui/src/theme/tokens.css", import.meta.url), "utf8");
@@ -154,4 +155,18 @@ test("light theme: a white bot turns black with white eyes, readable on every li
     false,
     "dark mode keeps the white bot white",
   );
+});
+
+test("the teach recording pill (#261) uses tokens.css's dark values and respects reduced motion", () => {
+  const value = (name: string) => dark.get(name)?.split(" /*")[0]?.trim();
+  assert.equal(INDICATOR_TOKENS.surface, value("--color-surface"));
+  assert.equal(INDICATOR_TOKENS.text, value("--color-text"));
+  assert.equal(INDICATOR_TOKENS.line, value("--color-line-strong"));
+  assert.equal(INDICATOR_TOKENS.danger, value("--color-danger"));
+  assert.equal(INDICATOR_TOKENS.focus, value("--color-focus-ring"));
+  assert.equal(INDICATOR_TOKENS.radius, value("--radius-composer"));
+  const html = indicatorHtml();
+  assert.match(html, /prefers-reduced-motion:reduce/);
+  assert.match(html, /:focus-visible/);
+  assert.match(html, /default-src 'none'/);
 });

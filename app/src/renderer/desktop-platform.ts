@@ -21,5 +21,14 @@ export function desktopPlatform(api: DesktopApi): Platform {
     where: { choose: (choice) => api.chooseWhere(choice) },
     // Mic and playback for voice chat (#36), in the page itself; the main process allows the mic for this page only.
     audio: browserAudio(),
+    // Teach a task (#261): the main process records, shows the indicator and keeps the frames until discarded.
+    recordScreen: async () => {
+      await api.teach.start();
+      return {
+        onStopped: (listener) => api.teach.onStopped(listener),
+        stop: () => api.teach.stop(),
+        discard: () => api.teach.discard(),
+      };
+    },
   };
 }

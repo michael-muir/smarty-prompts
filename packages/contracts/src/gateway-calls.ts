@@ -51,6 +51,8 @@ import type {
   PublicRoutine,
   RoomChange,
   RoutineChange,
+  SkillDraft,
+  TeachInfo,
   TranscriptEntry,
   VaultDetails,
   VaultInput,
@@ -170,6 +172,13 @@ export interface Calls {
   speak: { args: [text: string, botId?: string, voice?: string, speed?: number]; result: SpokenAudio };
   /** The audio is transcribed and sent as a normal message; its entry id comes back. */
   voiceTurn: { args: [botId: string, audio: Uint8Array, mimeType: string, language?: string]; result: VoiceTurnResult };
+  /** Teach a task (#261): who sees the frames, a draft from them, and saving the reviewed skill. */
+  teachInfo: { args: [botId: string]; result: TeachInfo };
+  teachDraft: {
+    args: [botId: string, frames: Uint8Array[], mimeType: string, seconds: number, note?: string];
+    result: { draft: SkillDraft; model: string };
+  };
+  teachSave: { args: [botId: string, skill: SkillDraft]; result: { name: string } };
   modelRoles: { args: []; result: AccountRoles };
   setModelRoles: {
     args: [change: { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }];

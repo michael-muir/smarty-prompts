@@ -55,6 +55,19 @@ function fakeApi(log: unknown[][]): DesktopApi {
       listener(true);
       return stop;
     },
+    teach: {
+      start: async () => {
+        log.push(["teach:start"]);
+      },
+      stop: async () => ({ frames: [new Uint8Array([1])], mimeType: "image/jpeg", seconds: 2 }),
+      discard: async () => {
+        log.push(["teach:discard"]);
+      },
+      onStopped: (listener) => {
+        listener();
+        return stop;
+      },
+    },
   };
 }
 
@@ -104,4 +117,19 @@ test("desktop platform: version, ready, settings, updates and the window are the
   assert.ok(p.where, "the desktop chooses where bots run");
   assert.deepEqual(await p.where.choose({ kind: "local" }), { ok: true });
   assert.deepEqual(log, [["ready", 3], ["check"], ["where", "local"]]);
+});
+
+test("desktop platform: recording the screen goes to the main process, and discard deletes it (#261)", async () => {
+  const log: unknown[][] = [];
+  const p = desktopPlatform(fakeApi(log));
+  assert.ok(p.recordScreen, "the desktop records the screen");
+  const rec = await p.recordScreen();
+  let stopped = false;
+  rec.onStopped(() => {
+    stopped = true;
+  })();
+  assert.equal(stopped, true);
+  assert.deepEqual(await rec.stop(), { frames: [new Uint8Array([1])], mimeType: "image/jpeg", seconds: 2 });
+  await rec.discard();
+  assert.deepEqual(log, [["teach:start"], ["stop"], ["teach:discard"]]);
 });

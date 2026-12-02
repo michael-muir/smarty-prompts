@@ -246,3 +246,22 @@ test("ipc: voice settings calls are checked", () => {
   bad("setVoiceKey", [""]);
   ok("removeVoiceKey", []);
 });
+
+test("ipc: teach calls are checked (frames, type, length, the reviewed skill) (#261)", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  const frame = new Uint8Array([1, 2, 3]);
+  ok("teachInfo", ["nova"]);
+  bad("teachInfo", [""]);
+  ok("teachDraft", ["nova", [frame, frame], "image/jpeg", 12]);
+  ok("teachDraft", ["nova", [frame], "image/png", 0, "my weekly report"]);
+  bad("teachDraft", ["nova", [], "image/jpeg", 1]);
+  bad("teachDraft", ["nova", Array(17).fill(frame), "image/jpeg", 1]);
+  bad("teachDraft", ["nova", ["text"], "image/jpeg", 1]);
+  bad("teachDraft", ["nova", [frame], "image/gif", 1]);
+  bad("teachDraft", ["nova", [frame], "image/jpeg", -1]);
+  bad("teachDraft", ["nova", [frame], "image/jpeg", 1, "x".repeat(2001)]);
+  ok("teachSave", ["nova", { name: "weekly-report", description: "Sends it.", steps: ["Open", "Send"] }]);
+  bad("teachSave", ["nova", { name: "x", description: "y", steps: "one" }]);
+  bad("teachSave", ["nova", { name: "x", description: "y", steps: Array(31).fill("s") }]);
+});

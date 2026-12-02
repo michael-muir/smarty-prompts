@@ -1066,3 +1066,14 @@ export interface LibraryAccess {
   save(input: NewLibraryItem): LibraryItem;
   list(): LibraryItem[];
 }
+
+/** A skill drafted from a screen recording (#261), for the person to review before it is saved. */
+export interface SkillDraft {
+  /** A slug: lowercase letters, digits and hyphens. */
+  name: string;
+  description: string;
+  steps: string[];
+}
+
+/** Which model would see a recording's frames (#261), or why none can. */
+export type TeachInfo = { model: string } | { model: null; reason: string };

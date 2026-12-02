@@ -1,6 +1,6 @@
 // Desktop app entry point: starts or attaches to the gateway, opens the window, wires IPC, and runs the
 // `--smoke` check used by CI.
-import { hostname } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -27,6 +27,8 @@ import { runtimeFor } from "./runtime-paths.ts";
 import { checkServerUrl, DeviceTokenStore, parsePairLink, redeemCode, signIn } from "./server-connect.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
+import { captureScreen, electronIndicator } from "./teach-indicator.ts";
+import { TeachRecorder } from "./teach-recorder.ts";
 import type { UpdateController } from "./update-controller.ts";
 import { createUpdates } from "./updates.ts";
 import { windowBackground } from "./window-theme.ts";
@@ -350,8 +352,19 @@ async function exitSmoke(code: number, line: string) {
   app.exit(code);
 }
 
+// Teach a task (#261): one recording at a time, its frames in a temp folder until the app discards them.
+const teachRecorder = new TeachRecorder({
+  capture: captureScreen,
+  indicator: electronIndicator(),
+  tempDir: tmpdir(),
+  onStopped: () => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(CHANNELS.teachStopped);
+  },
+});
+
 registerIpc({
   gateway,
+  teach: teachRecorder,
   local: {
     grants: new GrantStore(localDataDir),
     approve: (note) => helper?.approve(note) ?? false,
@@ -429,6 +442,7 @@ app.on("window-all-closed", () => {
 
 // Stop the gateway we started before quitting, once.
 app.on("will-quit", (event) => {
+  teachRecorder.discard().catch((err: unknown) => console.error("Couldn't delete the teach recording", err));
   if (!quitting) {
     quitting = true;
     // Stopping the gateway can take seconds; a launch meanwhile must start fresh, not hand over to this one.
