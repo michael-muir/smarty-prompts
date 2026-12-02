@@ -1,0 +1,129 @@
+/* Teach a task (issue 264): the composer's + button, the teach dialog, the recording bar. Tokens only. */
+
+/* With the + button the composer starts with it, as in reference/screens/09-composer-menu.png. */
+.composer:has(.composer-plus) {
+  padding-left: var(--space-1-5);
+}
+
+.composer-plus {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-fill-strong);
+  color: var(--color-icon);
+  cursor: pointer;
+}
+
+.composer-plus:hover,
+.composer-plus[aria-expanded="true"] {
+  background: var(--color-fill-stronger);
+  color: var(--color-text);
+}
+
+.composer-plus .icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+/* The record dot in the menu and the bar. */
+.teach-record-icon {
+  fill: var(--color-danger);
+  stroke: none;
+}
+
+/* Over .confirm-dialog's width: the review card needs room for its steps. */
+.confirm-dialog.teach-dialog {
+  width: min(var(--size-teach-dialog-w), 100%);
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.teach-privacy {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-fill);
+}
+
+.teach-label {
+  display: block;
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+}
+
+.teach-optional {
+  color: var(--color-text-tertiary);
+}
+
+.teach-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--size-control-sm);
+  margin: 0 0 var(--space-3);
+  padding: 0 var(--space-2-5);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-fill);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.teach-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.teach-steps {
+  height: auto;
+  padding: var(--space-2) var(--space-2-5);
+  line-height: var(--text-sm--line-height);
+  resize: vertical;
+}
+
+/* While recording: a small bar at the top of the window instead of the dialog. */
+.teach-bar {
+  position: fixed;
+  top: var(--space-3);
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3-5);
+  border: var(--size-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-composer);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-menu);
+  font-size: var(--text-sm);
+  transform: translateX(-50%);
+}
+
+.teach-dot {
+  width: var(--size-icon-xs);
+  height: var(--size-icon-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-danger);
+}
+
+.teach-time {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .teach-dot {
+    animation: teach-pulse var(--duration-shimmer) var(--ease-in-out) infinite;
+  }
+}
+
+@keyframes teach-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

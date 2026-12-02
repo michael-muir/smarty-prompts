@@ -24,6 +24,8 @@ import {
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_SANDBOXES,
+  REVIEW_TEACH_DRAFT,
+  REVIEW_TEACH_INFO,
   REVIEW_TEST,
   REVIEW_VAULT,
   REVIEW_VAULT_DETAILS,
@@ -32,6 +34,7 @@ import {
   type ReviewScene,
   type ReviewStep,
   SCENES,
+  TEACH_SCENES,
 } from "./review-fixtures.ts";
 import { windowBackground } from "./window-theme.ts";
 
@@ -89,6 +92,11 @@ function answer(name: string, args: readonly unknown[]): unknown {
     if (scene.id === "bot-sandbox" || scene.id === "settings-sandboxes") return REVIEW_SANDBOXES;
     else throw new Error("There are no sandboxes here.");
   if (name === "botSandbox") return "docker";
+  // Only the teach scenes can teach (#264): elsewhere the composer has no + button, so earlier captures don't change.
+  if (name === "teachInfo")
+    if (TEACH_SCENES.includes(scene.id)) return REVIEW_TEACH_INFO;
+    else throw new Error("Teaching tasks isn't available here.");
+  if (name === "teachDraft") return REVIEW_TEACH_DRAFT;
   // Only the integrations scene shows them: elsewhere the section stays empty, so earlier captures don't change.
   if (name === "integrationSources")
     return scene.id === "settings-integrations" ? REVIEW_INTEGRATION_SOURCES : undefined;
@@ -219,6 +227,11 @@ function registerFixtures(): void {
     else for (const entry of scene.entries) send({ kind: "entry", entry });
     send({ kind: "state", state: "live" });
   });
+
+  // Teach a task (#264): a pretend recording, one blank frame, nothing written to disk.
+  ipcMain.handle(CHANNELS.teachStart, () => {});
+  ipcMain.handle(CHANNELS.teachStop, () => ({ frames: [new Uint8Array([0])], mimeType: "image/jpeg", seconds: 42 }));
+  ipcMain.handle(CHANNELS.teachDiscard, () => {});
 
   ipcMain.on(CHANNELS.ready, () => {});
 }
