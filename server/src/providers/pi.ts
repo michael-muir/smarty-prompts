@@ -2,7 +2,14 @@
 // Tools, approvals and secret redaction are the gateway's own (shared with the built-in loop), so a bot behaves the
 // same whichever loop runs it.
 import { type AgentEvent, type AgentMessage, type AgentTool, runAgentLoop } from "@mariozechner/pi-agent-core";
-import { type Message, type ThinkingLevel, Type, type UserMessage } from "@mariozechner/pi-ai";
+import {
+  type ImageContent,
+  type Message,
+  type TextContent,
+  type ThinkingLevel,
+  Type,
+  type UserMessage,
+} from "@mariozechner/pi-ai";
 import { parseConnection, toPiModel } from "../agent/connections.ts";
 import { DEFAULT_MAX_STEPS, offeredTools, runShape, runToolCall, systemPrompt } from "../agent/loop.ts";
 import { fallbackStream, modelJudge, type ReadyModel } from "../agent/roles.ts";
@@ -219,7 +226,7 @@ export class PiProvider implements AgentProvider {
     const turn = ++this.turn;
     const shape = runShape(req);
     const all = offeredTools(this.tools, req, callbacks);
-    const wrap = (list: Tool[], top: boolean): AgentTool[] =>
+    const wrap = (list: Tool[], top: boolean, images: boolean): AgentTool[] =>
       list.map((tool) => {
         const spec = tool.specFor?.(shape) ?? tool.spec;
         return {
@@ -242,7 +249,16 @@ export class PiProvider implements AgentProvider {
             });
             // Pi reports a thrown error to the model as a failed tool result.
             if (result.isError) throw new Error(result.output);
-            return { content: [{ type: "text", text: result.output }], details: undefined };
+            const content: (TextContent | ImageContent)[] = [{ type: "text", text: result.output }];
+            // A screenshot goes to the model as an image when it can read one (#167).
+            if (images && result.image) {
+              content.push({
+                type: "image",
+                data: Buffer.from(result.image.data).toString("base64"),
+                mimeType: result.image.mimeType,
+              });
+            }
+            return { content, details: undefined };
           },
         };
       });
@@ -264,7 +280,7 @@ export class PiProvider implements AgentProvider {
                 "then reply with a short summary of what you did and what you saw.",
               ].join(" "),
               messages: [],
-              tools: wrap(screen, false),
+              tools: wrap(screen, false, computer.model.input.includes("image")),
             },
             {
               model: computer.model,
@@ -287,7 +303,7 @@ export class PiProvider implements AgentProvider {
     } else if (typeof computer === "string") {
       console.warn(`computer-use model unavailable: ${computer}`);
     }
-    const tools = wrap(offered, true);
+    const tools = wrap(offered, true, model.input.includes("image"));
 
     const prompt: UserMessage = { role: "user", content: req.prompt, timestamp: Date.now() };
     const maxSteps = this.opts.maxSteps ?? DEFAULT_MAX_STEPS;

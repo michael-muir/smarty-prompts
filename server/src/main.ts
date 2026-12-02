@@ -31,8 +31,10 @@ import { APNS_SECRET, FCM_SECRET } from "./push/types.ts";
 import { RoomStore } from "./rooms/store.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
-import { ControlLeases } from "./sandbox/desktop.ts";
+import { ControlLeases, SharedDesktop } from "./sandbox/desktop.ts";
+import { DockerSandboxProvider } from "./sandbox/docker.ts";
 import { ScreenGateway } from "./sandbox/screen.ts";
+import type { SandboxHandle } from "./sandbox/types.ts";
 import { WorkspaceStore } from "./sandbox/workspaces.ts";
 import {
   chooseSecretBackend,
@@ -214,6 +216,25 @@ const allowedOrigins = (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
   .filter(Boolean);
 // The screen gateway (#167): live views and Take control go through it, by capability, to the containers' desktops.
 const leases = new ControlLeases();
+// A container bot's runs get its screen and browser (#167, #169); Take control pauses the bot's actions.
+if (containers) {
+  const docker = new DockerSandboxProvider(containers, cli);
+  const desktop = new SharedDesktop(docker, leases);
+  gateway.useComputerTools((botId, sandbox, workspaceDir) => {
+    const handle: SandboxHandle = { botId, provider: docker.id, home: sandbox.home, workspaceDir, ref: sandbox };
+    return {
+      screen: {
+        screenshot: (signal) => desktop.screenshot(handle, signal),
+        act: (actions, signal) => desktop.act(handle, actions, signal),
+      },
+      browser: {
+        navigate: (url, signal) => docker.pageBrowser.navigate(handle, url, signal),
+        snapshot: (signal) => docker.pageBrowser.snapshot(handle, signal),
+        act: (action, signal) => docker.pageBrowser.act(handle, action, signal),
+      },
+    };
+  });
+}
 const screen = containers
   ? {
       leases,

@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
+import { browserToolsFor } from "../tools/browser.ts";
 import {
   connectorTools,
   defaultTools,
@@ -14,6 +15,8 @@ import {
   vaultTools,
 } from "../tools/index.ts";
 import { type ApprovalPolicy, defaultPolicy } from "../tools/policy.ts";
+import { screenToolsFor } from "../tools/screen.ts";
+import type { ToolImage } from "../tools/types.ts";
 import type {
   AgentProvider,
   CardRequest,
@@ -164,7 +167,9 @@ export class LoopProvider implements AgentProvider {
         // Run each tool call in order and give the results back to the model.
         for (const call of calls) {
           if (req.signal.aborted) return interrupted(save, sessionId);
-          messages.push(await runToolCall(call, offered, req, cb));
+          // This loop's model APIs take text results only, and images aren't kept in sessions.
+          const { image: _image, ...message } = await runToolCall(call, offered, req, cb);
+          messages.push(message);
         }
         save();
       }
@@ -194,10 +199,14 @@ export function offeredTools(own: Iterable<Tool>, req: RunRequest, cb: RunCallba
     ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
     ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
     ...(req.room ? roomTools(req.room) : []),
+    // The bot's own desktop and browser, when its computer has them (#167, #169).
+    ...(req.computer?.screen ? screenToolsFor(req.computer.screen) : []),
+    ...(req.computer?.browser ? browserToolsFor(req.computer.browser) : []),
   ];
 }
 
-export type ToolResultMessage = Extract<ChatMessage, { role: "tool" }>;
+/** A tool's result for the loop; `image` is for models that read images and is never saved in a session. */
+export type ToolResultMessage = Extract<ChatMessage, { role: "tool" }> & { image?: ToolImage };
 
 /**
  * Runs one tool call for a run: emits its status, passes the approval policy (#164), and returns the
@@ -264,7 +273,7 @@ export async function runToolCall(
       ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
     });
     cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
-    return result(r.output, !r.ok);
+    return { ...result(r.output, !r.ok), ...(r.image ? { image: r.image } : {}) };
   } catch (err) {
     cb.emit({ type: "tool_end", toolUseId: call.id, ok: false });
     const prefix = err instanceof ToolInputError ? "Invalid input" : "Error";

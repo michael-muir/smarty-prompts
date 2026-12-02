@@ -1,14 +1,10 @@
 // The shared desktop (#167, TRD §2.6): a bot sees and works its sandbox's screen through `exec`, whatever provider
 // runs it, and the person's Take control pauses that until Hand back.
+import type { ScreenAction } from "../types.ts";
 import type { ExecSink, SandboxHandle, SandboxProvider } from "./types.ts";
 
-export type ScreenAction =
-  | { kind: "click"; x: number; y: number; button?: "left" | "right" | "middle"; double?: boolean }
-  | { kind: "move"; x: number; y: number }
-  | { kind: "type"; text: string }
-  | { kind: "key"; keys: string }
-  | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
-  | { kind: "drag"; from: readonly [number, number]; to: readonly [number, number] };
+// The shared contract lives in types.ts; re-exported for the sandbox code that names it here.
+export type { ScreenAction };
 
 /** The shared image's screen (container/box/desktop.sh). */
 export const SCREEN = { width: 1280, height: 800, display: ":1" } as const;

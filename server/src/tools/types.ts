@@ -46,9 +46,16 @@ export interface RunShape {
   routines?: boolean;
 }
 
+export interface ToolImage {
+  data: Uint8Array;
+  mimeType: "image/png";
+}
+
 export interface ToolResult {
   ok: boolean;
   output: string;
+  /** A picture for models that can read images (a screenshot); the output still says what it is. */
+  image?: ToolImage;
 }
 
 export interface Tool {
