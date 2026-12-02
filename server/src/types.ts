@@ -56,6 +56,14 @@ export type EntryBody =
    * fresh, a provider switch), so nothing before it is in the bot's memory.
    */
   | { kind: "notice"; text: string; reset?: true }
+  /** What a helper (a subagent, #260) the bot started came back with: its summary, or what went wrong. */
+  | {
+      kind: "subagent_result";
+      goal: string;
+      tools: string[];
+      state: SubagentResult["state"];
+      summary: string;
+    }
   | {
       kind: "run";
       provider: ProviderId;
@@ -363,6 +371,10 @@ export interface RunRequest {
   library?: LibraryAccess;
   /** This bot's tasks and to-dos (#259). */
   tasks?: TaskAccess;
+  /** Starting helpers (#260): child runs with a goal and some of this run's tools. */
+  subagents?: SubagentAccess;
+  /** When set, the only tools this run is offered, by name (a helper's, #260). */
+  allowedTools?: readonly string[];
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   /** The bot's screen and browser (#167, #169), when its computer has a desktop. */
@@ -1122,4 +1134,17 @@ export interface TaskAccess {
   /** `ref` is the task's id or its exact title (any case). */
   update(ref: string, change: TaskChange): BotTask;
   list(): BotTask[];
+}
+
+// ---------- subagents (#260) ----------
+
+export interface SubagentResult {
+  state: "finished" | "failed" | "interrupted";
+  /** The helper's last reply, or what went wrong. */
+  summary: string;
+}
+
+/** A run's way to start helpers: a child run on the same bot with `tools` only, stopped with this run. */
+export interface SubagentAccess {
+  run(goal: string, tools: readonly string[], signal: AbortSignal): Promise<SubagentResult>;
 }

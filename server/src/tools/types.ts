@@ -13,6 +13,7 @@ import type {
   RunCallbacks,
   RunRemote,
   SandboxRef,
+  SubagentAccess,
   TaskAccess,
 } from "../types.ts";
 
@@ -37,6 +38,8 @@ export interface ToolContext {
   peers?: PeerAccess;
   /** The bot's tasks and to-dos (#259). */
   tasks?: TaskAccess;
+  /** Starting helpers (#260). */
+  subagents?: SubagentAccess;
   /** The bot's routines (#33), with the run's approval cards: each change asks the user. */
   routines?: { access: RoutineAccess; requestApproval: RunCallbacks["requestApproval"] };
   /** The bot's Library (#258). */
@@ -53,6 +56,8 @@ export interface RunShape {
   peers?: boolean;
   /** The run keeps the bot's tasks (#259). */
   tasks?: boolean;
+  /** The run can start helpers (#260). */
+  subagents?: boolean;
   /** The run can change the bot's routines (#33). */
   routines?: boolean;
   /** The run can save to the bot's Library (#258). */

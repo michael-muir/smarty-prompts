@@ -149,6 +149,8 @@ function line(name: string, e: TranscriptEntry): string[] {
       return [`[${clip(b.text, 300)}]`];
     case "run":
       return b.state === "running" ? ["(still working)"] : [];
+    case "subagent_result":
+      return [`[a helper ${b.state === "finished" ? "reported" : b.state}: ${clip(b.summary, 500)}]`];
   }
 }
 
