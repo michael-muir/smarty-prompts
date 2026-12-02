@@ -83,3 +83,13 @@ No runtime dependency: the web build ships only what `packages/ui` already uses.
 
 - WebKit on Linux CI is the slowest engine; the job gets 25 minutes and retries once on failure, reported as flaky.
 - Same-origin only: a web app on another origin isn't supported (and `GATEWAY_ALLOWED_ORIGINS` stays for tools).
+
+## As built
+
+- No new `GatewayClient` options: the web Platform hands the client a `fetch` that adds `X-SmartyPrompts: 1` and
+  `credentials: "same-origin"` (`sessionFetch`), which the client already accepts.
+- The update prompt reuses the UI's update pill: a waiting service worker is an update "ready", and Restart lets it
+  take over and reloads. The first worker taking control never reloads a page in use.
+- The service worker is `web/src/sw.ts`, type-stripped into `/sw.js` by a small Vite plugin that fills in the shell's
+  file list; its pure parts are tested with node:test.
+- The flows share one gateway and account, so they run one at a time (36 runs: 4 flows × 9 projects).

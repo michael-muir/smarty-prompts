@@ -1,6 +1,7 @@
 // Main-process side of the IPC contract: checks every message from the renderer, runs gateway calls, and relays
 // transcript streams to the window that opened them.
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
+import { CLIENT_CALLS } from "../../../packages/client/src/calls.ts";
 import { type GatewayClient, GatewayError } from "../../../packages/client/src/gateway-client.ts";
 import type { StreamState } from "../../../packages/client/src/subscribe.ts";
 import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
@@ -30,48 +31,7 @@ type Handlers = {
 const done = (p: Promise<void>): Promise<undefined> => p.then(() => undefined);
 
 const HANDLERS: Handlers = {
-  listBots: (c) => c.listBots(),
-  createBot: (c, [input]) => c.createBot(input),
-  updateBot: (c, [botId, patch]) => c.updateBot(botId, patch),
-  deleteBot: (c, [botId]) => done(c.deleteBot(botId)),
-  transcript: (c, [botId, since]) => c.transcript(botId, since),
-  sendMessage: (c, [botId, text, clientNonce, threadId, cardKinds]) =>
-    c.sendMessage(botId, text, clientNonce, threadId, cardKinds),
-  answerCard: (c, [botId, entryId, answer]) => done(c.answerCard(botId, entryId, answer)),
-  interrupt: (c, [botId]) => done(c.interrupt(botId)),
-  startFresh: (c, [botId]) => done(c.startFresh(botId)),
-  rollBack: (c, [botId, entryId]) => c.rollBack(botId, entryId),
-  resumeRun: (c, [botId, runId, cardKinds]) => done(c.resumeRun(botId, runId, cardKinds)),
-  react: (c, [botId, entryId, emoji, on]) => c.react(botId, entryId, emoji, on),
-  rate: (c, [botId, entryId, vote]) => done(c.rate(botId, entryId, vote)),
-  answerApproval: (c, [botId, entryId, decision]) => done(c.answerApproval(botId, entryId, decision)),
-  answerChoice: (c, [botId, entryId, answer]) => done(c.answerChoice(botId, entryId, answer)),
-  listProviders: (c) => c.listProviders(),
-  usage: (c, [days]) => c.usage(days),
-  computerStatus: (c) => c.computerStatus(),
-  botComputer: (c, [botId]) => c.botComputer(botId),
-  listConnectors: (c) => c.listConnectors(),
-  connectorCatalog: (c) => c.connectorCatalog(),
-  addConnector: (c, [input]) => c.addConnector(input),
-  updateConnector: (c, [id, change]) => c.updateConnector(id, change),
-  removeConnector: (c, [id]) => done(c.removeConnector(id)),
-  refreshConnector: (c, [id]) => c.refreshConnector(id),
-  // Group chats (#37).
-  listRooms: (c) => c.listRooms(),
-  createRoom: (c, [input]) => c.createRoom(input),
-  updateRoom: (c, [id, change]) => c.updateRoom(id, change),
-  deleteRoom: (c, [id]) => done(c.deleteRoom(id)),
-  sendRoomMessage: async (c, [id, text, nonce, kinds]) => (await c.sendRoomMessage(id, text, nonce, kinds)).entryId,
-  interruptRoom: (c, [id]) => done(c.interruptRoom(id)),
-  answerRoomApproval: (c, [id, entryId, decision]) => done(c.answerRoomApproval(id, entryId, decision)),
-  answerRoomChoice: (c, [id, entryId, answer]) => done(c.answerRoomChoice(id, entryId, answer)),
-  answerRoomCard: (c, [id, entryId, answer]) => done(c.answerRoomCard(id, entryId, answer)),
-  // The vault (#35): passed on as they are; nothing here logs them.
-  listVault: (c) => c.listVault(),
-  vaultItem: (c, [id]) => c.vaultItem(id),
-  addVaultItem: (c, [input]) => c.addVaultItem(input),
-  updateVaultItem: (c, [id, input]) => c.updateVaultItem(id, input),
-  removeVaultItem: (c, [id]) => done(c.removeVaultItem(id)),
+  ...CLIENT_CALLS,
   signInConnector: async (c, [id], d) => {
     const r = await c.signInConnector(id);
     if (!("authorizeUrl" in r)) return { ready: true };
@@ -80,18 +40,6 @@ const HANDLERS: Handlers = {
     await d.openExternal(r.authorizeUrl);
     return { opened: true };
   },
-  signOutConnector: (c, [id]) => c.signOutConnector(id),
-  listRoutines: (c, [botId]) => c.listRoutines(botId),
-  createRoutine: (c, [botId, input]) => c.createRoutine(botId, input),
-  updateRoutine: (c, [botId, routineId, change]) => c.updateRoutine(botId, routineId, change),
-  deleteRoutine: (c, [botId, routineId]) => done(c.deleteRoutine(botId, routineId)),
-  runRoutine: (c, [botId, routineId]) => done(c.runRoutine(botId, routineId)),
-  wakeBotComputer: (c, [botId]) => c.wakeBotComputer(botId),
-  touchBotComputer: (c, [botId]) => done(c.touchBotComputer(botId)),
-  computerSettings: (c) => c.computerSettings(),
-  modelRoles: (c) => c.modelRoles(),
-  setModelRoles: (c, [change]) => c.setModelRoles(change),
-  localStatus: (c) => c.localStatus(),
   localGrants: async (_c, _a, d) => d.local.grants.read(),
   setLocalExecution: async (_c, [execution], d) => d.local.grants.setExecution(execution),
   removeLocalRule: async (_c, [ruleId], d) => {
@@ -121,12 +69,6 @@ const HANDLERS: Handlers = {
     if (rule) d.local.grants.add(rule);
     return undefined;
   },
-  setComputerSettings: (c, [settings]) => c.setComputerSettings(settings),
-  search: (c, [query]) => c.search(query),
-  listModels: (c, [provider]) => c.listModels(provider),
-  testProvider: (c, [provider, baseUrl, cached]) => c.testProvider(provider, baseUrl, cached),
-  setKey: (c, [provider, key]) => done(c.setKey(provider, key)),
-  deleteKey: (c, [provider]) => done(c.deleteKey(provider)),
 };
 
 // Generic over the name, so TypeScript ties each handler to its own argument types (checkCall paired them).

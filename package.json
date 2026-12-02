@@ -11,10 +11,13 @@
     "fix": "biome check --write .",
     "typecheck": "npm --prefix server run typecheck && npm --prefix app run typecheck && npm run typecheck --workspaces --if-present",
     "test": "npm --prefix server test && npm --prefix app test && npm test --workspaces --if-present",
-    "verify": "npm run check && npm run typecheck && npm test"
+    "verify": "npm run check && npm run typecheck && npm test",
+    "web": "npm --workspace @smarty-prompts/web run build",
+    "web:test": "npm --workspace @smarty-prompts/web run e2e"
   },
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "web"
   ],
   "devDependencies": {
     "@biomejs/biome": "2.6.6"
