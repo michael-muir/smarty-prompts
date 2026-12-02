@@ -32,8 +32,14 @@ import { APNS_SECRET, FCM_SECRET } from "./push/types.ts";
 import { RoomStore } from "./rooms/store.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
+import { BoatBackend } from "./sandbox/boat.ts";
+import { DaytonaBackend } from "./sandbox/daytona.ts";
 import { ControlLeases, SharedDesktop } from "./sandbox/desktop.ts";
 import { DockerSandboxProvider } from "./sandbox/docker.ts";
+import { E2bBackend } from "./sandbox/e2b.ts";
+import { LocalSandboxProvider } from "./sandbox/local.ts";
+import { SandboxRegistry, type SandboxVendor, sandboxKeyAccount } from "./sandbox/registry.ts";
+import { RemoteSandboxProvider, SandboxIds } from "./sandbox/remote.ts";
 import { ScreenGateway } from "./sandbox/screen.ts";
 import type { SandboxHandle } from "./sandbox/types.ts";
 import { WorkspaceStore } from "./sandbox/workspaces.ts";
@@ -237,8 +243,24 @@ const voice = {
 };
 const leases = new ControlLeases();
 // A container bot's runs get its screen and browser (#167, #169); Take control pauses the bot's actions.
-if (containers) {
-  const docker = new DockerSandboxProvider(containers, cli);
+const docker = containers ? new DockerSandboxProvider(containers, cli) : undefined;
+// Where each bot's computer runs (#170): Docker or Podman when found, this computer's folder, or a cloud sandbox whose
+// key is read from the secret store at call time.
+const sandboxIds = new SandboxIds(dataDir);
+const sandboxKey = (v: SandboxVendor) => () => secretStore.get(sandboxKeyAccount(v));
+const sandboxes = new SandboxRegistry({
+  dataDir,
+  store: workspaceStore,
+  secrets: secretStore,
+  providers: [
+    ...(docker ? [docker] : []),
+    new LocalSandboxProvider(workspaceStore),
+    new RemoteSandboxProvider(new BoatBackend({ apiKey: sandboxKey("boat") }), sandboxIds),
+    new RemoteSandboxProvider(new DaytonaBackend({ apiKey: sandboxKey("daytona") }), sandboxIds),
+    new RemoteSandboxProvider(new E2bBackend({ apiKey: sandboxKey("e2b") }), sandboxIds),
+  ],
+});
+if (containers && docker) {
   const desktop = new SharedDesktop(docker, leases);
   gateway.useComputerTools((botId, sandbox, workspaceDir) => {
     const handle: SandboxHandle = { botId, provider: docker.id, home: sandbox.home, workspaceDir, ref: sandbox };
@@ -287,6 +309,7 @@ const server = createHttpServer({
   auth,
   pushSecrets: secretStore,
   voice,
+  sandboxes,
   ...(publicUrl ? { publicUrl } : {}),
   // A background gateway has no IPC channel: the app asks over HTTP, with its launch token (issue 161).
   onShutdown: () => shutdown("asked by the app over HTTP"),

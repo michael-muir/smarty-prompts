@@ -12,6 +12,10 @@
 //   POST  /bots/:id/screen/control       Take control, and a control capability (the bot's screen actions pause)
 //   POST  /bots/:id/screen/handback      Hand back: control capabilities and sockets end
 //   GET   /api/v1/bots/:id/screen?cap=   the WebSocket to the desktop (#167)
+//   GET   /sandboxes                     {default, providers: [{id, label, needsKey, hasKey}]} (never a key) (#170)
+//   PUT   /sandboxes/:vendor/key         {key} -> 204, saved in the secret store (never returned); DELETE -> 204
+//   GET   /bots/:id/sandbox              {provider}
+//   PUT   /bots/:id/sandbox              {provider} -> 200 {provider}, files moved; 400 with why; 409 running or moving
 //   GET   /providers                     [{id, label, local, configured, needsKey, keySource}] (never a key)
 //   GET   /providers/:id/models          {models}  (409 when not set up, 502 when it can't be reached)
 //   PUT   /providers/:id/key             {key}  -> 204, saved in the OS keychain (never returned)
@@ -129,6 +133,7 @@ import { APNS_SECRET, FCM_SECRET, PUSH_KINDS } from "./push/types.ts";
 import { RoomError, roomLog } from "./rooms/store.ts";
 import { RoutineError, type RoutineStore } from "./routines/store.ts";
 import type { ControlLeases } from "./sandbox/desktop.ts";
+import { isSandboxVendor, SandboxBusyError, SandboxChoiceError, type SandboxRegistry } from "./sandbox/registry.ts";
 import type { ScreenGateway } from "./sandbox/screen.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
 import { type SecretStore, SecretStoreUnavailableError } from "./secrets.ts";
@@ -210,6 +215,8 @@ export interface HttpDeps {
   computers?: ComputerManager;
   /** The screen gateway and who controls each bot's screen (#167). */
   screen?: { gateway: ScreenGateway; leases: ControlLeases };
+  /** Each bot's sandbox provider and the cloud vendors' keys (#170). */
+  sandboxes?: SandboxRegistry;
   /** Where APNs and FCM credentials are kept (#177). */
   pushSecrets?: SecretStore;
   /** Voice (#36): settings, speech providers and the secret store for the hosted key. */
@@ -390,6 +397,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     }
     return send(res, r.status, r.body);
   }
+  if (parts[0] === "sandboxes") return handleSandboxes(req, res, d, parts, method);
   if (parts[0] === "push") return handlePushSettings(req, res, parts, method, d);
   // Voice (#36): /voice/…, and a voice turn at /bots/:id/voice.
   const voiceTurn = parts[0] === "bots" && parts[2] === "voice" && parts.length === 3 && parts[1];
@@ -489,6 +497,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   const bot = parts[1] ? d.bots.get(parts[1]) : undefined;
   if (!bot) return send(res, 404, { error: "Unknown bot" });
   const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
+  if (parts[2] === "sandbox" && parts.length === 3) return handleBotSandbox(req, res, d, bot.id, method);
   // The screen gateway (#167): view and control capabilities, Take control and Hand back.
   if (parts[2] === "screen" && parts.length === 4 && method === "POST") {
     if (!d.screen) return send(res, 404, { error: "This gateway has no screens." });
@@ -851,6 +860,70 @@ function readRoom(body: Record<string, unknown>, isNew: boolean): RoomChange | s
     ...(Array.isArray(botIds) ? { botIds: botIds as string[] } : {}),
     ...(typeof leadId === "string" ? { leadId } : {}),
   };
+}
+
+/** The cloud vendors' keys, and which sandboxes this gateway has (#170). Keys are never sent back. */
+async function handleSandboxes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  parts: string[],
+  method: string,
+): Promise<void> {
+  const reg = d.sandboxes;
+  if (!reg) return send(res, 404, { error: "There are no sandboxes here." });
+  if (parts.length === 1 && method === "GET")
+    return send(res, 200, { default: reg.defaultId, providers: reg.options() });
+  if (parts.length !== 3 || parts[2] !== "key" || (method !== "PUT" && method !== "DELETE")) {
+    return send(res, 404, { error: "Not found" });
+  }
+  const vendor = parts[1];
+  if (!isSandboxVendor(vendor)) return send(res, 400, { error: "This sandbox doesn't use an API key" });
+  try {
+    if (method === "DELETE") reg.removeKey(vendor);
+    else {
+      const body = await readJson(req);
+      const key = typeof body.key === "string" ? body.key.trim() : "";
+      if (!key) return send(res, 400, { error: "key is required" });
+      reg.setKey(vendor, key);
+    }
+  } catch (err) {
+    if (err instanceof SecretStoreUnavailableError) return send(res, 503, { error: err.message });
+    throw err;
+  }
+  res.writeHead(204).end();
+}
+
+/** A bot's sandbox provider; choosing another moves its files there (#170). */
+async function handleBotSandbox(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  botId: string,
+  method: string,
+): Promise<void> {
+  const reg = d.sandboxes;
+  if (!reg) return send(res, 404, { error: "There are no sandboxes here." });
+  if (method === "GET") return send(res, 200, { provider: reg.choiceOf(botId) });
+  if (method !== "PUT") return send(res, 404, { error: "Not found" });
+  const body = await readJson(req);
+  if (typeof body.provider !== "string") return send(res, 400, { error: "provider is required" });
+  if (d.gateway.isRunning(botId)) return send(res, 409, { error: "Wait for the bot to finish before moving it." });
+  // The move can take minutes (an export and an import); it stops when the client goes away.
+  const gone = new AbortController();
+  res.on("close", () => gone.abort());
+  const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(30 * 60_000)]);
+  try {
+    return send(res, 200, { provider: await reg.choose(botId, body.provider, signal) });
+  } catch (err) {
+    if (err instanceof SandboxChoiceError) return send(res, 400, { error: err.message });
+    if (err instanceof SandboxBusyError) return send(res, 409, { error: err.message });
+    if (err instanceof SecretStoreUnavailableError) return send(res, 503, { error: err.message });
+    console.error(`Couldn't move ${botId}'s computer to ${body.provider}:`, err);
+    if (res.destroyed) return;
+    const why = err instanceof Error ? err.message : String(err);
+    return send(res, 502, { error: `Couldn't move the bot's computer; it stays where it was. ${why}` });
+  }
 }
 
 async function handleProviders(

@@ -1,0 +1,146 @@
+// The sandbox provider registry (#170): which providers this gateway has, each bot's choice, moving a bot between
+// them with its files, and the cloud vendors' API keys in the secret store.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { checkBotId } from "../computer.ts";
+import type { SecretStore } from "../secrets.ts";
+import type { SandboxProvider, SandboxProviderId } from "./types.ts";
+import { switchProvider, type WorkspaceStore } from "./workspaces.ts";
+
+export const SANDBOX_VENDORS = ["boat", "daytona", "e2b"] as const;
+export type SandboxVendor = (typeof SANDBOX_VENDORS)[number];
+
+export const isSandboxVendor = (v: unknown): v is SandboxVendor =>
+  typeof v === "string" && (SANDBOX_VENDORS as readonly string[]).includes(v);
+
+/** Where a vendor's key is kept in the secret store. */
+export const sandboxKeyAccount = (v: SandboxVendor) => `sandbox.${v}`;
+
+const LABELS: Record<SandboxProviderId, string> = {
+  docker: "Docker or Podman",
+  local: "This computer's folder",
+  boat: "Boat",
+  daytona: "Daytona",
+  e2b: "E2B",
+};
+
+/** The plain error for a cloud provider without a key. */
+export const missingKeyMessage = (v: SandboxVendor) => {
+  const name = LABELS[v];
+  return `Add ${v === "e2b" ? "an" : "a"} ${name} API key in Settings to use ${name} sandboxes.`;
+};
+
+export interface SandboxOption {
+  id: SandboxProviderId;
+  label: string;
+  needsKey: boolean;
+  hasKey: boolean;
+}
+
+/** A choice the user can fix (unknown provider, missing key). */
+export class SandboxChoiceError extends Error {}
+/** The bot is already moving. */
+export class SandboxBusyError extends Error {}
+
+export class SandboxRegistry {
+  readonly defaultId: SandboxProviderId;
+  private readonly providers = new Map<SandboxProviderId, SandboxProvider>();
+  private readonly secrets: SecretStore;
+  private readonly store: WorkspaceStore;
+  private readonly file: string;
+  private choices: Record<string, SandboxProviderId> = {};
+  private readonly moving = new Set<string>();
+
+  constructor(opts: {
+    dataDir: string;
+    providers: readonly SandboxProvider[];
+    secrets: SecretStore;
+    store: WorkspaceStore;
+  }) {
+    for (const p of opts.providers) this.providers.set(p.id, p);
+    this.defaultId = this.providers.has("docker") ? "docker" : "local";
+    if (!this.providers.has(this.defaultId))
+      throw new Error(`The sandbox registry needs the ${this.defaultId} provider`);
+    this.secrets = opts.secrets;
+    this.store = opts.store;
+    this.file = join(opts.dataDir, "sandbox-choices.json");
+    if (existsSync(this.file)) {
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(this.file, "utf8"));
+        if (typeof parsed === "object" && parsed !== null) {
+          for (const [bot, id] of Object.entries(parsed)) {
+            if (typeof id === "string" && this.isId(id)) this.choices[bot] = id;
+          }
+        }
+      } catch (err) {
+        console.warn(`Couldn't read ${this.file}; bots use the default sandbox`, err);
+      }
+    }
+  }
+
+  private isId(id: string): id is SandboxProviderId {
+    return Object.hasOwn(LABELS, id);
+  }
+
+  hasKey(v: SandboxVendor): boolean {
+    return Boolean(this.secrets.get(sandboxKeyAccount(v)));
+  }
+
+  /** The providers on this gateway, with whether each needs and has a key (never the key). */
+  options(): SandboxOption[] {
+    return [...this.providers.keys()].map((id) => ({
+      id,
+      label: LABELS[id],
+      needsKey: isSandboxVendor(id),
+      hasKey: isSandboxVendor(id) ? this.hasKey(id) : false,
+    }));
+  }
+
+  /** The bot's provider: its saved choice while that provider is here, the default otherwise. */
+  choiceOf(botId: string): SandboxProviderId {
+    const id = this.choices[botId];
+    return id && this.providers.has(id) ? id : this.defaultId;
+  }
+
+  providerOf(botId: string): SandboxProvider {
+    const p = this.providers.get(this.choiceOf(botId));
+    if (!p) throw new Error(`No ${this.choiceOf(botId)} sandbox provider`);
+    return p;
+  }
+
+  /** Moves the bot to `id` with its files; the choice is saved only once the move worked. */
+  async choose(botId: string, id: string, signal: AbortSignal): Promise<SandboxProviderId> {
+    checkBotId(botId);
+    const to = this.isId(id) ? this.providers.get(id) : undefined;
+    if (!to) throw new SandboxChoiceError(`The ${id} sandbox isn't available on this gateway.`);
+    if (isSandboxVendor(to.id) && !this.hasKey(to.id)) throw new SandboxChoiceError(missingKeyMessage(to.id));
+    const from = this.providerOf(botId);
+    if (from.id === to.id) return to.id;
+    if (this.moving.has(botId)) throw new SandboxBusyError("This bot's computer is already moving.");
+    this.moving.add(botId);
+    try {
+      await switchProvider(botId, from, to, this.store, signal);
+      this.save(botId, to.id);
+      return to.id;
+    } finally {
+      this.moving.delete(botId);
+    }
+  }
+
+  setKey(v: SandboxVendor, key: string): void {
+    this.secrets.set(sandboxKeyAccount(v), key);
+  }
+
+  removeKey(v: SandboxVendor): void {
+    this.secrets.delete(sandboxKeyAccount(v));
+  }
+
+  private save(botId: string, id: SandboxProviderId): void {
+    const next = { ...this.choices, [botId]: id };
+    mkdirSync(dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(next, null, 2));
+    renameSync(tmp, this.file);
+    this.choices = next;
+  }
+}
