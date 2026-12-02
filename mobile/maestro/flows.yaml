@@ -48,8 +48,9 @@ appId: com.smartyprompts.app
           timeout: 45000
       - tapOn: "A bot needs your approval"
       - extendedWaitUntil:
-          # A regex: the question mark is escaped.
-          visible: 'Allow Bash\?'
+          # The chat opens on the run waiting for the approval. The transcript's rows aren't separate nodes in the
+          # accessibility tree Maestro reads (the log is one node), so the run's Stop button stands for the card.
+          visible: "Stop the reply"
           timeout: 30000
 
 # The drawer and Settings.
