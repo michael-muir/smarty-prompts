@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { checkBotId } from "../computer.ts";
 import type { SecretStore } from "../secrets.ts";
+import type { RunPlace, RunRemote } from "../types.ts";
 import type { SandboxProvider, SandboxProviderId } from "./types.ts";
 import { switchProvider, type WorkspaceStore } from "./workspaces.ts";
 
@@ -125,6 +126,36 @@ export class SandboxRegistry {
     } finally {
       this.moving.delete(botId);
     }
+  }
+
+  /** Whether the bot's computer is a cloud sandbox, where agent CLIs can't run. */
+  isCloud(botId: string): boolean {
+    return isSandboxVendor(this.choiceOf(botId));
+  }
+
+  /**
+   * Where the bot's next run works (#170). Undefined on docker: the container computer of #100 runs it as before. The
+   * local folder is the store's own folder. A cloud sandbox is woken, its tools go through the provider, and its files
+   * are copied back to the store when the run ends (`done`), so the app sees them.
+   */
+  async placeFor(botId: string, signal: AbortSignal): Promise<RunPlace | undefined> {
+    const provider = this.providerOf(botId);
+    if (provider.id === "docker") return undefined;
+    const h = await provider.ensure(botId, signal);
+    if (!isSandboxVendor(provider.id)) return { workspaceDir: h.workspaceDir, done: async () => {} };
+    const remote: RunRemote = {
+      label: LABELS[provider.id],
+      exec: (argv, opts, out, s) =>
+        provider.exec(h, { argv, timeoutMs: opts.timeoutMs, ...(opts.env ? { env: opts.env } : {}) }, out, s),
+      read: (path, s) => provider.files.read(h, path, s),
+      write: (path, data, s) => provider.files.write(h, path, data, s),
+      list: (path, s) => provider.files.list(h, path, s),
+    };
+    return {
+      workspaceDir: this.store.dirOf(botId),
+      remote,
+      done: (s) => this.store.exportFrom(provider, h, s),
+    };
   }
 
   setKey(v: SandboxVendor, key: string): void {

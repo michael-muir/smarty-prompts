@@ -10,6 +10,7 @@ import type {
   PeerAccess,
   RoutineAccess,
   RunCallbacks,
+  RunRemote,
   SandboxRef,
 } from "../types.ts";
 
@@ -17,6 +18,8 @@ export interface ToolContext {
   workspaceDir: string;
   /** The bot's container: commands run there (#100). The workspace folder is its home. */
   sandbox?: SandboxRef;
+  /** The bot's cloud sandbox (#170): commands and files go there; `workspaceDir` is only its copy on this host. */
+  remote?: RunRemote;
   signal: AbortSignal;
   /** Asks the user a question with choices; undefined if the run was stopped. Absent where nobody can answer. */
   ask?(request: ChoiceRequest): Promise<string | undefined>;

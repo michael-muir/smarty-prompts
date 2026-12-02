@@ -260,6 +260,7 @@ const sandboxes = new SandboxRegistry({
     new RemoteSandboxProvider(new E2bBackend({ apiKey: sandboxKey("e2b") }), sandboxIds),
   ],
 });
+gateway.useSandboxes(sandboxes);
 if (containers && docker) {
   const desktop = new SharedDesktop(docker, leases);
   gateway.useComputerTools((botId, sandbox, workspaceDir) => {

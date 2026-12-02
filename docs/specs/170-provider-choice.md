@@ -104,3 +104,33 @@ All offline, against the existing emulators.
 
 - Moving out of Docker starts the bot's container to export its files. This is slow but correct.
 - Desktop and live view on cloud providers waits on the owner (see Scope).
+
+## Runs use the chosen provider (stacked follow-up)
+
+This part replaces the last "Out" item above: runs now work where the bot's chosen sandbox is.
+
+- **Where a run works.** `SandboxRegistry.placeFor(botId, signal)` decides.
+  - **Docker:** it returns nothing, and the container computer of #100 runs the bot as before, with its screen and
+    browser (#167, #169).
+  - **Local folder:** the run gets the store's folder, with no container.
+  - **Cloud provider:** the sandbox is woken and the run gets a `RunRemote` (in `server/src/types.ts`): `exec`,
+    `read`, `write` and `list`, bound to the bot's handle. When the run ends, its `done` copies the sandbox's files
+    back to the store (`exportFrom`), so the app sees them. A failed copy is logged and tried again after the next
+    run.
+- **Tools.** The gateway's shell tool and file tools (`read_file`, `write_file`, `edit_file`, `list_files`,
+  `search_files`) use `ToolContext.remote` when it is there.
+  - The shell runs `bash -lc` in the sandbox, with the bot's secrets in its environment, and cuts them out of the
+    output, as on the host.
+  - Paths that leave the workspace are refused.
+  - `list_files` walks the sandbox's folders with `path.matchesGlob`.
+- **Screen and browser.** A cloud provider has no desktop yet (out of scope, see above), so its runs get no screen
+  or browser tools.
+- **Agent CLIs** (Claude, Codex, Cursor) run only on Docker or the local folder, where they are signed in. On a
+  cloud provider the run ends with the error "Claude can't run in a cloud sandbox. Choose Docker or this computer's
+  folder for this bot, or pick another model."
+
+| Check | Shown by |
+| --- | --- |
+| Shell and file tools work in a cloud sandbox, secrets cut out | `sandbox-runs.test.ts`: "tools in a cloud sandbox" |
+| The run place for local and Boat; files copied back after the run | `sandbox-runs.test.ts`: "run place" (Boat emulator) |
+| Runs get the bot's sandbox; agent CLIs are refused plainly on cloud | `sandbox-runs.test.ts`: "gateway" |

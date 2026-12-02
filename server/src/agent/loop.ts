@@ -263,6 +263,7 @@ export async function runToolCall(
     const r = await tool.run(call.input, {
       workspaceDir: req.workspaceDir,
       ...(req.sandbox ? { sandbox: req.sandbox } : {}),
+      ...(req.remote ? { remote: req.remote } : {}),
       signal: req.signal,
       ...(ask ? { ask: (q: ChoiceRequest) => ask(q, req.signal) } : {}),
       cardKinds: req.cardKinds ?? [],
@@ -290,7 +291,7 @@ const bindLocal =
 /** What tools may depend on in this run. */
 export const runShape = (req: RunRequest): RunShape => ({
   ...(req.cardKinds ? { cardKinds: req.cardKinds } : {}),
-  inContainer: req.sandbox !== undefined,
+  inContainer: req.sandbox !== undefined || req.remote !== undefined,
   ...(req.local ? { local: req.local.machine } : {}),
   ...(req.peers ? { peers: true } : {}),
   ...(req.routines ? { routines: true } : {}),
