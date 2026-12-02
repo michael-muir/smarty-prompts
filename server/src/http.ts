@@ -63,6 +63,10 @@
 //   PATCH /memory/:id                    {text?, shared?: true} -> the memory; 400 for a secret
 //   DELETE /memory/:id                   -> {ok: true}
 //   PUT   /memory/bots/:botId            {enabled} -> {off}
+//   GET   /skills                        [{slug, name, description, updatedAt}] (#257)
+//   GET   /skills/:slug                  the skill with its instructions
+//   PUT   /skills/:slug                  {name, description, instructions} -> the skill; 400 with why
+//   DELETE /skills/:slug                 -> {ok: true}
 //   GET   /bots/:id/routines             one bot's routines
 //   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?} -> 201 with the routine; 400 with why not
 //   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?, roles?}
@@ -160,6 +164,8 @@ import { isSandboxVendor, SandboxBusyError, SandboxChoiceError, type SandboxRegi
 import type { ScreenGateway } from "./sandbox/screen.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
 import { type SecretStore, SecretStoreUnavailableError } from "./secrets.ts";
+import { skillsRoute } from "./skills/routes.ts";
+import type { SkillStore } from "./skills/store.ts";
 import { botTasksRoute, streamTaskChanges } from "./tasks/routes.ts";
 import type { TaskStore } from "./tasks/store.ts";
 import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
@@ -264,6 +270,8 @@ export interface HttpDeps {
   library?: LibraryStore;
   /** Memory (#256), and each bot's secret values so an edit can't save one. */
   memory?: { store: MemoryStore; secrets(botId: string): Readonly<Record<string, string>> };
+  /** Skills (#257), shared by every bot. */
+  skills?: SkillStore;
   webhookBase?: () => string | undefined;
   /** Connected apps (#34). */
   connectors?: { store: ConnectorStore; hub: ConnectorHub };
@@ -575,6 +583,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       (id) => d.bots.get(id) !== undefined,
       memory.secrets,
     );
+    return send(res, r.status, r.body);
+  }
+  if (parts[0] === "skills") {
+    if (!d.skills) return send(res, 404, { error: "Skills aren't available here." });
+    const r = skillsRoute(d.skills, method, parts.slice(1), method === "PUT" ? await readJson(req) : {});
     return send(res, r.status, r.body);
   }
   if (parts[0] === "routines" && parts.length === 1 && method === "GET") {

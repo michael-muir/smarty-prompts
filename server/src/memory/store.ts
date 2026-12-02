@@ -22,11 +22,15 @@ const KEY_SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
 
+/** Whether `text` holds one of `secrets`' values (as `redact` finds them) or something shaped like a key. */
+export const holdsSecret = (text: string, secrets: Readonly<Record<string, string>> = {}): boolean =>
+  redact(text, secrets) !== text || KEY_SHAPES.some((re) => re.test(text));
+
 /** Why `text` can't be remembered, or undefined when it can. `secrets` are the bot's own secret values. */
 export function memoryProblem(text: string, secrets: Readonly<Record<string, string>> = {}): string | undefined {
   if (!text.trim()) return "A memory needs some text.";
   if (text.length > MAX_MEMORY_LENGTH) return `A memory can be at most ${MAX_MEMORY_LENGTH} characters.`;
-  if (redact(text, secrets) !== text || KEY_SHAPES.some((re) => re.test(text))) {
+  if (holdsSecret(text, secrets)) {
     return "That looks like a password or key. Secrets aren't kept in memory; ask for them with request_secret.";
   }
   return undefined;

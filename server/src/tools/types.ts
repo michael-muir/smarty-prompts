@@ -14,6 +14,7 @@ import type {
   RunCallbacks,
   RunRemote,
   SandboxRef,
+  SkillAccess,
   SubagentAccess,
   TaskAccess,
 } from "../types.ts";
@@ -47,6 +48,8 @@ export interface ToolContext {
   library?: LibraryAccess;
   /** The bot's memory (#256), when it's on. */
   memory?: MemoryAccess;
+  /** The skills every bot shares (#257). */
+  skills?: SkillAccess;
 }
 
 /** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
@@ -67,6 +70,8 @@ export interface RunShape {
   library?: boolean;
   /** The bot's memory is on (#256). */
   memory?: boolean;
+  /** The run can use and save skills (#257). */
+  skills?: boolean;
 }
 
 export interface ToolImage {

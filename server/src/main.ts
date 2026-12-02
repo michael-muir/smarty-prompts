@@ -55,6 +55,7 @@ import {
   SecretFile,
 } from "./secret-file.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
+import { SkillStore } from "./skills/store.ts";
 import { TaskStore } from "./tasks/store.ts";
 import { teachModel } from "./teach/model.ts";
 import { folderSkillSaver } from "./teach/saver.ts";
@@ -188,6 +189,9 @@ gateway.useTasks(tasks);
 // Memory (#256): what bots remember across chats.
 const memory = new MemoryStore(dataDir);
 gateway.useMemory(memory);
+// Skills (#257): reusable instructions every bot shares.
+const skills = new SkillStore(dataDir);
+gateway.useSkills(skills);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
 gateway.usePush(
   new PushNotifier(auth, [
@@ -331,6 +335,7 @@ const server = createHttpServer({
     store: memory,
     secrets: (botId: string) => botSecrets.all(botId, bots.get(botId)?.secretNames ?? []),
   },
+  skills,
   connectors,
   integrations,
   vault,

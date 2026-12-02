@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { platform } from "node:os";
 import { redact, VAULT_USE_TOOL, withoutVault } from "../secrets.ts";
+import { skillsBlock } from "../skills/store.ts";
 import { browserToolsFor } from "../tools/browser.ts";
 import {
   connectorTools,
@@ -279,6 +280,7 @@ export async function runToolCall(
       ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
       ...(req.library ? { library: req.library } : {}),
       ...(req.memory ? { memory: req.memory } : {}),
+      ...(req.skills ? { skills: req.skills } : {}),
     });
     cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
     return { ...result(r.output, !r.ok), ...(r.image ? { image: r.image } : {}) };
@@ -306,17 +308,23 @@ export const runShape = (req: RunRequest): RunShape => ({
   ...(req.routines ? { routines: true } : {}),
   ...(req.library ? { library: true } : {}),
   ...(req.memory ? { memory: true } : {}),
+  ...(req.skills ? { skills: true } : {}),
 });
 
-/** The run's instructions with its context blocks (#256): what the bot remembers that bears on the prompt. */
+/** The run's instructions with its context blocks: what the bot remembers (#256) and the skills it can use (#257). */
 export function runInstructions(req: RunRequest): string {
-  let memory = "";
+  const blocks = [req.instructions];
   try {
-    memory = req.memory?.context(req.prompt) ?? "";
+    blocks.push(req.memory?.context(req.prompt) ?? "");
   } catch (err) {
     console.warn("Couldn't read the bot's memory for this run", err instanceof Error ? err.message : err);
   }
-  return [req.instructions, memory].filter(Boolean).join("\n\n");
+  try {
+    blocks.push(req.skills ? skillsBlock(req.skills.list()) : "");
+  } catch (err) {
+    console.warn("Couldn't list the skills for this run", err instanceof Error ? err.message : err);
+  }
+  return blocks.filter(Boolean).join("\n\n");
 }
 
 export function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {

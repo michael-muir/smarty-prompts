@@ -363,6 +363,8 @@ export interface RunRequest {
   routines?: RoutineAccess;
   /** This bot's memory (#256), when it's on: the memory tools and the context block. */
   memory?: MemoryAccess;
+  /** The skills every bot shares (#257): their names in the context, and the skill tools. */
+  skills?: SkillAccess;
   /** The user's connected apps (#34) this bot may use: their tools, each call through the user's permissions. */
   connectors?: ConnectorAccess;
   /** The user's vault (#35): listing it, and using an item after the user approves. Loop and Claude runs only. */
@@ -708,6 +710,33 @@ export interface MemoryAccess {
   forget(id: string): boolean;
   /** The context block for a prompt, or "" when there is nothing to add. */
   context(prompt: string): string;
+}
+
+/** A skill (#257) as listed: `DATA_DIR/skills/<slug>/SKILL.md`, shared by every bot. */
+export interface SkillSummary {
+  slug: string;
+  name: string;
+  description: string;
+  updatedAt: number;
+}
+
+export interface Skill extends SkillSummary {
+  /** The Markdown body of SKILL.md, after its front matter. */
+  instructions: string;
+}
+
+/** What saving a skill takes, from the save_skill tool, Settings or Teach a task. */
+export interface SkillInput {
+  name: string;
+  description: string;
+  instructions: string;
+}
+
+/** A run's view of the skills (#257). `save` throws SkillError with a reason to show. */
+export interface SkillAccess {
+  list(): SkillSummary[];
+  read(nameOrSlug: string): Skill | undefined;
+  save(draft: SkillInput): Skill;
 }
 
 /** A run's view of its own bot's routines (#33). Answers are text for the model; none throws for a mistake. */
