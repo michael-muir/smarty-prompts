@@ -66,4 +66,8 @@ export interface Platform {
   readonly where?: WhereControls;
   /** Reads a QR code with the camera (mobile, for pairing); undefined when the person cancels. */
   scanCode?(): Promise<string | undefined>;
+  /** A notification or a link asks to open a chat, at an entry (issue 177). Returns a function that stops listening. */
+  onOpenChat?(listener: (botId: string, entryId?: string) => void): () => void;
+  /** Push on this device (issue 177): on, off, or no distributor app to deliver it (Android). */
+  readonly push?: { status(): Promise<"on" | "no-distributor" | "off"> };
 }

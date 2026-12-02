@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs the phone flows on the CI emulator (issues 176, 177). The emulator reaches this machine's gateway and ntfy
+# server on its own 127.0.0.1 (adb reverse), so the push endpoint the gateway gets is a loopback one.
+set -euo pipefail
+
+adb root
+adb wait-for-device
+adb reverse tcp:8788 tcp:8788
+adb reverse tcp:2586 tcp:2586
+
+# The distributor: the ntfy app, pointed at the ntfy server on this runner before it first starts.
+adb install ntfy.apk
+pkg=io.heckel.ntfy
+uid=$(adb shell stat -c %u "/data/data/$pkg" | tr -d '\r')
+prefs="/data/data/$pkg/shared_prefs"
+adb shell mkdir -p "$prefs"
+adb shell "printf '%s\n' \"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\" '<map>' '<string name=\"DefaultBaseURL\">http://127.0.0.1:2586</string>' '</map>' > $prefs/MainPreferences.xml"
+adb shell chown -R "$uid:$uid" "$prefs"
+adb shell chmod 771 "$prefs"
+adb shell chmod 660 "$prefs/MainPreferences.xml"
+adb shell restorecon -R "/data/data/$pkg" || true
+
+adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+maestro test --debug-output maestro-debug \
+  -e GATEWAY=http://127.0.0.1:8788 -e CODE="$CODE" -e TOKEN="$GATEWAY_TOKEN" \
+  mobile/maestro/flows.yaml

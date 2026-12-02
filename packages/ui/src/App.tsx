@@ -495,6 +495,16 @@ export function App() {
 
   const jumped = useCallback(() => setJump(undefined), []);
 
+  // A notification or a link opens a chat at an entry (issue 177), as a search result does.
+  useEffect(
+    () =>
+      platform().onOpenChat?.((botId, entryId) => {
+        select(botId);
+        if (entryId) setJump((j) => ({ botId, entryId, n: (j?.n ?? 0) + 1 }));
+      }),
+    [select],
+  );
+
   const choose = useCallback(
     (choice: PaletteChoice) => {
       setPaletteOpen(false);

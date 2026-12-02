@@ -12,7 +12,9 @@ import "../../packages/ui/src/onboarding/onboarding.css";
 import { forgetPaired, loadPaired, redeem, type SecureStore, savePaired } from "./device.ts";
 import { parseDeepLink } from "./links.ts";
 import { mobilePlatform } from "./mobile-platform.ts";
+import { OpenChats } from "./open-chats.ts";
 import { Pair } from "./Pair.tsx";
+import { setUpPush } from "./push-setup.ts";
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? "";
 
@@ -55,21 +57,37 @@ async function pairWith(gateway: string, code: string) {
   location.reload();
 }
 
-async function start() {
+/** Chats a notification or a link asks to open; held until the UI listens. */
+const chats = new OpenChats();
+
+function follow(url: string) {
+  const link = parseDeepLink(url);
   // A pairing link while not yet paired (the camera app opened the QR code) pairs at once.
-  App.addListener("appUrlOpen", ({ url }) => {
-    const link = parseDeepLink(url);
-    if (link?.kind === "pair") void pairWith(link.gateway, link.code).catch((err) => console.warn(err));
-  }).catch((err: unknown) => console.warn("Links won't open the app", err));
+  if (link?.kind === "pair") void pairWith(link.gateway, link.code).catch((err) => console.warn(err));
+  if (link?.kind === "bot") chats.open(link.botId, link.entryId);
+}
+
+async function start() {
+  App.addListener("appUrlOpen", ({ url }) => follow(url)).catch((err: unknown) =>
+    console.warn("Links won't open the app", err),
+  );
+  // Started by tapping a notification: the link it carried.
+  App.getLaunchUrl().then(
+    (launch) => launch?.url && follow(launch.url),
+    (err: unknown) => console.warn("Couldn't read the link that opened the app", err),
+  );
 
   const paired = await loadPaired(secure);
   if (paired) {
+    const push = setUpPush({ url: paired.gateway, token: paired.token });
     startUi(
       mobilePlatform({
         paired,
         version: VERSION,
         storage: storage(),
         ...(Capacitor.getPlatform() === "android" ? { scanCode: scan } : {}),
+        onOpenChat: (listener) => chats.listen(listener),
+        push: { status: () => push },
         // This phone was removed from the gateway: pair again.
         onSignedOut: () => void forgetPaired(secure).finally(() => location.reload()),
       }),
