@@ -48,7 +48,8 @@ appId: com.smartyprompts.app
           timeout: 45000
       - tapOn: "A bot needs your approval"
       - extendedWaitUntil:
-          visible: "Allow Bash?"
+          # A regex: the question mark is escaped.
+          visible: 'Allow Bash\?'
           timeout: 30000
 
 # The drawer and Settings.
