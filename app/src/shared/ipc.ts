@@ -347,6 +347,8 @@ function isPatch(v: unknown): v is BotPatch {
   );
 }
 
+/** A sandbox provider's id (#170): the gateway checks it's one it has. */
+const isSandboxId = (v: unknown): v is string => isString(v) && /^[a-z][a-z0-9-]{0,30}$/.test(v);
 const isApprovalMode = (v: unknown): v is ApprovalMode => v === "ask" || v === "automatic";
 const THINKING = ["off", "low", "medium", "high"];
 const isRef = (v: unknown) =>
@@ -507,6 +509,12 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
+  sandboxes: (a): a is [] => a.length === 0,
+  setSandboxKey: (a): a is [string, string] =>
+    a.length === 2 && isSandboxId(a[0]) && isString(a[1]) && a[1].trim() !== "" && a[1].length <= 500,
+  removeSandboxKey: (a): a is [string] => a.length === 1 && isSandboxId(a[0]),
+  botSandbox: (a): a is [string] => a.length === 1 && isId(a[0]),
+  setBotSandbox: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isSandboxId(a[1]),
   modelRoles: (a): a is [] => a.length === 0,
   integrationSources: (a): a is [] => a.length === 0,
   integrationCatalog: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,

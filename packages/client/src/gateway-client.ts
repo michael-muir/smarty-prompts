@@ -43,6 +43,18 @@ export interface GatewayClientOptions {
   fetch?: typeof fetch;
 }
 
+/** Where bots' computers can run (#170); a key's state, never the key. */
+export interface SandboxOptionView {
+  id: string;
+  label: string;
+  needsKey: boolean;
+  hasKey: boolean;
+}
+export interface SandboxList {
+  default: string;
+  providers: SandboxOptionView[];
+}
+
 export type BotPatch = Partial<
   Pick<PublicBot, "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden"> & {
     avatar: { shape: AvatarShape; color: AvatarColor };
@@ -439,6 +451,29 @@ export class GatewayClient {
 
   removeIntegrationKey(which: "composio" | "pipedream"): Promise<void> {
     return this.request("DELETE", `/integrations/keys/${which}`);
+  }
+
+  /** Where bots' computers can run, and which vendors have keys (#170). */
+  sandboxes(): Promise<SandboxList> {
+    return this.request("GET", "/sandboxes");
+  }
+
+  setSandboxKey(vendor: string, key: string): Promise<void> {
+    return this.request("PUT", `/sandboxes/${enc(vendor)}/key`, { key });
+  }
+
+  removeSandboxKey(vendor: string): Promise<void> {
+    return this.request("DELETE", `/sandboxes/${enc(vendor)}/key`);
+  }
+
+  /** The provider a bot's computer runs on (#170). */
+  async botSandbox(botId: string): Promise<string> {
+    return (await this.request<{ provider: string }>("GET", `/bots/${enc(botId)}/sandbox`)).provider;
+  }
+
+  /** Moves a bot's computer (and its files) to another provider; can take minutes. */
+  async setBotSandbox(botId: string, provider: string): Promise<string> {
+    return (await this.request<{ provider: string }>("PUT", `/bots/${enc(botId)}/sandbox`, { provider })).provider;
   }
 
   /** The account's model roles and approval mode (#165). */
