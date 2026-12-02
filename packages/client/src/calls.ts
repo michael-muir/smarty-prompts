@@ -16,7 +16,12 @@ export type DesktopCall = (typeof DESKTOP_CALLS)[number];
 export type ClientCall = Exclude<CallName, DesktopCall>;
 
 export type ClientCalls = {
-  [K in ClientCall]: (client: GatewayClient, args: Calls[K]["args"]) => Promise<Calls[K]["result"]>;
+  /** `signal` stops the call (its fetch, and the gateway's work); handlers that can take long pass it on. */
+  [K in ClientCall]: (
+    client: GatewayClient,
+    args: Calls[K]["args"],
+    signal?: AbortSignal,
+  ) => Promise<Calls[K]["result"]>;
 };
 
 /** A call with no result sends `undefined` back. */
@@ -90,7 +95,8 @@ export const CLIENT_CALLS: ClientCalls = {
   speak: (c, [text, botId, voice, speed]) => c.speak(text, botId, voice, speed),
   voiceTurn: (c, [botId, audio, mimeType, language]) => c.voiceTurn(botId, audio, mimeType, language),
   teachInfo: (c, [botId]) => c.teachInfo(botId),
-  teachDraft: (c, [botId, frames, mimeType, seconds, note]) => c.teachDraft(botId, frames, mimeType, seconds, note),
+  teachDraft: (c, [botId, frames, mimeType, seconds, note], signal) =>
+    c.teachDraft(botId, frames, mimeType, seconds, note, signal),
   teachSave: (c, [botId, skill]) => c.teachSave(botId, skill),
   modelRoles: (c) => c.modelRoles(),
   // Connected apps from every source (#171-#173).
@@ -121,7 +127,9 @@ export function runCall<K extends ClientCall>(
   client: GatewayClient,
   name: K,
   args: Calls[K]["args"],
+  signal?: AbortSignal,
 ): Promise<Calls[K]["result"]> {
-  const handler: (client: GatewayClient, args: Calls[K]["args"]) => Promise<Calls[K]["result"]> = CLIENT_CALLS[name];
-  return handler(client, args);
+  const handler: (client: GatewayClient, args: Calls[K]["args"], signal?: AbortSignal) => Promise<Calls[K]["result"]> =
+    CLIENT_CALLS[name];
+  return handler(client, args, signal);
 }

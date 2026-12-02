@@ -5,12 +5,25 @@ import { DEFAULT_SETTINGS } from "../../packages/contracts/src/settings.ts";
 import { desktopPlatform } from "../src/renderer/desktop-platform.ts";
 import type { DesktopApi, StreamEvent } from "../src/shared/ipc.ts";
 
+let cancelled: () => void = () => {};
+
 function fakeApi(log: unknown[][]): DesktopApi {
   const stop = () => log.push(["stop"]);
   return {
     call: async (name, ...args) => {
       log.push(["call", name, ...args]);
       return { ok: true, value: [] } as never;
+    },
+    callWithId: async (id, name, ...args) => {
+      log.push(["callWithId", typeof id, name, ...args]);
+      // Answers only once cancelled, like a long call stopped from the UI.
+      return new Promise((resolve) => {
+        cancelled = () => resolve({ ok: false, error: { message: "Stopped.", status: 0 } });
+      });
+    },
+    cancelCall: (id) => {
+      log.push(["cancelCall", typeof id]);
+      cancelled();
     },
     connection: async () => {
       log.push(["connection"]);
@@ -134,4 +147,22 @@ test("desktop platform: recording the screen goes to the main process, and disca
   assert.deepEqual(await rec.stop(), { frames: [new Uint8Array([1])], mimeType: "image/jpeg", seconds: 2 });
   await rec.discard();
   assert.deepEqual(log, [["teach:start"], ["stop"], ["teach:discard"]]);
+});
+
+test("desktop platform: an abortable call carries an id, and aborting it cancels that call in main", async () => {
+  const log: unknown[][] = [];
+  const p = desktopPlatform(fakeApi(log));
+  assert.ok(p.gateway.callAbortable);
+  const controller = new AbortController();
+  const pending = p.gateway.callAbortable(controller.signal, "teachInfo", "nova");
+  controller.abort();
+  assert.deepEqual(await pending, { ok: false, error: { message: "Stopped.", status: 0 } });
+  assert.deepEqual(log, [
+    ["callWithId", "string", "teachInfo", "nova"],
+    ["cancelCall", "string"],
+  ]);
+  const already = new AbortController();
+  already.abort();
+  assert.equal((await p.gateway.callAbortable(already.signal, "teachInfo", "nova")).ok, false);
+  assert.equal(log.length, 2, "an already-aborted call isn't sent");
 });

@@ -17,3 +17,15 @@ export async function call<K extends CallName>(name: K, ...args: Calls[K]["args"
   if (!result.ok) throw new GatewayCallError(result.error.message, result.error.status);
   return result.value;
 }
+
+/** A call that stops when `signal` fires, where the shell can stop one; elsewhere its answer is just dropped. */
+export async function callWithSignal<K extends CallName>(
+  signal: AbortSignal,
+  name: K,
+  ...args: Calls[K]["args"]
+): Promise<Calls[K]["result"]> {
+  const port = platform().gateway;
+  const result = port.callAbortable ? await port.callAbortable(signal, name, ...args) : await port.call(name, ...args);
+  if (!result.ok) throw new GatewayCallError(result.error.message, result.error.status);
+  return result.value;
+}

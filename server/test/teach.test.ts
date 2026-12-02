@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { runCall } from "../../packages/client/src/calls.ts";
+import { GatewayClient } from "../../packages/client/src/gateway-client.ts";
 import { BotRegistry } from "../src/bots.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
@@ -69,6 +71,10 @@ const directory = (): PresetDirectory => {
     ],
   ]);
 };
+
+/** The last teach request's signal and the test server's address, for the cancelling test. */
+let lastSignal: AbortSignal | undefined;
+let lastUrl = "";
 
 const FRAME = Buffer.from("not really a jpeg").toString("base64");
 const ANSWER = JSON.stringify({
@@ -163,10 +169,17 @@ async function withServer(
     store,
     providers,
     credentials: new Credentials(new MemoryKeyStore(), {}),
-    teach: { model: (b, signal) => teachModel(b, b.roles ?? {}, dir, signal), saver: folderSkillSaver(dataDir) },
+    teach: {
+      model: (b, signal) => {
+        lastSignal = signal;
+        return teachModel(b, b.roles ?? {}, dir, signal);
+      },
+      saver: folderSkillSaver(dataDir),
+    },
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+  lastUrl = url;
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(url + path, {
       method,
@@ -251,4 +264,25 @@ test("an aborted draft stops the model call", async () => {
   const pending = draftSkill(ready, { frames: [FRAME], mimeType: "image/jpeg", seconds: 1 }, controller.signal);
   setTimeout(() => controller.abort(), 50);
   await assert.rejects(pending, /Stopped|abort/i);
+});
+
+test("a client that goes away stops the draft's model call", async () => {
+  behave = () => ({ text: ANSWER, delayMs: 2000 });
+  await withServer(async () => {
+    const client = new GatewayClient({ baseUrl: lastUrl.replace(/\/api\/v1$/, "") });
+    const controller = new AbortController();
+    const pending = runCall(
+      client,
+      "teachDraft",
+      ["nova", [new Uint8Array([1, 2])], "image/jpeg", 1],
+      controller.signal,
+    );
+    for (let i = 0; i < 100 && !lastSignal; i++) await new Promise((r) => setTimeout(r, 10));
+    controller.abort();
+    await assert.rejects(pending);
+    const signal = lastSignal;
+    assert.ok(signal);
+    for (let i = 0; i < 100 && !signal.aborted; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(signal.aborted, true, "the gateway's request signal fired");
+  });
 });

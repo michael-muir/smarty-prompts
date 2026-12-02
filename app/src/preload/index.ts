@@ -24,6 +24,8 @@ type StreamTopic = { topic: "transcript"; botId: string; since: number; room?: t
 
 const api: DesktopApi = {
   call: (name, ...args) => ipcRenderer.invoke(CHANNELS.call, name, args),
+  callWithId: (id, name, ...args) => ipcRenderer.invoke(CHANNELS.call, name, args, id),
+  cancelCall: (id) => ipcRenderer.send(CHANNELS.callCancel, id),
   connection: () => ipcRenderer.invoke(CHANNELS.connection),
   version: () => ipcRenderer.invoke(CHANNELS.version),
   subscribe: (botId, since, onEvent) => openStream({ topic: "transcript", botId, since }, onEvent),

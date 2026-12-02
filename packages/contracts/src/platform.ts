@@ -7,6 +7,12 @@ import type { UpdateStatus } from "./updates.ts";
 /** The gateway as the UI sees it: named calls and streams. The shell holds the address and the token. */
 export interface GatewayPort {
   call<K extends CallName>(name: K, ...args: Calls[K]["args"]): Promise<CallResult<Calls[K]["result"]>>;
+  /** The same, stopped when `signal` fires: the request ends and the gateway's work for it stops. */
+  callAbortable?<K extends CallName>(
+    signal: AbortSignal,
+    name: K,
+    ...args: Calls[K]["args"]
+  ): Promise<CallResult<Calls[K]["result"]>>;
   connection(): Promise<ConnectionInfo>;
   /** Streams a bot's transcript from after `since`. Returns a function that stops it. */
   subscribe(botId: string, since: number, onEvent: (event: StreamEvent) => void): () => void;
