@@ -54,6 +54,7 @@ import {
   SecretFile,
 } from "./secret-file.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
+import { TaskStore } from "./tasks/store.ts";
 import { teachModel } from "./teach/model.ts";
 import { folderSkillSaver } from "./teach/saver.ts";
 import { TranscriptStore } from "./transcript.ts";
@@ -179,6 +180,9 @@ gateway.useRoutines(routines);
 // The Library (#258): what each bot made, with a copy of each item to serve.
 const library = new LibraryStore(dataDir);
 gateway.useLibrary(library);
+// Tasks and to-dos (#259).
+const tasks = new TaskStore(dataDir);
+gateway.useTasks(tasks);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
 gateway.usePush(
   new PushNotifier(auth, [
@@ -315,6 +319,7 @@ const server = createHttpServer({
   computerSettings,
   modelRoles,
   local,
+  tasks,
   routines,
   library,
   connectors,

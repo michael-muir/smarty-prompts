@@ -61,7 +61,7 @@ RunRequest.tasks?: TaskAccess
 | task-changed events to every client | `tasks.test.ts` › two clients on /tasks/events both hear a change |
 | Mark done from the UI | `tasks.test.ts` › routes: PATCH {state: "done"}; a bad state is 400 |
 
-Other tests: a run carries its bot's tasks; a deleted bot's tasks go with it.
+Other tests: a run carries its bot's tasks; `removeBot` clears a deleted bot's tasks; the stream needs access.
 
 ## Risks and open questions
 

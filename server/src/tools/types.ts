@@ -13,6 +13,7 @@ import type {
   RunCallbacks,
   RunRemote,
   SandboxRef,
+  TaskAccess,
 } from "../types.ts";
 
 export interface ToolContext {
@@ -34,6 +35,8 @@ export interface ToolContext {
   local?(action: LocalAction): Promise<LocalResult>;
   /** The user's other bots (#131). */
   peers?: PeerAccess;
+  /** The bot's tasks and to-dos (#259). */
+  tasks?: TaskAccess;
   /** The bot's routines (#33), with the run's approval cards: each change asks the user. */
   routines?: { access: RoutineAccess; requestApproval: RunCallbacks["requestApproval"] };
   /** The bot's Library (#258). */
@@ -48,6 +51,8 @@ export interface RunShape {
   local?: LocalMachine;
   /** The run can reach the user's other bots (#131). */
   peers?: boolean;
+  /** The run keeps the bot's tasks (#259). */
+  tasks?: boolean;
   /** The run can change the bot's routines (#33). */
   routines?: boolean;
   /** The run can save to the bot's Library (#258). */

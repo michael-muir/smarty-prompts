@@ -7,6 +7,7 @@ import { localTools } from "./local.ts";
 import { routineTools } from "./routines.ts";
 import { requestSecretTool } from "./secrets.ts";
 import { shellTool } from "./shell.ts";
+import { taskTools } from "./tasks.ts";
 import type { Tool } from "./types.ts";
 
 export * from "./ask.ts";
@@ -18,6 +19,7 @@ export * from "./local.ts";
 export * from "./routines.ts";
 export * from "./secrets.ts";
 export * from "./shell.ts";
+export * from "./tasks.ts";
 export * from "./types.ts";
 export * from "./vault.ts";
 
@@ -25,6 +27,7 @@ export function defaultTools(): Tool[] {
   return [
     ...localTools,
     ...peerTools,
+    ...taskTools,
     ...routineTools,
     ...libraryTools,
     readFileTool,

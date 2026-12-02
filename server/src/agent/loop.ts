@@ -271,6 +271,7 @@ export async function runToolCall(
       ...(req.secrets ? { secrets: req.secrets } : {}),
       ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
       ...(req.peers ? { peers: req.peers } : {}),
+      ...(req.tasks ? { tasks: req.tasks } : {}),
       ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
       ...(req.library ? { library: req.library } : {}),
     });
@@ -295,6 +296,7 @@ export const runShape = (req: RunRequest): RunShape => ({
   inContainer: req.sandbox !== undefined || req.remote !== undefined,
   ...(req.local ? { local: req.local.machine } : {}),
   ...(req.peers ? { peers: true } : {}),
+  ...(req.tasks ? { tasks: true } : {}),
   ...(req.routines ? { routines: true } : {}),
   ...(req.library ? { library: true } : {}),
 });

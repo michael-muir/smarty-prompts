@@ -54,6 +54,10 @@
 //   PUT   /integrations/keys/composio    {key}; PUT /integrations/keys/pipedream {clientId, clientSecret, projectId,
 //                                         environment}; DELETE either -> 204. Keys are never sent back.
 // Routines (#33). The webhooks themselves are on a listener of their own (createWebhookServer, below).
+//   GET   /tasks/events                  every task change, as SSE `event: task-changed` {botId, task, removed?} (#259)
+//   GET   /bots/:id/tasks                one bot's tasks and to-dos, open first
+//   PATCH /bots/:id/tasks/:tid           {state: open|done|cancelled} -> the task
+//   DELETE /bots/:id/tasks/:tid          -> 204
 //   GET   /routines                      every bot's routines
 //   GET   /bots/:id/routines             one bot's routines
 //   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?} -> 201 with the routine; 400 with why not
@@ -149,6 +153,8 @@ import { isSandboxVendor, SandboxBusyError, SandboxChoiceError, type SandboxRegi
 import type { ScreenGateway } from "./sandbox/screen.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
 import { type SecretStore, SecretStoreUnavailableError } from "./secrets.ts";
+import { botTasksRoute, streamTaskChanges } from "./tasks/routes.ts";
+import type { TaskStore } from "./tasks/store.ts";
 import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
@@ -243,6 +249,8 @@ export interface HttpDeps {
   modelRoles?: RolesStore;
   /** Requests for the user's own computer, and its helper's answers (#30). */
   local?: LocalExecutor;
+  /** Each bot's tasks and to-dos (#259). */
+  tasks?: TaskStore;
   /** Routines (#33), and where their webhooks listen ("http://127.0.0.1:<port>") once they do. */
   routines?: RoutineStore;
   /** Each bot's Library (#258). */
@@ -499,6 +507,10 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     return send(res, r.status, r.body);
   }
   if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
+  if (parts[0] === "tasks" && parts[1] === "events" && parts.length === 2 && method === "GET") {
+    if (!d.tasks) return send(res, 404, { error: "There are no tasks here." });
+    return streamTaskChanges(res, d.tasks, d.heartbeatMs ?? HEARTBEAT_MS);
+  }
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
     const q = url.searchParams.get("q") ?? "";
     if (q.length > MAX_QUERY) return send(res, 400, { error: `Search for at most ${MAX_QUERY} characters` });
@@ -652,6 +664,16 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     }
   }
 
+  if (parts[2] === "tasks") {
+    if (!d.tasks) return send(res, 404, { error: "There are no tasks here." });
+    const r = await botTasksRoute(d.tasks, bot.id, method, parts.slice(3), () => readJson(req));
+    if (!r) return send(res, 404, { error: "Not found" });
+    if (r.status === 204) {
+      res.writeHead(204).end();
+      return;
+    }
+    return send(res, r.status, r.body);
+  }
   if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method);
   if (parts[2] === "library") {
     if (!d.library) return send(res, 404, { error: "There's no Library here." });
