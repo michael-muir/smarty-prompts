@@ -11,7 +11,8 @@ appId: com.smartyprompts.app
 - inputText: ${GATEWAY}
 - tapOn: "Code"
 - inputText: ${CODE}
-- hideKeyboard
+# Out of the field, so the keyboard goes (hideKeyboard isn't reliable on iOS).
+- tapOn: "Pair with your bots"
 - tapOn: "Pair"
 # Paired: the chat with the fake bot opens (its name is in the header).
 - extendedWaitUntil:
@@ -42,7 +43,6 @@ appId: com.smartyprompts.app
     timeout: 20000
 
 # The drawer and Settings.
-- hideKeyboard
 - tapOn: "Open menu"
 - tapOn: "Settings"
 - assertVisible: "General"

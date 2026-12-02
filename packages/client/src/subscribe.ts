@@ -183,6 +183,29 @@ async function reconnecting(
 }
 
 /**
+ * A body's chunks through its reader: older WebViews (Android's system WebView, Safari before 26) can't iterate a
+ * ReadableStream with for await (issue 176).
+ */
+async function* chunksOf(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = body.getReader();
+  let finished = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        finished = true;
+        return;
+      }
+      yield value;
+    }
+  } finally {
+    // Left early (a stop, a stale connection): cancel the body, as for await would.
+    if (!finished) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+/**
  * Yields each event's data (and id, when given); calls `onActivity` for every event, heartbeats included.
  * Accepts LF, CRLF and CR line endings, as the SSE format allows.
  */
@@ -192,7 +215,7 @@ async function* sseEvents(
 ): AsyncGenerator<{ data: string; id?: number }> {
   const decoder = new TextDecoder();
   let buf = "";
-  for await (const chunk of body) {
+  for await (const chunk of chunksOf(body)) {
     buf += decoder.decode(chunk, { stream: true });
     // A trailing CR may be the first half of a CRLF split across chunks; leave it for the next chunk.
     const ready = buf.endsWith("\r") ? buf.slice(0, -1) : buf;
