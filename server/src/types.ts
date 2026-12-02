@@ -275,6 +275,15 @@ export interface Bot {
   roles?: Partial<ModelRoles>;
   /** "automatic": the approval model decides tool approvals, asking the user only when it isn't sure (#165). */
   approvals?: ApprovalMode;
+  /** How this bot sounds and what it listens for in voice chat (#36). */
+  voice?: BotVoice;
+}
+
+/** A bot's voice settings (#36): a voice id of the current speech provider, a speed (0.5 to 2), a language or auto. */
+export interface BotVoice {
+  voice?: string;
+  speed?: number;
+  language?: string;
 }
 
 /** Where one conversation (the main one, or a thread) stands with its provider. */

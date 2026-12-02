@@ -1598,7 +1598,10 @@ function mainSession(bot: Bot): ConversationSession {
 
 /** A bot change: its settings, or `main: true` to make it the main bot. */
 export type BotChange = Partial<
-  Pick<Bot, "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden" | "avatar" | "roles" | "approvals">
+  Pick<
+    Bot,
+    "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden" | "avatar" | "roles" | "approvals" | "voice"
+  >
 > & {
   main?: true;
 };

@@ -1,0 +1,6 @@
+{
+  "source": "whisper.cpp examples/server: /inference with response_format=json answers {text} (README and server.cpp, read 2026-12-01). Not captured live.",
+  "inference": {
+    "text": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.\n"
+  }
+}

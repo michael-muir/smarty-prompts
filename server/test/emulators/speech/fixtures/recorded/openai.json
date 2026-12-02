@@ -1,0 +1,12 @@
+{
+  "source": "OpenAI audio API reference (transcriptions JSON and error shape), read 2026-12-01. Not captured live.",
+  "transcription": { "text": "Imagine the wildest idea that you've ever had." },
+  "error": {
+    "error": {
+      "message": "Incorrect API key provided.",
+      "type": "invalid_request_error",
+      "param": null,
+      "code": "invalid_api_key"
+    }
+  }
+}
