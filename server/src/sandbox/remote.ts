@@ -1,18 +1,23 @@
 // Cloud sandboxes (#170): what E2B, Daytona and Boat have in common. A vendor supplies a small RemoteBackend (its
 // HTTP calls); this turns it into a SandboxProvider with workspace paths, import and export, the bot-to-sandbox id map,
 // timeouts and aborts. Keys only ever go in request headers, and are cut out of every error.
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
 import { checkBotId } from "../computer.ts";
+import { ExecPageBrowser } from "./browser.ts";
 import { insideWorkspace } from "./docker.ts";
 import type {
+  DesktopEndpoint,
   ExecRequest,
   ExecResult,
   ExecSink,
+  SandboxDesktop,
   SandboxEntry,
   SandboxFiles,
   SandboxHandle,
+  SandboxPageBrowser,
   SandboxProvider,
 } from "./types.ts";
 
@@ -43,7 +48,26 @@ export interface RemoteBackend {
   /** Writes a file; its folder exists already. */
   write(sandboxId: string, path: string, data: Uint8Array, signal: AbortSignal): Promise<void>;
   list(sandboxId: string, path: string, signal: AbortSignal): Promise<SandboxEntry[]>;
+  /**
+   * A backend whose sandboxes run the shared desktop image (#170, E2B): where one of a sandbox's ports is reached from
+   * this host, with the headers it needs (secrets: only the screen gateway's upstream request carries them).
+   */
+  preview?(sandboxId: string, port: number): { url: string; headers: Record<string, string> };
 }
+
+/** The desktop's WebSocket port in the shared image (container/box/desktop.sh). */
+export const DESKTOP_PORT = 6080;
+/** Starts the shared image's desktop, detached, after ending one that's there; VNC_PASSWORD comes in the env. */
+const START_DESKTOP = [
+  'command -v box-desktop >/dev/null 2>&1 || { echo "no box-desktop" >&2; exit 127; }',
+  "pkill -f box-desktop; pkill -x Xvfb; pkill -x x11vnc; pkill -x websockify; pkill -x chromium",
+  "(setsid box-desktop >/tmp/box-desktop.log 2>&1 &)",
+  "exit 0",
+].join("; ");
+const PROBE_DESKTOP = `exec 3<>/dev/tcp/127.0.0.1/${DESKTOP_PORT}`;
+const DESKTOP_WAIT_MS = 20_000;
+export const NO_DESKTOP =
+  "This E2B sandbox has no desktop. Build the desktop template (container/e2b) and set E2B_TEMPLATE.";
 
 /** One argument for a POSIX shell. */
 export function shQuote(arg: string): string {
@@ -132,6 +156,11 @@ const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 export class RemoteSandboxProvider implements SandboxProvider {
   readonly id: RemoteId;
   readonly files: SandboxFiles;
+  /** The shared desktop and its browser, on a backend that has them (#170, E2B). */
+  readonly desktop?: SandboxDesktop;
+  readonly pageBrowser?: SandboxPageBrowser;
+  /** Each bot's desktop password, for a desktop this gateway started. */
+  private readonly passwords = new Map<string, string>();
   private readonly backend: RemoteBackend;
   private readonly ids: SandboxIds;
   /** One ensure at a time per bot, so two runs don't both create a sandbox. */
@@ -142,6 +171,49 @@ export class RemoteSandboxProvider implements SandboxProvider {
     this.id = backend.id;
     this.ids = ids;
     this.files = this.makeFiles();
+    const preview = backend.preview?.bind(backend);
+    if (preview) {
+      this.desktop = { liveSession: (h, signal) => this.liveSession(h, preview, signal) };
+      this.pageBrowser = new ExecPageBrowser(this);
+    }
+  }
+
+  /** Starts the bot's desktop unless this gateway already did and it still answers, then says where it is. */
+  private async liveSession(
+    h: SandboxHandle,
+    preview: NonNullable<RemoteBackend["preview"]>,
+    signal: AbortSignal,
+  ): Promise<DesktopEndpoint> {
+    const id = this.sandboxOf(h);
+    const quiet: ExecSink = { stdout: () => {}, stderr: () => {} };
+    const up = async () =>
+      (await this.exec(h, { argv: ["bash", "-c", PROBE_DESKTOP], timeoutMs: 10_000 }, quiet, signal)).exitCode === 0;
+    let password = this.passwords.get(h.botId);
+    if (!password || !(await up())) {
+      // A new password each start: one this gateway doesn't know can't be answered by the viewer.
+      password = randomBytes(6).toString("base64url"); // VNC uses at most 8 characters
+      let err = "";
+      const r = await this.exec(
+        h,
+        { argv: ["bash", "-c", START_DESKTOP], env: { VNC_PASSWORD: password }, timeoutMs: 30_000 },
+        {
+          stdout: () => {},
+          stderr: (c) => {
+            err += c;
+          },
+        },
+        signal,
+      );
+      if (r.exitCode === 127) throw new Error(NO_DESKTOP);
+      if (r.exitCode !== 0) throw new Error(`Couldn't start the desktop: ${err.trim() || "it was stopped"}`);
+      const until = Date.now() + DESKTOP_WAIT_MS;
+      while (!(await up())) {
+        if (Date.now() > until) throw new Error("The desktop didn't start in time.");
+        await pause(500, signal);
+      }
+      this.passwords.set(h.botId, password);
+    }
+    return { ...preview(id, DESKTOP_PORT), password };
   }
 
   private sandboxOf(h: SandboxHandle): string {

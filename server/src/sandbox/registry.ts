@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { checkBotId } from "../computer.ts";
 import type { SecretStore } from "../secrets.ts";
-import type { RunPlace, RunRemote } from "../types.ts";
-import type { SandboxProvider, SandboxProviderId } from "./types.ts";
+import type { RunComputer, RunPlace, RunRemote } from "../types.ts";
+import type { SandboxHandle, SandboxProvider, SandboxProviderId } from "./types.ts";
 import { switchProvider, type WorkspaceStore } from "./workspaces.ts";
 
 export const SANDBOX_VENDORS = ["boat", "daytona", "e2b"] as const;
@@ -51,13 +51,17 @@ export class SandboxRegistry {
   private readonly file: string;
   private choices: Record<string, SandboxProviderId> = {};
   private readonly moving = new Set<string>();
+  private readonly computerFor: ((p: SandboxProvider, h: SandboxHandle) => RunComputer | undefined) | undefined;
 
   constructor(opts: {
     dataDir: string;
     providers: readonly SandboxProvider[];
     secrets: SecretStore;
     store: WorkspaceStore;
+    /** A cloud sandbox's screen and browser for runs, when its provider has a desktop (#170). */
+    computerFor?: (p: SandboxProvider, h: SandboxHandle) => RunComputer | undefined;
   }) {
+    this.computerFor = opts.computerFor;
     for (const p of opts.providers) this.providers.set(p.id, p);
     this.defaultId = this.providers.has("docker") ? "docker" : "local";
     if (!this.providers.has(this.defaultId))
@@ -151,11 +155,24 @@ export class SandboxRegistry {
       write: (path, data, s) => provider.files.write(h, path, data, s),
       list: (path, s) => provider.files.list(h, path, s),
     };
+    const computer = provider.desktop ? this.computerFor?.(provider, h) : undefined;
     return {
       workspaceDir: this.store.dirOf(botId),
       remote,
+      ...(computer ? { computer } : {}),
       done: (s) => this.store.exportFrom(provider, h, s),
     };
+  }
+
+  /**
+   * The bot's desktop when its cloud sandbox has one (#170), for the screen gateway; undefined when the bot's computer
+   * isn't such a sandbox.
+   */
+  async cloudDesktop(botId: string, signal: AbortSignal) {
+    const provider = this.providerOf(botId);
+    if (!isSandboxVendor(provider.id)) return undefined;
+    if (!provider.desktop) throw new Error(`${LABELS[provider.id]} sandboxes have no desktop yet.`);
+    return provider.desktop.liveSession(await provider.ensure(botId, signal), signal);
   }
 
   setKey(v: SandboxVendor, key: string): void {

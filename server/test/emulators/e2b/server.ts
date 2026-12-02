@@ -1,10 +1,13 @@
 // An E2B emulator (#170): the platform routes (/sandboxes…) and envd's routes (Connect RPC and /files) the provider
 // uses, with the shapes of E2B's API reference and envd's protobuf (checked 2026-12-01), over a folder per sandbox.
+// The desktop (#170): its start and probe lines are built in, and the per-port preview host is served at
+// /preview/<port>-<sandboxID>, behind the traffic token, as an echoing WebSocket.
 import type { ChildProcess } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createServer, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
+import type { Duplex } from "node:stream";
 import { envelope } from "../../../src/sandbox/e2b.ts";
 import { body, FakeSandbox, sendJson } from "../sandbox-kit.ts";
 
@@ -12,7 +15,10 @@ interface Box {
   fs: FakeSandbox;
   state: "running" | "paused";
   token: string;
+  traffic: string;
   procs: Map<number, ChildProcess>;
+  /** The desktop was started, and with what environment and command line (#170). */
+  desktop?: { envs: Record<string, string>; line: string };
 }
 
 const HOME = "/home/user";
@@ -26,6 +32,8 @@ function unwrap(raw: Buffer): unknown {
 
 export async function startE2bEmulator(opts: { key: string }) {
   const boxes = new Map<string, Box>();
+  /** Each create request's body, to check what the provider asks for. */
+  const creates: unknown[] = [];
   let seq = 0;
   let pidSeq = 100;
   const view = (id: string, b: Box) => ({
@@ -34,6 +42,7 @@ export async function startE2bEmulator(opts: { key: string }) {
     clientID: "emulated",
     envdVersion: "0.2.0",
     envdAccessToken: b.token,
+    trafficAccessToken: b.traffic,
     domain: null,
     cpuCount: 2,
     memoryMB: 512,
@@ -61,6 +70,18 @@ export async function startE2bEmulator(opts: { key: string }) {
           res.writeHead(200, { "content-type": "application/connect+json" });
           const pid = ++pidSeq;
           res.write(envelope({ event: { start: { pid } } }));
+          // The desktop's lines (#170): starting it, and probing its WebSocket port.
+          let builtin: number | undefined;
+          if (line.includes("box-desktop")) {
+            b.desktop = { envs: { ...start.process.envs }, line };
+            builtin = 0;
+          } else if (line.includes("/dev/tcp/127.0.0.1/6080")) builtin = b.desktop ? 0 : 1;
+          if (builtin !== undefined) {
+            const end = { exited: true, status: `exit status ${builtin}`, ...(builtin ? { exitCode: builtin } : {}) };
+            res.write(envelope({ event: { end } }));
+            res.end(envelope({}, 2));
+            return;
+          }
           const child = b.fs.start(line, start.process.cwd ?? HOME, start.process.envs ?? {});
           if (!child) {
             res.write(envelope({ event: { end: { exited: true, status: "exit status 0" } } }));
@@ -142,7 +163,14 @@ export async function startE2bEmulator(opts: { key: string }) {
       const [, id, action] = m;
       if (!id && method === "POST") {
         const newId = `i${++seq}emulated`;
-        const b: Box = { fs: new FakeSandbox(HOME), state: "running", token: `tok-${seq}`, procs: new Map() };
+        creates.push(JSON.parse(raw.toString() || "{}"));
+        const b: Box = {
+          fs: new FakeSandbox(HOME),
+          state: "running",
+          token: `tok-${seq}`,
+          traffic: `traffic-${seq}-secret`,
+          procs: new Map(),
+        };
         mkdirSync(b.fs.root, { recursive: true });
         boxes.set(newId, b);
         return sendJson(res, 201, view(newId, b));
@@ -174,10 +202,28 @@ export async function startE2bEmulator(opts: { key: string }) {
       else fail(res, 500, e instanceof Error ? e.message : String(e));
     });
   });
+  // The per-port preview host: a running desktop's WebSocket, only with the sandbox's traffic token.
+  server.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
+    const m = /^\/preview\/(\d+)-([\w-]+)$/.exec(new URL(req.url ?? "/", "http://x").pathname);
+    const b = m?.[2] ? boxes.get(m[2]) : undefined;
+    const refuse = (status: string) =>
+      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    if (!m || !b) return refuse("404 Not Found");
+    if (req.headers["e2b-traffic-access-token"] !== b.traffic) return refuse("403 Forbidden");
+    if (m[1] !== "6080" || !b.desktop || b.state !== "running") return refuse("502 Bad Gateway");
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+    socket.on("data", (d: Buffer) => socket.write(d)); // an echo stands in for the desktop
+    socket.on("end", () => socket.end());
+    socket.on("error", () => socket.destroy());
+  });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
     url,
+    creates,
+    /** What started the sandbox's desktop, if anything did. */
+    desktopOf: (id: string) => boxes.get(id)?.desktop,
+    trafficOf: (id: string) => boxes.get(id)?.traffic,
     close: async () => {
       for (const b of boxes.values()) {
         for (const p of b.procs.values()) p.kill();

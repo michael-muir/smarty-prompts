@@ -39,7 +39,13 @@ export async function* envelopes(
 interface E2bSandbox {
   sandboxID?: unknown;
   envdAccessToken?: unknown;
+  trafficAccessToken?: unknown;
+  domain?: unknown;
 }
+
+/** Where a sandbox's port is reached: E2B's per-port host. */
+const defaultPreviewUrl = (port: number, id: string, domain: string | undefined) =>
+  `https://${port}-${id}.${domain ?? "e2b.app"}`;
 
 export class E2bBackend implements RemoteBackend {
   readonly id = "e2b";
@@ -50,12 +56,33 @@ export class E2bBackend implements RemoteBackend {
   private readonly template: string;
   /** Each sandbox's envd access token, from its create or connect answer. */
   private readonly tokens = new Map<string, string>();
+  /** Each sandbox's traffic token and domain (#170): its ports answer only with the token. */
+  private readonly traffic = new Map<string, { token: string; domain: string | undefined }>();
+  private readonly previewUrl: (port: number, id: string, domain: string | undefined) => string;
 
-  constructor(opts: { apiKey: () => string | undefined; apiUrl?: string; envdUrl?: string; template?: string }) {
+  constructor(opts: {
+    apiKey: () => string | undefined;
+    apiUrl?: string;
+    envdUrl?: string;
+    template?: string;
+    /** Where a sandbox's port is reached; the emulator's tests give their own. */
+    previewUrl?: (port: number, id: string, domain: string | undefined) => string;
+  }) {
     this.key = opts.apiKey;
     this.api = (opts.apiUrl ?? E2B_API).replace(/\/+$/, "");
     this.envd = (opts.envdUrl ?? E2B_ENVD).replace(/\/+$/, "");
     this.template = opts.template ?? "base";
+    this.previewUrl = opts.previewUrl ?? defaultPreviewUrl;
+  }
+
+  /**
+   * A port of the sandbox, as the screen gateway reaches it (#170): the URL and the traffic token header. The token
+   * is a secret: it goes only into that request.
+   */
+  preview(id: string, port: number): { url: string; headers: Record<string, string> } {
+    const t = this.traffic.get(id);
+    if (!t) throw new Error("E2B didn't give this sandbox a traffic token, so its desktop can't be reached.");
+    return { url: this.previewUrl(port, id, t.domain), headers: { "e2b-traffic-access-token": t.token } };
   }
 
   private apiKey(): string {
@@ -82,6 +109,10 @@ export class E2bBackend implements RemoteBackend {
   private remember(s: E2bSandbox): string {
     if (typeof s.sandboxID !== "string") throw new Error("E2B didn't say which sandbox it is.");
     if (typeof s.envdAccessToken === "string") this.tokens.set(s.sandboxID, s.envdAccessToken);
+    if (typeof s.trafficAccessToken === "string") {
+      const domain = typeof s.domain === "string" && s.domain ? s.domain : undefined;
+      this.traffic.set(s.sandboxID, { token: s.trafficAccessToken, domain });
+    }
     return s.sandboxID;
   }
 
@@ -117,6 +148,9 @@ export class E2bBackend implements RemoteBackend {
       templateID: this.template,
       timeout: LIFETIME_S,
       metadata: { "smartyprompts-bot": botId },
+      // Private (#170): its ports answer only with the traffic token, and loopback-only services (VNC, DevTools)
+      // aren't reachable from outside at all.
+      network: { allowPublicTraffic: false, exposeLocalhostPorts: false },
     });
     return this.remember((await res.json()) as E2bSandbox);
   }
@@ -145,6 +179,7 @@ export class E2bBackend implements RemoteBackend {
   async destroy(id: string, signal: AbortSignal): Promise<void> {
     await this.platform("DELETE", `/sandboxes/${encodeURIComponent(id)}`, signal);
     this.tokens.delete(id);
+    this.traffic.delete(id);
   }
 
   async run(
