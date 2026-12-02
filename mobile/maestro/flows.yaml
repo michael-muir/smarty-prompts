@@ -39,7 +39,10 @@ appId: com.smartyprompts.app
           text: "Allow"
           optional: true
       - runScript: send-approval.js
-      - openNotifications
+      # Pull the notification shade down.
+      - swipe:
+          start: "50%,1%"
+          end: "50%,70%"
       - extendedWaitUntil:
           visible: "A bot needs your approval"
           timeout: 45000
