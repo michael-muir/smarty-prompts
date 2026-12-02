@@ -94,6 +94,8 @@ jobs:
           path: |
             gateway.log
             ntfy.log
+            logcat.txt
+            devices.json
             maestro-debug
           include-hidden-files: true
           retention-days: 7

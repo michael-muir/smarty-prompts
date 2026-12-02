@@ -3,6 +3,13 @@
 # server on its own 127.0.0.1 (adb reverse), so the push endpoint the gateway gets is a loopback one.
 set -euo pipefail
 
+# Whatever happens, keep what the phone and the gateway said, for the failure report.
+report() {
+  adb logcat -d > logcat.txt 2>&1 || true
+  curl -s -H "authorization: Bearer $GATEWAY_TOKEN" http://127.0.0.1:8788/api/v1/devices > devices.json || true
+}
+trap report EXIT
+
 adb root
 adb wait-for-device
 adb reverse tcp:8788 tcp:8788
