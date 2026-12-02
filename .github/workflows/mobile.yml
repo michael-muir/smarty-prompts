@@ -77,13 +77,15 @@ jobs:
           disable-animations: true
           script: |
             adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
-            maestro test -e GATEWAY=http://10.0.2.2:8788 -e CODE=${{ env.CODE }} mobile/maestro/flows.yaml
+            maestro test --debug-output maestro-debug -e GATEWAY=http://10.0.2.2:8788 -e CODE=${{ env.CODE }} mobile/maestro/flows.yaml
       - name: Keep the gateway's log
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: android-gateway-log
-          path: gateway.log
+          path: |
+            gateway.log
+            maestro-debug
           retention-days: 7
 
   ios:
@@ -94,6 +96,8 @@ jobs:
       PORT: "8788"
       GATEWAY_TOKEN: maestro-launch-token
       MAESTRO_VERSION: 2.12.1
+      # A cold CI simulator takes a while to start the XCTest driver.
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -128,12 +132,15 @@ jobs:
             if (!phone) process.exit(1);
             console.log(phone.udid);')
           xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" mobile/ios/build/Build/Products/Debug-iphonesimulator/App.app
-          maestro --device "$device" test -e GATEWAY=http://127.0.0.1:8788 -e CODE="$CODE" mobile/maestro/flows.yaml
+          maestro --device "$device" test --debug-output maestro-debug -e GATEWAY=http://127.0.0.1:8788 -e CODE="$CODE" mobile/maestro/flows.yaml
       - name: Keep the gateway's log
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: ios-gateway-log
-          path: gateway.log
+          path: |
+            gateway.log
+            maestro-debug
           retention-days: 7

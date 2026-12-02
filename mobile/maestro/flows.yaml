@@ -13,8 +13,9 @@ appId: com.smartyprompts.app
 - inputText: ${CODE}
 - hideKeyboard
 - tapOn: "Pair"
+# Paired: the chat with the fake bot opens (its name is in the header).
 - extendedWaitUntil:
-    visible: "Message Nova"
+    visible: "Nova"
     timeout: 30000
 
 # Chat with the fake bot.
