@@ -116,6 +116,25 @@ test("computer replay: the agent fills the form on the fixture site and saves th
       new AbortController().signal,
     );
     assert.equal(started.exitCode, 0, "the fixture site started");
+    // A fresh computer starts its desktop and Chromium in the background: wait until the site and DevTools answer.
+    let out = "";
+    const ready = await docker.exec(
+      handle,
+      {
+        argv: [
+          "sh",
+          "-c",
+          "for i in $(seq 1 90); do " +
+            "python3 -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:9222/json/version', timeout=2); " +
+            "u.urlopen('http://127.0.0.1:8765/', timeout=2)\" 2>/dev/null && exit 0; sleep 1; done; " +
+            "echo 'not ready'; tail -n 20 /tmp/site.log; exit 1",
+        ],
+        timeoutMs: 120_000,
+      },
+      { stdout: (c) => (out += c), stderr: (c) => (out += c) },
+      new AbortController().signal,
+    );
+    assert.equal(ready.exitCode, 0, `the browser and the site came up: ${out}`);
 
     const computer: RunComputer = {
       screen: {
