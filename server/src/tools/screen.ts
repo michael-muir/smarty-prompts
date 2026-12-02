@@ -4,9 +4,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ScreenAction, ScreenControlledError, type SharedDesktop } from "../sandbox/desktop.ts";
 import type { SandboxHandle } from "../sandbox/types.ts";
+import type { RunComputer } from "../types.ts";
 import type { Tool } from "./types.ts";
 
-/** Where screenshots are saved, inside the workspace. Until tool results can carry images, the model gets the path. */
+/** Where screenshots are saved, inside the workspace; the path is for models that can't read images. */
 export const SHOTS_DIR = ".screen";
 const MAX_ACTIONS = 20;
 
@@ -45,7 +46,16 @@ export function readAction(raw: unknown): ScreenAction {
   }
 }
 
+/** The screen tools for one sandbox, through the shared desktop. */
 export function screenTools(desktop: SharedDesktop, handle: SandboxHandle): Tool[] {
+  return screenToolsFor({
+    screenshot: (signal) => desktop.screenshot(handle, signal),
+    act: (actions, signal) => desktop.act(handle, actions, signal),
+  });
+}
+
+/** The screen tools for a run's screen, already bound to the bot's sandbox (#167). */
+export function screenToolsFor(desktop: NonNullable<RunComputer["screen"]>): Tool[] {
   const screenshot: Tool = {
     spec: {
       name: "screenshot",
@@ -57,12 +67,17 @@ export function screenTools(desktop: SharedDesktop, handle: SandboxHandle): Tool
     summarize: () => "Looking at the screen",
     async run(_input, ctx) {
       try {
-        const png = await desktop.screenshot(handle, ctx.signal);
+        const png = await desktop.screenshot(ctx.signal);
         const dir = join(ctx.workspaceDir, SHOTS_DIR);
         await mkdir(dir, { recursive: true });
         const name = `screen-${Date.now()}.png`;
         await writeFile(join(dir, name), png);
-        return { ok: true, output: `Saved the screen to ${SHOTS_DIR}/${name} (${png.length} bytes).` };
+        // The image goes to a model that can read images; others get the path (#167).
+        return {
+          ok: true,
+          output: `Saved the screen to ${SHOTS_DIR}/${name} (${png.length} bytes).`,
+          image: { data: png, mimeType: "image/png" },
+        };
       } catch (err) {
         return { ok: false, output: err instanceof Error ? err.message : String(err) };
       }
@@ -115,7 +130,7 @@ export function screenTools(desktop: SharedDesktop, handle: SandboxHandle): Tool
         if (!Array.isArray(input.actions) || input.actions.length === 0 || input.actions.length > MAX_ACTIONS) {
           throw new Error(`Give between 1 and ${MAX_ACTIONS} actions.`);
         }
-        await desktop.act(handle, input.actions.map(readAction), ctx.signal);
+        await desktop.act(input.actions.map(readAction), ctx.signal);
         return { ok: true, output: "Done." };
       } catch (err) {
         if (err instanceof ScreenControlledError) return { ok: false, output: err.message };

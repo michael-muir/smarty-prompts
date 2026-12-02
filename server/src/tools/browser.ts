@@ -2,12 +2,23 @@
 // for the bot's sandbox; the run's tool list adds them.
 import { formatSnapshot } from "../sandbox/browser.ts";
 import type { PageAction, SandboxHandle, SandboxPageBrowser } from "../sandbox/types.ts";
+import type { RunComputer } from "../types.ts";
 import type { Tool, ToolResult } from "./types.ts";
 
 const failed = (err: unknown): ToolResult => ({ ok: false, output: err instanceof Error ? err.message : String(err) });
 const at = (p: { url: string; title: string }) => `Now on ${p.title || "(no title)"} — ${p.url}`;
 
+/** The browser tools for one sandbox's Chromium. */
 export function browserTools(browser: SandboxPageBrowser, handle: SandboxHandle): Tool[] {
+  return browserToolsFor({
+    navigate: (url, signal) => browser.navigate(handle, url, signal),
+    snapshot: (signal) => browser.snapshot(handle, signal),
+    act: (a, signal) => browser.act(handle, a, signal),
+  });
+}
+
+/** The browser tools for a run's browser, already bound to the bot's sandbox (#169). */
+export function browserToolsFor(browser: NonNullable<RunComputer["browser"]>): Tool[] {
   const navigate: Tool = {
     spec: {
       name: "browser_navigate",
@@ -18,7 +29,7 @@ export function browserTools(browser: SandboxPageBrowser, handle: SandboxHandle)
     summarize: (input) => `Opening ${String(input.url ?? "a page").slice(0, 80)}`,
     async run(input, ctx) {
       try {
-        return { ok: true, output: at(await browser.navigate(handle, String(input.url ?? ""), ctx.signal)) };
+        return { ok: true, output: at(await browser.navigate(String(input.url ?? ""), ctx.signal)) };
       } catch (err) {
         return failed(err);
       }
@@ -35,7 +46,7 @@ export function browserTools(browser: SandboxPageBrowser, handle: SandboxHandle)
     summarize: () => "Reading the page",
     async run(_input, ctx) {
       try {
-        return { ok: true, output: formatSnapshot(await browser.snapshot(handle, ctx.signal)) };
+        return { ok: true, output: formatSnapshot(await browser.snapshot(ctx.signal)) };
       } catch (err) {
         return failed(err);
       }
@@ -65,7 +76,7 @@ export function browserTools(browser: SandboxPageBrowser, handle: SandboxHandle)
           action: input.action as PageAction["action"],
           ...(typeof input.text === "string" ? { text: input.text } : {}),
         };
-        return { ok: true, output: at(await browser.act(handle, a, ctx.signal)) };
+        return { ok: true, output: at(await browser.act(a, ctx.signal)) };
       } catch (err) {
         return failed(err);
       }

@@ -352,6 +352,8 @@ export interface RunRequest {
   room?: RoomAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
+  /** The bot's screen and browser (#167, #169), when its computer has a desktop. */
+  computer?: RunComputer;
   /** Model roles for this run (#165): the account's, under the bot's, under the routine's. */
   roles?: Partial<ModelRoles>;
   approvals?: ApprovalMode;
@@ -955,3 +957,39 @@ export interface ModelRoles {
 }
 
 export type ApprovalMode = "ask" | "automatic";
+
+/** One action on a bot's screen (#167). */
+export type ScreenAction =
+  | { kind: "click"; x: number; y: number; button?: "left" | "right" | "middle"; double?: boolean }
+  | { kind: "move"; x: number; y: number }
+  | { kind: "type"; text: string }
+  | { kind: "key"; keys: string }
+  | { kind: "scroll"; x: number; y: number; dx: number; dy: number }
+  | { kind: "drag"; from: readonly [number, number]; to: readonly [number, number] };
+
+/** A page in the bot's browser (#169): where it is, and as the model reads it. */
+export interface RunPage {
+  url: string;
+  title: string;
+}
+export interface RunPageSnapshot extends RunPage {
+  text: string;
+  elements: { ref: number; role: string; name: string; value?: string }[];
+}
+
+/** A run's screen and browser, already bound to the bot's sandbox (#167, #169). */
+export interface RunComputer {
+  screen?: {
+    /** The screen as PNG bytes. */
+    screenshot(signal: AbortSignal): Promise<Uint8Array>;
+    act(actions: readonly ScreenAction[], signal: AbortSignal): Promise<void>;
+  };
+  browser?: {
+    navigate(url: string, signal: AbortSignal): Promise<RunPage>;
+    snapshot(signal: AbortSignal): Promise<RunPageSnapshot>;
+    act(
+      action: { ref: number; action: "click" | "type" | "press" | "select"; text?: string },
+      signal: AbortSignal,
+    ): Promise<RunPage>;
+  };
+}

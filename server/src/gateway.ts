@@ -49,8 +49,10 @@ import {
   type Routine,
   type RoutineAccess,
   type RoutineTrigger,
+  type RunComputer,
   type RunOutcome,
   type RunRequest,
+  type SandboxRef,
   type TokenUsage,
   type TranscriptEntry,
 } from "./types.ts";
@@ -195,6 +197,9 @@ export class Gateway {
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
   private modelRoles: RolesStore | undefined;
+  private computerTools:
+    | ((botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined)
+    | undefined;
   /** Push notifications to paired devices (#177): ids only, fire-and-forget. */
   private push: { notify(payload: PushPayload): void } | undefined;
   /** Every source of connected apps a run gets tools from (#171-#173), or just the connector hub. */
@@ -237,6 +242,13 @@ export class Gateway {
   /** The vault (#35): loop and Claude runs get its tools; a deleted bot loses its standing grants. */
   useVault(store: VaultStore): void {
     this.vault = store;
+  }
+
+  /** A container bot's screen and browser for its runs (#167, #169). */
+  useComputerTools(
+    forRun: (botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined,
+  ): void {
+    this.computerTools = forRun;
   }
 
   /** Push notifications (#177): approvals, questions, finished runs and routine results. */
@@ -314,6 +326,22 @@ export class Gateway {
     );
     this.routines?.markRun(routine.id, { at: Date.now(), trigger, runId, ...(late ? { late } : {}) });
     return { runId, done };
+  }
+
+  /** The run's screen and browser, for a container bot when they're wired (#167, #169). */
+  private runComputer(
+    botId: string,
+    sandbox: SandboxRef | undefined,
+    workspaceDir: string,
+  ): { computer?: RunComputer } {
+    if (!sandbox || !this.computerTools) return {};
+    try {
+      const computer = this.computerTools(botId, sandbox, workspaceDir);
+      return computer ? { computer } : {};
+    } catch (err) {
+      console.error(`couldn't give ${botId}'s run its screen and browser`, err);
+      return {};
+    }
   }
 
   /** A run's access to the user's computer, when one is connected as the run starts. */
@@ -1404,6 +1432,7 @@ export class Gateway {
           ...(resumes ? { resuming: true as const } : {}),
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
+          ...this.runComputer(bot.id, computer.sandbox, computer.workspaceDir),
           ...this.localFor(bot.id),
           peers: this.peersFor(bot.id, hop, cardKinds),
           ...this.routinesFor(bot.id),
