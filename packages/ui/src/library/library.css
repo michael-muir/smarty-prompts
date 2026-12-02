@@ -1,0 +1,228 @@
+/* The bot panel's tabs, its Tasks, Helpers and Library lists, and the full-screen page viewer (issue 263). */
+
+/* Activity | Library: two small pills under the bot's name, as in reference/screens/30 and 31. */
+.panel-tabs {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-1);
+}
+
+.panel-tab {
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  letter-spacing: var(--tracking-wide);
+  cursor: pointer;
+}
+.panel-tab:hover {
+  color: var(--color-text);
+}
+.panel-tab[aria-selected="true"] {
+  background: var(--color-fill-strong);
+  color: var(--color-text);
+}
+
+.task-list,
+.library-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  letter-spacing: var(--tracking-wide);
+}
+
+.task-title {
+  overflow-wrap: anywhere;
+}
+.task-row[data-state="done"] .task-title {
+  color: var(--color-text-tertiary);
+  text-decoration-line: line-through;
+}
+
+.task-check,
+.library-pin {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  margin: calc(-1 * var(--space-1-5)) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-icon);
+  cursor: pointer;
+}
+.task-check:hover,
+.library-pin:hover {
+  background: var(--color-fill-hover);
+  color: var(--color-text);
+}
+.task-check[aria-pressed="true"] {
+  color: var(--color-success);
+}
+.library-pin[aria-pressed="true"] {
+  color: var(--color-text);
+}
+
+.task-check .icon,
+.library-pin .icon,
+.library-kind .icon,
+.page-viewer-close .icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.activity-empty {
+  margin: 0;
+  padding: var(--space-1-5) var(--space-2);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+/* The empty Library: one centred line in the middle of the panel, as in the reference. */
+.library-empty {
+  margin: 0;
+  padding: calc(var(--space-10) * 3) var(--space-6);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  letter-spacing: var(--tracking-wide);
+  text-align: center;
+}
+
+.library-row {
+  gap: var(--space-2);
+}
+
+.library-kind {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: var(--radius-md);
+  background: var(--color-fill);
+  color: var(--color-icon);
+}
+
+.library-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.library-open:hover .row-title {
+  text-decoration: underline;
+}
+
+/* The viewer covers the window, as the computer's live view does. */
+.page-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-app);
+}
+
+.page-viewer-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-header);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border-bottom: var(--size-hairline) solid var(--color-line);
+}
+
+.page-viewer-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--text-md--line-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-viewer-note {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+.page-viewer-close {
+  display: grid;
+  place-items: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-icon);
+  cursor: pointer;
+}
+.page-viewer-close:hover {
+  background: var(--color-fill-hover);
+  color: var(--color-text);
+}
+
+.page-viewer-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.page-viewer-frame {
+  flex: 1;
+  border: 0;
+  background: var(--color-contrast);
+}
+
+.page-viewer-doc {
+  flex: 1;
+  max-width: var(--size-chat-column);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+  overflow: auto;
+  color: var(--color-text);
+  font-size: var(--text-chat);
+  line-height: var(--text-chat--line-height);
+}
+
+.page-viewer-text {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  white-space: pre-wrap;
+}

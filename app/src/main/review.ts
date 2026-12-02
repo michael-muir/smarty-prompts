@@ -18,12 +18,15 @@ import {
   REVIEW_INTEGRATION_CONNECTIONS,
   REVIEW_INTEGRATION_SOURCES,
   REVIEW_LANGUAGES,
+  REVIEW_LIBRARY,
   REVIEW_MODELS,
+  REVIEW_PAGE,
   REVIEW_PROVIDERS,
   REVIEW_ROLES,
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_SANDBOXES,
+  REVIEW_TASKS,
   REVIEW_TEACH_DRAFT,
   REVIEW_TEACH_INFO,
   REVIEW_TEST,
@@ -110,6 +113,11 @@ function answer(name: string, args: readonly unknown[]): unknown {
     if (!item) throw new Error(`No vault item ${id}`);
     return { item, details: REVIEW_VAULT_DETAILS[id] ?? {} };
   }
+  // Only their scenes have tasks or Library items (#263): elsewhere the panel stays as it was.
+  if (name === "listTasks") return scene.id === "panel-tasks" ? REVIEW_TASKS : [];
+  if (name === "listLibrary") return scene.id === "page-viewer" ? REVIEW_LIBRARY : [];
+  if (name === "libraryContent") return REVIEW_PAGE;
+  if (name === "shareLibraryItem") return { url: "/api/v1/library/smarty/lib-report" };
   if (name === "listRoutines") {
     const [botId] = args as [string?];
     return REVIEW_ROUTINES.filter((r) => botId === undefined || r.botId === botId);
