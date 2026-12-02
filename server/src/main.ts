@@ -34,7 +34,7 @@ import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
 import { BoatBackend } from "./sandbox/boat.ts";
 import { DaytonaBackend } from "./sandbox/daytona.ts";
-import { ControlLeases, SharedDesktop } from "./sandbox/desktop.ts";
+import { ControlLeases, desktopTools } from "./sandbox/desktop.ts";
 import { DockerSandboxProvider } from "./sandbox/docker.ts";
 import { E2bBackend } from "./sandbox/e2b.ts";
 import { LocalSandboxProvider } from "./sandbox/local.ts";
@@ -252,43 +252,44 @@ const sandboxes = new SandboxRegistry({
   dataDir,
   store: workspaceStore,
   secrets: secretStore,
+  // An E2B bot's runs get its screen and browser (#170), its desktop started on first use.
+  computerFor: (provider, h) =>
+    desktopTools(provider, h, leases, async (signal) => {
+      await provider.desktop?.liveSession(h, signal);
+    }),
   providers: [
     ...(docker ? [docker] : []),
     new LocalSandboxProvider(workspaceStore),
     new RemoteSandboxProvider(new BoatBackend({ apiKey: sandboxKey("boat") }), sandboxIds),
     new RemoteSandboxProvider(new DaytonaBackend({ apiKey: sandboxKey("daytona") }), sandboxIds),
-    new RemoteSandboxProvider(new E2bBackend({ apiKey: sandboxKey("e2b") }), sandboxIds),
+    // The desktop template the owner built (container/e2b); without one, E2B bots have no desktop.
+    new RemoteSandboxProvider(
+      new E2bBackend({ apiKey: sandboxKey("e2b"), template: process.env.E2B_TEMPLATE || "base" }),
+      sandboxIds,
+    ),
   ],
 });
 gateway.useSandboxes(sandboxes);
-if (containers && docker) {
-  const desktop = new SharedDesktop(docker, leases);
-  gateway.useComputerTools((botId, sandbox, workspaceDir) => {
-    const handle: SandboxHandle = { botId, provider: docker.id, home: sandbox.home, workspaceDir, ref: sandbox };
-    return {
-      screen: {
-        screenshot: (signal) => desktop.screenshot(handle, signal),
-        act: (actions, signal) => desktop.act(handle, actions, signal),
-      },
-      browser: {
-        navigate: (url, signal) => docker.pageBrowser.navigate(handle, url, signal),
-        snapshot: (signal) => docker.pageBrowser.snapshot(handle, signal),
-        act: (action, signal) => docker.pageBrowser.act(handle, action, signal),
-      },
-    };
-  });
+if (docker) {
+  gateway.useComputerTools((botId, sandbox, workspaceDir) =>
+    desktopTools(docker, { botId, provider: docker.id, home: sandbox.home, workspaceDir, ref: sandbox }, leases),
+  );
 }
-const screen = containers
-  ? {
-      leases,
-      gateway: new ScreenGateway({
-        leases,
-        desktopOf: (botId, signal) => containers.desktop(botId, signal),
-      }),
-    }
-  : undefined;
+// A container bot's screen is its container's; an E2B bot's is reached through E2B's token-protected host (#170).
+const screen = {
+  leases,
+  gateway: new ScreenGateway({
+    leases,
+    desktopOf: async (botId, signal) => {
+      const cloud = await sandboxes.cloudDesktop(botId, signal);
+      if (cloud) return cloud;
+      if (!containers || sandboxes.choiceOf(botId) === "local") throw new Error("This bot's computer has no screen.");
+      return containers.desktop(botId, signal);
+    },
+  }),
+};
 const server = createHttpServer({
-  ...(screen ? { screen } : {}),
+  screen,
   gateway,
   bots,
   store,
