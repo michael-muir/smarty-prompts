@@ -22,6 +22,7 @@ import { routineAccess } from "./routines/access.ts";
 import type { RoutineStore } from "./routines/store.ts";
 import { isLatestCutOff } from "./runs.ts";
 import { BotSecrets, MAX_SECRET_LENGTH, MemorySecretStore, SecretStoreUnavailableError } from "./secrets.ts";
+import type { SkillStore } from "./skills/store.ts";
 import type { TaskStore } from "./tasks/store.ts";
 import { withSubagents } from "./tasks/subagents.ts";
 import type { TranscriptStore } from "./transcript.ts";
@@ -206,6 +207,7 @@ export class Gateway {
   private routines: RoutineStore | undefined;
   private library: LibraryStore | undefined;
   private memory: MemoryStore | undefined;
+  private skills: SkillStore | undefined;
   private modelRoles: RolesStore | undefined;
   private computerTools:
     | ((botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined)
@@ -310,6 +312,17 @@ export class Gateway {
   /** Memory (#256): bots with memory on remember across chats, and a deleted bot's memories go with it. */
   useMemory(store: MemoryStore): void {
     this.memory = store;
+  }
+
+  /** Skills (#257): every bot sees and can save the shared skills. */
+  useSkills(store: SkillStore): void {
+    this.skills = store;
+  }
+
+  private skillsFor(botId: string): Pick<RunRequest, "skills"> {
+    return this.skills
+      ? { skills: this.skills.access(() => this.secrets.all(botId, this.bots.get(botId)?.secretNames ?? [])) }
+      : {};
   }
 
   private memoryFor(botId: string, runId: string): Pick<RunRequest, "memory"> {
@@ -1511,6 +1524,7 @@ export class Gateway {
           ...this.routinesFor(bot.id),
           ...(this.library ? { library: this.library.access(bot.id) } : {}),
           ...this.memoryFor(bot.id, runId),
+          ...this.skillsFor(bot.id),
           ...(prepared.access ? { connectors: prepared.access } : {}),
           ...(vault ? { vault } : {}),
           ...(room ? { room: room.access } : {}),

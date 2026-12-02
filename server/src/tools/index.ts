@@ -9,6 +9,7 @@ import { memoryTools } from "./memory.ts";
 import { routineTools } from "./routines.ts";
 import { requestSecretTool } from "./secrets.ts";
 import { shellTool } from "./shell.ts";
+import { skillTools } from "./skills.ts";
 import { taskTools } from "./tasks.ts";
 import type { Tool } from "./types.ts";
 
@@ -23,6 +24,7 @@ export * from "./memory.ts";
 export * from "./routines.ts";
 export * from "./secrets.ts";
 export * from "./shell.ts";
+export * from "./skills.ts";
 export * from "./tasks.ts";
 export * from "./types.ts";
 export * from "./vault.ts";
@@ -35,6 +37,7 @@ export function defaultTools(): Tool[] {
     ...routineTools,
     ...libraryTools,
     ...memoryTools,
+    ...skillTools,
     readFileTool,
     listFilesTool,
     searchFilesTool,
