@@ -264,3 +264,26 @@ Each step ends releasable; data migrations are versioned in `migrations.json` (a
 | iOS push needs Apple's service | Opt-in, off by default; in-app polling and local notifications otherwise |
 | Accounts add attack surface | Bind to loopback without accounts; HTTPS required remotely; security review per spec |
 | Scope | Each step is a minor release; voice and teams can slip without blocking 1.0 |
+
+## 7. Phase 8 design
+
+- **Memory** (`server/src/memory/`): JSONL store per bot plus `shared.jsonl`; simple keyword + recency ranking (no new dependency); a context block added by the Pi provider and the built-in loop within a token budget; tools in `server/src/tools/memory.ts` with approval `none` for recall and `ask`-free remember (refuses secrets).
+- **Skills** (`server/src/skills/`): folders under `DATA_DIR/skills`; front matter `name`, `description` in `SKILL.md`; tools `list_skills`, `read_skill`, `save_skill` (save asks); the run's system prompt lists names and descriptions only.
+- **Library** (`server/src/library/`): index file per bot over workspace files; tools `library_save` (page/doc/file/app) and `library_list`; routes to list, pin, open and share; pages served from `/api/v1/library/<bot>/<item>` into a sandboxed iframe (`sandbox="allow-scripts"`, CSP `default-src 'none'`, no same-origin).
+- **Tasks and subagents** (`server/src/tasks/`): task and to-do entries in the transcript plus an index; tools `task_add`, `task_update`, `task_done`; subagents via `delegate {goal, tools[]}` starting a child run on the same bot with a restricted tool list and the parent's AbortSignal; child results become a `subagent_result` entry.
+- **Teach a task**: desktop-only `Platform.recordScreen` (Electron `desktopCapturer`) writing frames at 1 fps to a temp folder; server route sends sampled frames to the computer-use model with a prompt to produce steps; draft skill card for review; save via `save_skill`.
+- **UI** (`packages/ui`): bot panel tabs **Activity** (tasks, to-dos, subagents, routines) and **Library** (items with pins, full-screen viewer), Settings › Memory and Settings › Skills (reference/screens/27-skills.png), teach overlay and review card.
+
+### Phase 8 issues (proposed)
+
+| # | Issue |
+| --- | --- |
+| 8-1 | Memory store, tools and context |
+| 8-2 | Skills library and tools |
+| 8-3 | Library store, pages and share links |
+| 8-4 | Tasks and to-dos |
+| 8-5 | Subagents |
+| 8-6 | Teach a task: recording and skill drafting |
+| 8-7 | UI: Settings › Memory and Settings › Skills |
+| 8-8 | UI: bot panel Activity and Library tabs, page viewer |
+| 8-9 | UI: Teach a task overlay and review card |

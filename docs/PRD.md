@@ -159,3 +159,22 @@ Verification work (emulators, offline CI, computer replay) runs alongside every 
 - Push notifications without a third-party relay: self-hosted push (UnifiedPush/ntfy) on Android is possible;
   iOS requires Apple's service. Proposed: APNs/FCM are allowed as the one opt-in exception, off by default.
 - Team features (shared bots, roles) after 1.0?
+
+## 10. Phase 8: memory, library, tasks and teaching
+
+Added 2026-12-02. Same principles as §2: feels like Grok Bot, no visual overhaul, local first.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-MEM-1 | Bots remember facts about the person and their work across chats. Memories are per bot by default and can be shared with every bot. | M |
+| P-MEM-2 | The person can see, edit, delete and share memories (Settings › Memory and the bot panel), and turn memory off per bot. | M |
+| P-MEM-3 | Memories never hold secrets; anything that looks like a key or password is refused. | M |
+| P-LIB-1 | Each bot has a Library: the pages, documents, files and small apps it makes, shown in the bot panel's **Library** tab next to **Activity**, with pins. | M |
+| P-LIB-2 | Pages and dashboards open full screen, can be asked about in chat, and can be shared by link (signed-in people on the same gateway; public links off by default). | M |
+| P-SKL-1 | Skills: reusable how-tos saved as a `SKILL.md` folder in one library every bot can use, readable and editable by the person. | M |
+| P-TSK-1 | Bots keep tasks and to-dos for multi-step work; the person sees progress in the **Activity** tab and can mark items done. | M |
+| P-TSK-2 | Bots can hand parts of a job to helper agents (subagents) with a goal and limited tools; their results come back into the chat. | M |
+| P-TCH-1 | **Teach a task**: the person records their screen doing a task once; the bot turns it into a skill, which the person reviews before it is saved. | M |
+| P-TCH-2 | Recording shows a clear on-screen indicator, can be stopped at any time, and stays on the device unless the person saves the skill. | M |
+
+Out of scope for Phase 8: email inboxes, messaging bridges, templates and sharing, teams.
