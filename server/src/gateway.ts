@@ -6,7 +6,7 @@ import { defaultShell } from "./agent/shell.ts";
 import { Waiters } from "./approvals.ts";
 import type { BotRegistry } from "./bots.ts";
 import { checkCardAnswer } from "./cards.ts";
-import type { ComputerManager } from "./computer.ts";
+import type { BotComputer, ComputerManager } from "./computer.ts";
 import type { ConnectorHub } from "./connectors/hub.ts";
 import { clearSignins } from "./container/signin.ts";
 import type { LocalGate } from "./local/gate.ts";
@@ -51,6 +51,7 @@ import {
   type RoutineTrigger,
   type RunComputer,
   type RunOutcome,
+  type RunPlace,
   type RunRequest,
   type SandboxRef,
   type TokenUsage,
@@ -188,6 +189,9 @@ export function roomInstructions(roomName: string, others: readonly string[]): s
 
 /** Providers whose commands can't take a vault value: their environment is fixed and their output isn't redacted. */
 const NO_VAULT: ReadonlySet<ProviderId> = new Set(["codex", "cursor"]);
+/** Providers that run an agent CLI rather than the gateway's own tools: never in a cloud sandbox (#170). */
+const AGENT_CLIS: ReadonlySet<ProviderId> = new Set(["claude", "codex", "cursor"]);
+const providerLabel = (p: AgentProvider) => p.info?.().label ?? p.id;
 
 export class Gateway {
   private readonly bots: BotRegistry;
@@ -199,6 +203,10 @@ export class Gateway {
   private modelRoles: RolesStore | undefined;
   private computerTools:
     | ((botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined)
+    | undefined;
+  /** Each bot's chosen sandbox (#170); without it every run uses `computers`. */
+  private sandboxes:
+    | { isCloud(botId: string): boolean; placeFor(botId: string, signal: AbortSignal): Promise<RunPlace | undefined> }
     | undefined;
   /** Push notifications to paired devices (#177): ids only, fire-and-forget. */
   private push: { notify(payload: PushPayload): void } | undefined;
@@ -249,6 +257,11 @@ export class Gateway {
     forRun: (botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined,
   ): void {
     this.computerTools = forRun;
+  }
+
+  /** Runs work where each bot's chosen sandbox is (#170). */
+  useSandboxes(s: NonNullable<Gateway["sandboxes"]>): void {
+    this.sandboxes = s;
   }
 
   /** Push notifications (#177): approvals, questions, finished runs and routine results. */
@@ -1386,8 +1399,19 @@ export class Gateway {
     // A card still open when the run ends expires with it: a provider can end a turn while a call waits on the user
     // (Codex can), and a late "Allow" must not act for a run that's over.
     const runOver = new AbortController();
+    let place: RunPlace | undefined;
     try {
-      const computer = await this.computers.ensure(bot.id, controller.signal);
+      // Agent CLIs run on this computer or in its containers only, where they're signed in.
+      if (AGENT_CLIS.has(provider.id) && this.sandboxes?.isCloud(bot.id)) {
+        throw new Error(
+          `${providerLabel(provider)} can't run in a cloud sandbox. Choose Docker or this computer's folder for this bot, or pick another model.`,
+        );
+      }
+      // Only awaited when there are sandboxes: an extra tick would reorder the start of every run.
+      place = this.sandboxes ? await this.sandboxes.placeFor(bot.id, controller.signal) : undefined;
+      const computer: BotComputer = place
+        ? { workspaceDir: place.workspaceDir }
+        : await this.computers.ensure(bot.id, controller.signal);
       // The bot's connected apps (#34): the ones that aren't ready are left out, and the chat says which and why.
       const prepared = this.connectors
         ? await this.connectors.prepare(bot.id, controller.signal)
@@ -1412,7 +1436,7 @@ export class Gateway {
         this.vault && !NO_VAULT.has(provider.id)
           ? vaultAccess(this.vault, bot.id, (vars) => Object.assign(granted, vars), {
               // In the bot's container commands run in bash; on the host, in this computer's shell.
-              powershell: !computer.sandbox && defaultShell().name === "PowerShell",
+              powershell: !computer.sandbox && !place?.remote && defaultShell().name === "PowerShell",
               ...(provider.id === "claude" ? { via: "run_command" } : {}),
             })
           : undefined;
@@ -1433,6 +1457,7 @@ export class Gateway {
           workspaceDir: computer.workspaceDir,
           ...(computer.sandbox ? { sandbox: computer.sandbox } : {}),
           ...this.runComputer(bot.id, computer.sandbox, computer.workspaceDir),
+          ...(place?.remote ? { remote: place.remote } : {}),
           ...this.localFor(bot.id),
           peers: this.peersFor(bot.id, hop, cardKinds),
           ...this.routinesFor(bot.id),
@@ -1533,6 +1558,12 @@ export class Gateway {
         : { status: "failed", error: err instanceof Error ? err.message : String(err) };
     }
     runOver.abort();
+    if (place) {
+      // The cloud sandbox's files back into the store, for the app; a failure is logged and the next run tries again.
+      await place
+        .done(AbortSignal.timeout(5 * 60_000))
+        .catch((err: unknown) => console.warn(`Couldn't copy ${bot.id}'s files back from its sandbox:`, err));
+    }
     // Used until now: its idle time for sleep (#29) starts at the run's end.
     this.computers.used?.(bot.id);
 

@@ -1,12 +1,33 @@
 import type { ToolSpec } from "../agent/model.ts";
-import { defaultShell, launchInSandbox, runShell, type ShellInfo } from "../agent/shell.ts";
+import { defaultShell, launchInSandbox, runShell, type ShellInfo, truncateMiddle } from "../agent/shell.ts";
 import { redact } from "../secrets.ts";
-import type { SandboxRef } from "../types.ts";
+import type { RunRemote, SandboxRef } from "../types.ts";
 import { optInt, type RunShape, short, str, type Tool, type ToolContext } from "./types.ts";
 
 export const SHELL_TIMEOUT_MS = 120_000;
 
 export const SHELL_MAX_OUTPUT = 30_000;
+
+/** Runs the command with bash in the bot's cloud sandbox (#170), with the same output rules as on the host. */
+async function runRemote(remote: RunRemote, command: string, timeoutMs: number, ctx: ToolContext) {
+  let output = "";
+  const clean = (text: string) => redact(text, ctx.secrets?.() ?? {});
+  const collect = (chunk: string) => {
+    output += chunk;
+    if (output.length > SHELL_MAX_OUTPUT * 2) output = truncateMiddle(clean(output), SHELL_MAX_OUTPUT * 2);
+  };
+  const env = ctx.secrets?.();
+  const r = await remote.exec(
+    ["bash", "-lc", command],
+    { timeoutMs, ...(env ? { env } : {}) },
+    { stdout: collect, stderr: collect },
+    ctx.signal,
+  );
+  output = truncateMiddle(clean(output), SHELL_MAX_OUTPUT);
+  if (r.aborted) return { ok: false, output: "The command was stopped." };
+  if (r.timedOut) return { ok: false, output: `Timed out after ${timeoutMs / 1000} seconds.\n${output}` };
+  return { ok: r.exitCode === 0, output: `Exit code ${r.exitCode}\n${output}`.trimEnd() };
+}
 
 /** The run's sandbox, for a tool that's only called with one. */
 function sandbox(ctx: ToolContext): SandboxRef {
@@ -40,6 +61,7 @@ export function shellTool(shell: ShellInfo = defaultShell()): Tool {
       const command = str(input, "command");
       const seconds = optInt(input, "timeout_seconds");
       const timeoutMs = Math.min(seconds ? seconds * 1000 : SHELL_TIMEOUT_MS, 600_000);
+      if (ctx.remote) return runRemote(ctx.remote, command, timeoutMs, ctx);
       const r = await runShell(
         command,
         {

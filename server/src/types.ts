@@ -363,6 +363,8 @@ export interface RunRequest {
   instructions: string;
   /** The bot's screen and browser (#167, #169), when its computer has a desktop. */
   computer?: RunComputer;
+  /** The bot's cloud sandbox (#170): the gateway's shell and file tools work there, not in `workspaceDir`. */
+  remote?: RunRemote;
   /** Model roles for this run (#165): the account's, under the bot's, under the routine's. */
   roles?: Partial<ModelRoles>;
   approvals?: ApprovalMode;
@@ -984,6 +986,33 @@ export interface RunPage {
 export interface RunPageSnapshot extends RunPage {
   text: string;
   elements: { ref: number; role: string; name: string; value?: string }[];
+}
+
+/**
+ * A bot's computer in a cloud sandbox (#170), already bound to the bot: commands and files go through its provider.
+ * Paths are relative to the workspace with `/` separators.
+ */
+export interface RunRemote {
+  /** The provider's name, for messages. */
+  readonly label: string;
+  exec(
+    argv: readonly string[],
+    opts: { env?: Readonly<Record<string, string>>; timeoutMs: number },
+    out: { stdout(chunk: string): void; stderr(chunk: string): void },
+    signal: AbortSignal,
+  ): Promise<{ exitCode: number | null; timedOut: boolean; aborted: boolean }>;
+  read(path: string, signal: AbortSignal): Promise<Uint8Array>;
+  write(path: string, data: Uint8Array, signal: AbortSignal): Promise<void>;
+  list(path: string, signal: AbortSignal): Promise<{ name: string; kind: "file" | "dir"; size: number }[]>;
+}
+
+/** Where a bot's run works when it isn't the computer of #100 (#170): a plain folder, or a cloud sandbox. */
+export interface RunPlace {
+  /** The workspace folder on this host (for a cloud sandbox, the store's copy of its files). */
+  workspaceDir: string;
+  remote?: RunRemote;
+  /** After the run: a cloud sandbox's files are copied back to the store. */
+  done(signal: AbortSignal): Promise<void>;
 }
 
 /** A run's screen and browser, already bound to the bot's sandbox (#167, #169). */

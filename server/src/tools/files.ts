@@ -1,9 +1,10 @@
 // Gateway tools (#164): reading, writing, editing, listing and searching files inside the bot's workspace.
 import { lstatSync, realpathSync } from "node:fs";
 import { glob, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, matchesGlob, relative, resolve, sep } from "node:path";
 import { labelPath } from "../display-path.ts";
-import { optInt, optStr, short, str, type Tool, ToolInputError } from "./types.ts";
+import type { RunRemote } from "../types.ts";
+import { optInt, optStr, short, str, type Tool, type ToolContext, ToolInputError } from "./types.ts";
 
 const MAX_READ_BYTES = 100_000;
 const MAX_RANGE_FILE_BYTES = 50_000_000;
@@ -49,6 +50,59 @@ export function resolveInWorkspace(workspaceDir: string, path: string): string {
 
 export const toPosix = (p: string) => p.split(sep).join("/");
 
+/** A workspace path in a cloud sandbox (#170), as its provider takes it; one that leaves the workspace is refused. */
+function remotePath(path: string): string {
+  if (isAbsolute(path) || /^[a-z]:/i.test(path) || path.includes("\\") || path.split("/").includes("..")) {
+    throw new ToolInputError(`${path} is outside the workspace.`);
+  }
+  return path
+    .split("/")
+    .filter((p) => p && p !== ".")
+    .join("/");
+}
+
+/** A file's bytes, from the cloud sandbox or the workspace folder. */
+async function readBytes(ctx: ToolContext, path: string): Promise<Buffer> {
+  if (ctx.remote) return Buffer.from(await ctx.remote.read(remotePath(path), ctx.signal));
+  const file = resolveInWorkspace(ctx.workspaceDir, path);
+  if (!(await stat(file)).isFile()) throw new ToolInputError(`${path} is not a file.`);
+  return readFile(file);
+}
+
+async function writeText(ctx: ToolContext, path: string, text: string): Promise<void> {
+  if (ctx.remote) return ctx.remote.write(remotePath(path), new TextEncoder().encode(text), ctx.signal);
+  const file = resolveInWorkspace(ctx.workspaceDir, path);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, text);
+}
+
+/** Files in a cloud sandbox matching `pattern`, found by walking its folders (#170). */
+async function listRemoteFiles(
+  remote: RunRemote,
+  pattern: string,
+  signal: AbortSignal,
+): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
+  if (isAbsolute(pattern) || pattern.split(/[\\/]/).includes("..")) {
+    throw new ToolInputError("pattern must stay inside the workspace.");
+  }
+  const files: { path: string; size: number }[] = [];
+  let truncated = false;
+  const walk = async (dir: string): Promise<void> => {
+    for (const e of await remote.list(dir, signal)) {
+      if (signal.aborted || truncated) return;
+      const path = dir ? `${dir}/${e.name}` : e.name;
+      if (e.kind === "dir") {
+        if (!SKIP_DIRS.has(e.name)) await walk(path);
+      } else if (matchesGlob(path, pattern)) {
+        if (files.length >= MAX_LIST) truncated = true;
+        else files.push({ path, size: e.size });
+      }
+    }
+  };
+  await walk("");
+  return { files: files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)), truncated };
+}
+
 export const readFileTool: Tool = {
   spec: {
     name: "read_file",
@@ -66,6 +120,7 @@ export const readFileTool: Tool = {
   approval: "none",
   summarize: (input, dir) => `Reading ${labelPath(dir, input.path)}`,
   async run(input, ctx) {
+    if (ctx.remote) return readRemote(ctx.remote, input, ctx.signal);
     const file = resolveInWorkspace(ctx.workspaceDir, str(input, "path"));
     const info = await stat(file);
     if (!info.isFile()) return { ok: false, output: `${input.path} is not a file.` };
@@ -91,6 +146,25 @@ export const readFileTool: Tool = {
   },
 };
 
+/** read_file in a cloud sandbox: the whole file comes over, then the same cuts as on the host. */
+async function readRemote(remote: RunRemote, input: Record<string, unknown>, signal: AbortSignal) {
+  const bytes = Buffer.from(await remote.read(remotePath(str(input, "path")), signal));
+  const start = optInt(input, "start_line");
+  const end = optInt(input, "end_line");
+  if (!start && !end) {
+    const note =
+      bytes.length > MAX_READ_BYTES
+        ? `\n\n[File is ${bytes.length} bytes; only the first ${MAX_READ_BYTES} were read. Pass start_line and end_line to read further.]`
+        : "";
+    return { ok: true, output: bytes.subarray(0, MAX_READ_BYTES).toString("utf8") + note };
+  }
+  const lines = bytes.toString("utf8").split("\n");
+  const text = lines.slice((start ?? 1) - 1, end ?? lines.length).join("\n");
+  const note =
+    text.length > MAX_READ_BYTES ? `\n\n[Range cut at ${MAX_READ_BYTES} characters. Ask for fewer lines.]` : "";
+  return { ok: true, output: text.slice(0, MAX_READ_BYTES) + note };
+}
+
 export const writeFileTool: Tool = {
   spec: {
     name: "write_file",
@@ -104,11 +178,10 @@ export const writeFileTool: Tool = {
   approval: "ask",
   summarize: (input, dir) => `Writing ${labelPath(dir, input.path)}`,
   async run(input, ctx) {
-    const file = resolveInWorkspace(ctx.workspaceDir, str(input, "path"));
+    const path = str(input, "path");
     const content = input.content;
     if (typeof content !== "string") throw new ToolInputError(`"content" must be a string.`);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, content);
+    await writeText(ctx, path, content);
     return { ok: true, output: `Wrote ${Buffer.byteLength(content)} bytes to ${input.path}.` };
   },
 };
@@ -127,17 +200,17 @@ export const editFileTool: Tool = {
   approval: "ask",
   summarize: (input, dir) => `Editing ${labelPath(dir, input.path)}`,
   async run(input, ctx) {
-    const file = resolveInWorkspace(ctx.workspaceDir, str(input, "path"));
+    const path = str(input, "path");
     const oldText = str(input, "old_text");
     const newText = input.new_text;
     if (typeof newText !== "string") throw new ToolInputError(`"new_text" must be a string.`);
-    const text = await readFile(file, "utf8");
+    const text = (await readBytes(ctx, path)).toString("utf8");
     const first = text.indexOf(oldText);
     if (first < 0) return { ok: false, output: "old_text was not found in the file." };
     if (text.indexOf(oldText, first + oldText.length) >= 0) {
       return { ok: false, output: "old_text appears more than once. Include more surrounding text." };
     }
-    await writeFile(file, text.slice(0, first) + newText + text.slice(first + oldText.length));
+    await writeText(ctx, path, text.slice(0, first) + newText + text.slice(first + oldText.length));
     return { ok: true, output: `Edited ${input.path}.` };
   },
 };
@@ -194,7 +267,12 @@ export const listFilesTool: Tool = {
   summarize: (input) => `Listing ${short(input.pattern ?? "files")}`,
   async run(input, ctx) {
     const pattern = optStr(input, "pattern") ?? "**/*";
-    const { files, truncated } = await listWorkspaceFiles(ctx.workspaceDir, pattern, ctx.signal);
+    const { files, truncated } = ctx.remote
+      ? await listRemoteFiles(ctx.remote, pattern, ctx.signal).then((r) => ({
+          files: r.files.map((f) => f.path),
+          truncated: r.truncated,
+        }))
+      : await listWorkspaceFiles(ctx.workspaceDir, pattern, ctx.signal);
     if (!files.length) return { ok: true, output: "No files match." };
     const more = truncated ? `\n[Stopped at ${MAX_LIST} files.]` : "";
     return { ok: true, output: files.join("\n") + more };
@@ -225,14 +303,17 @@ export const searchFilesTool: Tool = {
       throw new ToolInputError(`Invalid regular expression: ${(err as Error).message}`);
     }
     const pattern = optStr(input, "glob") ?? "**/*";
-    const { root, files } = await listWorkspaceFiles(ctx.workspaceDir, pattern, ctx.signal);
+    const remote = ctx.remote;
+    const found = remote
+      ? (await listRemoteFiles(remote, pattern, ctx.signal)).files
+      : await listWorkspaceFiles(ctx.workspaceDir, pattern, ctx.signal).then(({ root, files }) =>
+          Promise.all(files.map(async (path) => ({ path, size: (await stat(resolve(root, path))).size }))),
+        );
     const matches: string[] = [];
-    for (const rel of files) {
+    for (const { path: rel, size } of found) {
       if (ctx.signal.aborted || matches.length >= MAX_MATCHES) break;
-      const file = resolve(root, rel);
-      const info = await stat(file);
-      if (info.size > MAX_SEARCH_FILE_BYTES) continue;
-      const text = await readFile(file, "utf8");
+      if (size > MAX_SEARCH_FILE_BYTES) continue;
+      const text = (await readBytes(ctx, rel)).toString("utf8");
       if (text.includes("\u0000")) continue; // binary
       const lines = text.split("\n");
       for (let i = 0; i < lines.length && matches.length < MAX_MATCHES; i++) {
