@@ -19,6 +19,7 @@ import { CatalogConnectionStore } from "./integrations/catalog-store.ts";
 import { integrationProviders } from "./integrations/index.ts";
 import { IntegrationRuns } from "./integrations/runs.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
+import { LibraryStore } from "./library/store.ts";
 import { LocalExecutor } from "./local/executor.ts";
 import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
@@ -172,6 +173,9 @@ if (movesToConfirm.size > 0) {
 // Routines (#33): their webhook tokens go in the same store as bot secrets.
 const routines = new RoutineStore(dataDir, secretStore);
 gateway.useRoutines(routines);
+// The Library (#258): what each bot made, with a copy of each item to serve.
+const library = new LibraryStore(dataDir);
+gateway.useLibrary(library);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
 gateway.usePush(
   new PushNotifier(auth, [
@@ -302,6 +306,7 @@ const server = createHttpServer({
   modelRoles,
   local,
   routines,
+  library,
   connectors,
   integrations,
   vault,

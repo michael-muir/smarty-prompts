@@ -1,0 +1,235 @@
+// The Library (#258): the store, the bot tools, the gateway's wiring, the routes and the sandboxed page.
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { AuthStore } from "../src/auth/store.ts";
+import { BotRegistry } from "../src/bots.ts";
+import { LocalFolderComputers } from "../src/computer.ts";
+import { Gateway } from "../src/gateway.ts";
+import { createHttpServer } from "../src/http.ts";
+import { Credentials, MemoryKeyStore } from "../src/keys.ts";
+import { PAGE_CSP } from "../src/library/routes.ts";
+import { cleanPath, LibraryError, LibraryStore } from "../src/library/store.ts";
+import type { ProviderRegistry } from "../src/providers/index.ts";
+import { defaultTools, libraryListTool, librarySaveTool } from "../src/tools/index.ts";
+import { TranscriptStore } from "../src/transcript.ts";
+import type { AgentProvider, LibraryItem, RunCallbacks, RunOutcome, RunRequest } from "../src/types.ts";
+
+const tempDir = () => mkdtempSync(join(tmpdir(), "smarty-library-"));
+const clean = (dir: string) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+const PAGE = "<!doctype html><title>Report</title><h1>Sales</h1><script>document.title='x'</script>";
+
+test("library store: saves, re-saves by path keeping id and pin, lists pinned first, removes", () => {
+  const dir = tempDir();
+  try {
+    let now = 1000;
+    const store = new LibraryStore(dir, () => now);
+    const a = store.save("nova", { kind: "page", title: " Report ", path: "pages\\report.html", content: PAGE });
+    assert.equal(a.title, "Report");
+    assert.equal(a.path, "pages/report.html");
+    assert.equal(a.pinned, false);
+    now = 2000;
+    const b = store.save("nova", { kind: "doc", title: "Notes", path: "notes.md", content: "# Notes" });
+    assert.deepEqual(
+      store.list("nova").map((i) => i.id),
+      [b.id, a.id],
+      "newest first",
+    );
+    store.setPinned("nova", a.id, true);
+    assert.deepEqual(
+      store.list("nova").map((i) => i.id),
+      [a.id, b.id],
+      "pinned first",
+    );
+    now = 3000;
+    const again = store.save("nova", { kind: "page", title: "Report v2", path: "./pages/report.html", content: "v2" });
+    assert.equal(again.id, a.id);
+    assert.equal(again.pinned, true);
+    assert.equal(store.content("nova", a.id), "v2");
+    assert.equal(new LibraryStore(dir).list("nova").length, 2, "kept on disk");
+    assert.deepEqual(store.list("pixel"), [], "each bot has its own");
+    assert.ok(store.remove("nova", b.id));
+    assert.equal(store.content("nova", b.id), undefined);
+    store.removeBot("nova");
+    assert.deepEqual(store.list("nova"), []);
+  } finally {
+    clean(dir);
+  }
+});
+
+test("library store: bad input is refused in words", () => {
+  const dir = tempDir();
+  try {
+    const store = new LibraryStore(dir);
+    const ok = { kind: "page" as const, title: "T", path: "a.html", content: "x" };
+    assert.throws(() => store.save("nova", { ...ok, title: " " }), /title/);
+    assert.throws(() => store.save("nova", { ...ok, title: "x".repeat(121) }), /120/);
+    assert.throws(() => store.save("nova", { ...ok, kind: "movie" as "page" }), /kind/);
+    assert.throws(() => store.save("nova", { ...ok, path: "../out.html" }), /inside the workspace/);
+    assert.throws(() => store.save("nova", { ...ok, path: "/etc/passwd" }), LibraryError);
+    assert.throws(() => store.save("nova", { ...ok, path: "C:/x.html" }), LibraryError);
+    assert.throws(() => store.list("../x"), LibraryError);
+    assert.equal(cleanPath("a//b/./c.md"), "a/b/c.md");
+  } finally {
+    clean(dir);
+  }
+});
+
+test("library tools: library_save writes the workspace file and the item, and asks; library_list lists", async () => {
+  const dir = tempDir();
+  try {
+    const store = new LibraryStore(join(dir, "data"));
+    const workspaceDir = join(dir, "ws");
+    mkdirSync(workspaceDir);
+    const ctx = { workspaceDir, signal: new AbortController().signal, library: store.access("nova") };
+    assert.equal(librarySaveTool.approval, "ask", "it writes a file, as write_file does");
+    assert.equal(libraryListTool.approval, "none");
+    assert.equal(librarySaveTool.available?.({}), false, "only offered with a Library");
+    assert.equal(librarySaveTool.available?.({ library: true }), true);
+    assert.ok(defaultTools().includes(librarySaveTool));
+
+    const saved = await librarySaveTool.run(
+      { kind: "page", title: "Report", path: "pages/report.html", content: PAGE },
+      ctx,
+    );
+    assert.ok(saved.ok, saved.output);
+    assert.equal(readFileSync(join(workspaceDir, "pages", "report.html"), "utf8"), PAGE);
+    const [item] = store.list("nova");
+    assert.ok(item);
+    assert.match(saved.output, new RegExp(item.id));
+    const listed = await libraryListTool.run({}, ctx);
+    assert.match(listed.output, /page · Report · pages\/report.html/);
+
+    const refused = await librarySaveTool.run({ kind: "page", title: "X", path: "../x.html", content: "x" }, ctx);
+    assert.equal(refused.ok, false);
+    assert.equal(existsSync(join(dir, "x.html")), false, "a refused item leaves no file");
+    const none = await libraryListTool.run({}, { workspaceDir, signal: ctx.signal });
+    assert.equal(none.ok, false);
+  } finally {
+    clean(dir);
+  }
+});
+
+class RecordingProvider implements AgentProvider {
+  readonly id = "fake" as const;
+  readonly requests: RunRequest[] = [];
+  async run(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
+    this.requests.push(req);
+    cb.emit({ type: "text", blockId: "t", text: "Done." });
+    return { status: "finished" };
+  }
+}
+
+async function withServer(run: (t: { base: string; library: LibraryStore; auth: AuthStore }) => Promise<void>) {
+  const dir = tempDir();
+  const auth = new AuthStore(":memory:");
+  const bots = new BotRegistry(dir, [
+    { id: "nova", name: "Nova", provider: "fake", avatar: { shape: "star", color: "blue" } },
+  ]);
+  const store = new TranscriptStore(dir);
+  const provider = new RecordingProvider();
+  const providers: ProviderRegistry = new Map([["fake", provider]]);
+  const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
+  const library = new LibraryStore(dir);
+  gateway.useLibrary(library);
+  const server = createHttpServer({
+    gateway,
+    bots,
+    store,
+    providers,
+    credentials: new Credentials(new MemoryKeyStore(), {}),
+    library,
+    auth,
+    token: "secret",
+  });
+  try {
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // A run carries its bot's Library.
+    await gateway.sendMessage("nova", "hi").then((s) => s.done);
+    assert.ok(provider.requests[0]?.library, "a run carries its bot's Library");
+    await run({ base, library, auth });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    auth.close();
+    clean(dir);
+  }
+}
+
+const bearer = { authorization: "Bearer secret", "content-type": "application/json" };
+
+test("library routes: list, pin, share and remove", async () => {
+  await withServer(async ({ base, library }) => {
+    const item = library.save("nova", { kind: "page", title: "Report", path: "r.html", content: PAGE });
+    const list = (await (await fetch(`${base}/api/v1/bots/nova/library`, { headers: bearer })).json()) as LibraryItem[];
+    assert.deepEqual(
+      list.map((i) => i.id),
+      [item.id],
+    );
+    const pin = await fetch(`${base}/api/v1/bots/nova/library/${item.id}`, {
+      method: "PATCH",
+      headers: bearer,
+      body: JSON.stringify({ pinned: true }),
+    });
+    assert.equal(((await pin.json()) as LibraryItem).pinned, true);
+    const bad = await fetch(`${base}/api/v1/bots/nova/library/${item.id}`, {
+      method: "PATCH",
+      headers: bearer,
+      body: JSON.stringify({ pinned: "yes" }),
+    });
+    assert.equal(bad.status, 400);
+    const share = (await (
+      await fetch(`${base}/api/v1/bots/nova/library/${item.id}/share`, { headers: bearer })
+    ).json()) as { url: string };
+    assert.equal(share.url, `/api/v1/library/nova/${item.id}`);
+    assert.equal((await fetch(`${base}/api/v1/bots/nova/library/nope`, { headers: bearer })).status, 404);
+    const gone = await fetch(`${base}/api/v1/bots/nova/library/${item.id}`, { method: "DELETE", headers: bearer });
+    assert.equal(gone.status, 204);
+    assert.deepEqual(library.list("nova"), []);
+  });
+});
+
+test("library page: served sandboxed with a strict CSP, only to signed-in people on this gateway", async () => {
+  await withServer(async ({ base, library }) => {
+    const page = library.save("nova", { kind: "page", title: "Report", path: "r.html", content: PAGE });
+    const doc = library.save("nova", { kind: "doc", title: "Notes", path: "n.md", content: "<b>hi</b>" });
+    const url = `${base}/api/v1/library/nova/${page.id}`;
+
+    // Public links are off: no token, no session, no page.
+    assert.equal((await fetch(url)).status, 401);
+
+    const res = await fetch(url, { headers: bearer });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), PAGE);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    assert.equal(csp, PAGE_CSP);
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /sandbox allow-scripts(;|$)/);
+    assert.doesNotMatch(csp, /allow-same-origin/);
+    assert.doesNotMatch(csp, /connect-src/, "no network: connect-src falls back to 'none'");
+    assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+
+    const asDoc = await fetch(`${base}/api/v1/library/nova/${doc.id}`, { headers: bearer });
+    assert.equal(asDoc.headers.get("content-type"), "text/plain; charset=utf-8", "a doc is never HTML");
+    assert.equal((await fetch(`${base}/api/v1/library/ghost/${doc.id}`, { headers: bearer })).status, 404);
+
+    // Someone signed in on this gateway (a cookie session) opens the share link.
+    const setup = await fetch(`${base}/api/v1/auth/setup`, {
+      method: "POST",
+      headers: bearer,
+      body: JSON.stringify({ name: "Sam", email: "sam@example.com", password: "correct horse battery" }),
+    });
+    assert.equal(setup.status, 201, await setup.clone().text());
+    const cookie = /sp_session=[^;]*/.exec(setup.headers.get("set-cookie") ?? "")?.[0];
+    assert.ok(cookie);
+    const shared = await fetch(url, { headers: { cookie } });
+    assert.equal(shared.status, 200);
+    assert.equal(await shared.text(), PAGE);
+  });
+});

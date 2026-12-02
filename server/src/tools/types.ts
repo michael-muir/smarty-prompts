@@ -4,6 +4,7 @@ import type {
   CardKind,
   CardRequest,
   ChoiceRequest,
+  LibraryAccess,
   LocalAction,
   LocalMachine,
   LocalResult,
@@ -35,6 +36,8 @@ export interface ToolContext {
   peers?: PeerAccess;
   /** The bot's routines (#33), with the run's approval cards: each change asks the user. */
   routines?: { access: RoutineAccess; requestApproval: RunCallbacks["requestApproval"] };
+  /** The bot's Library (#258). */
+  library?: LibraryAccess;
 }
 
 /** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
@@ -47,6 +50,8 @@ export interface RunShape {
   peers?: boolean;
   /** The run can change the bot's routines (#33). */
   routines?: boolean;
+  /** The run can save to the bot's Library (#258). */
+  library?: boolean;
 }
 
 export interface ToolImage {

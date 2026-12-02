@@ -2,6 +2,7 @@
 import { askUserTool, showCardTool } from "./ask.ts";
 import { editFileTool, listFilesTool, readFileTool, searchFilesTool, writeFileTool } from "./files.ts";
 import { peerTools } from "./hand_off.ts";
+import { libraryTools } from "./library.ts";
 import { localTools } from "./local.ts";
 import { routineTools } from "./routines.ts";
 import { requestSecretTool } from "./secrets.ts";
@@ -12,6 +13,7 @@ export * from "./ask.ts";
 export * from "./connectors.ts";
 export * from "./files.ts";
 export * from "./hand_off.ts";
+export * from "./library.ts";
 export * from "./local.ts";
 export * from "./routines.ts";
 export * from "./secrets.ts";
@@ -24,6 +26,7 @@ export function defaultTools(): Tool[] {
     ...localTools,
     ...peerTools,
     ...routineTools,
+    ...libraryTools,
     readFileTool,
     listFilesTool,
     searchFilesTool,
