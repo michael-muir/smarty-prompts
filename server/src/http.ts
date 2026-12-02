@@ -66,6 +66,11 @@
 //   GET   /bots/:id/library/:item/share                 -> {url}
 //   GET   /library/:botId/:item                         the item's content, sandboxed by its CSP
 //
+// Teach a task (#261). The frames go to the model teachInfo names and nowhere else.
+//   GET   /bots/:id/teach                {model} or {model: null, reason}
+//   POST  /bots/:id/teach/draft          {frames: base64[], mimeType, seconds, note?} -> {draft, model}; 502 on failure
+//   POST  /bots/:id/teach/save           {name, description, steps} -> 201 {name}; 409 when the name is taken
+//
 // Connected apps (#34). Their sign-ins come back to /oauth/callback on the webhook listener.
 //   GET   /connectors                    every app with its status and tools (never a secret)
 //   GET   /connectors/catalog            the hosted apps that sign in by themselves
@@ -144,6 +149,7 @@ import { isSandboxVendor, SandboxBusyError, SandboxChoiceError, type SandboxRegi
 import type { ScreenGateway } from "./sandbox/screen.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
 import { type SecretStore, SecretStoreUnavailableError } from "./secrets.ts";
+import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type AvatarColor,
@@ -183,6 +189,7 @@ import { MAX_AUDIO_BYTES } from "./voice/types.ts";
 import { apiPath, serveWeb } from "./web-static.ts";
 
 const MAX_BODY = 1_000_000;
+const TOO_LARGE = "Request body too large";
 const HEARTBEAT_MS = 15_000;
 
 /** One cursor value; missing, empty or unusable means none. */
@@ -228,6 +235,8 @@ export interface HttpDeps {
   pushSecrets?: SecretStore;
   /** Voice (#36): settings, speech providers and the secret store for the hosted key. */
   voice?: Omit<VoiceRouteDeps, "bot" | "send">;
+  /** Teach a task (#261): the model that sees a recording, and where reviewed skills are saved. */
+  teach?: Omit<TeachRouteDeps, "bot">;
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
   /** Account-level model roles and approval mode (#165). */
@@ -467,6 +476,27 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     const [, botId, itemId] = parts;
     if (!d.library || !botId || !itemId || !d.bots.get(botId)) return send(res, 404, { error: "Not found" });
     return sendLibrary(res, servedItem(d.library, botId, itemId));
+  }
+  // Teach a task (#261): /bots/:id/teach, /teach/draft, /teach/save.
+  if (parts[0] === "bots" && parts[1] && parts[2] === "teach" && parts.length <= 4) {
+    if (!d.teach) return send(res, 404, { error: "Teaching tasks isn't available here." });
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    const r = await teachRoute(
+      { ...d.teach, bot: (id) => d.bots.get(id) },
+      method,
+      parts[1],
+      parts.slice(3),
+      () => readJson(req, MAX_TEACH_BODY),
+      AbortSignal.any([gone.signal, AbortSignal.timeout(5 * 60_000)]),
+    ).catch((err: unknown) => {
+      if (err instanceof Error && err.message === TOO_LARGE) {
+        return { status: 413, body: { error: "That recording is too large to send." } };
+      }
+      throw err;
+    });
+    if (!r) return send(res, 404, { error: "Not found" });
+    return send(res, r.status, r.body);
   }
   if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
@@ -1369,7 +1399,7 @@ async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<Record<st
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > max) throw new Error("Request body too large");
+    if (size > max) throw new Error(TOO_LARGE);
     chunks.push(chunk as Buffer);
   }
   if (!chunks.length) return {};

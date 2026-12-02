@@ -20,6 +20,15 @@ export function defaultProviders(
   credentials: Credentials,
   env: NodeJS.ProcessEnv = process.env,
 ): ProviderRegistry {
+  return providerSetup(dataDir, credentials, env).providers;
+}
+
+/** The providers, and the directory of API models that model roles and teaching (#261) resolve against. */
+export function providerSetup(
+  dataDir: string,
+  credentials: Credentials,
+  env: NodeJS.ProcessEnv = process.env,
+): { providers: ProviderRegistry; directory: PresetDirectory } {
   const sessions = new SessionStore(dataDir);
   const presets: PiPresetOptions[] = [
     ...OPENAI_PRESETS.map(
@@ -58,5 +67,5 @@ export function defaultProviders(
     new CursorProvider({ homeDir: join(dataDir, "cursor-home") }),
     new FakeProvider(40),
   ];
-  return new Map(providers.map((p) => [p.id, p]));
+  return { providers: new Map(providers.map((p) => [p.id, p])), directory };
 }

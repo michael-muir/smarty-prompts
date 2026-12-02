@@ -56,6 +56,16 @@ const api: DesktopApi = {
     },
   },
   chooseWhere: (choice) => ipcRenderer.invoke(CHANNELS.whereChoose, choice),
+  teach: {
+    start: () => ipcRenderer.invoke(CHANNELS.teachStart),
+    stop: () => ipcRenderer.invoke(CHANNELS.teachStop),
+    discard: () => ipcRenderer.invoke(CHANNELS.teachDiscard),
+    onStopped(listener) {
+      const relay = () => listener();
+      ipcRenderer.on(CHANNELS.teachStopped, relay);
+      return () => ipcRenderer.removeListener(CHANNELS.teachStopped, relay);
+    },
+  },
   onFullScreen(listener) {
     const relay = (_event: IpcRendererEvent, fullScreen: unknown) => listener(fullScreen === true);
     ipcRenderer.on(CHANNELS.fullScreen, relay);

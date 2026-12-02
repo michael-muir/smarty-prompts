@@ -1,5 +1,6 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
 import { join, resolve } from "node:path";
+import { mergeRoles } from "./agent/roles.ts";
 import { RolesStore } from "./agent/roles-store.ts";
 import { readLine, resetPassword } from "./auth/reset.ts";
 import { AuthStore } from "./auth/store.ts";
@@ -23,7 +24,7 @@ import { LibraryStore } from "./library/store.ts";
 import { LocalExecutor } from "./local/executor.ts";
 import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
-import { defaultProviders } from "./providers/index.ts";
+import { providerSetup } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
 import { apnsSender } from "./push/apns.ts";
 import { fcmSender } from "./push/fcm.ts";
@@ -53,8 +54,10 @@ import {
   SecretFile,
 } from "./secret-file.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
+import { teachModel } from "./teach/model.ts";
+import { folderSkillSaver } from "./teach/saver.ts";
 import { TranscriptStore } from "./transcript.ts";
-import type { ComputerStatus } from "./types.ts";
+import type { Bot, ComputerStatus } from "./types.ts";
 import { VaultStore } from "./vault/store.ts";
 import { localSpeech } from "./voice/local.ts";
 import { openAISpeech } from "./voice/openai.ts";
@@ -156,7 +159,7 @@ console.log(
     ? `Bot computers: containers (${computerStatus.runtime})`
     : `Bot computers: plain folders (${computerStatus.reason})`,
 );
-const providers = defaultProviders(dataDir, credentials);
+const { providers, directory: modelDirectory } = providerSetup(dataDir, credentials);
 const modelLists = new ModelLists(providers);
 const secretStore = secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore();
 const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(secretStore));
@@ -187,6 +190,13 @@ gateway.usePush(
 // Account-level model roles and approval mode (#165).
 const modelRoles = new RolesStore(dataDir);
 gateway.useModelRoles(modelRoles);
+// Teach a task (#261): the frames go to the bot's computer-use model; skills are saved as folders until the skills
+// store (#257) takes over saving.
+const teach = {
+  model: (bot: Bot, signal: AbortSignal) =>
+    teachModel(bot, mergeRoles(modelRoles.get().roles, bot.roles), modelDirectory, signal),
+  saver: folderSkillSaver(dataDir),
+};
 const scheduler = new RoutineScheduler({
   store: routines,
   run: (routine, trigger, opts) => {
@@ -316,6 +326,7 @@ const server = createHttpServer({
   auth,
   pushSecrets: secretStore,
   voice,
+  teach,
   sandboxes,
   ...(publicUrl ? { publicUrl } : {}),
   // A background gateway has no IPC channel: the app asks over HTTP, with its launch token (issue 161).

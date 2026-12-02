@@ -89,6 +89,9 @@ export const CLIENT_CALLS: ClientCalls = {
   transcribe: (c, [audio, mimeType, language]) => c.transcribe(audio, mimeType, language),
   speak: (c, [text, botId, voice, speed]) => c.speak(text, botId, voice, speed),
   voiceTurn: (c, [botId, audio, mimeType, language]) => c.voiceTurn(botId, audio, mimeType, language),
+  teachInfo: (c, [botId]) => c.teachInfo(botId),
+  teachDraft: (c, [botId, frames, mimeType, seconds, note]) => c.teachDraft(botId, frames, mimeType, seconds, note),
+  teachSave: (c, [botId, skill]) => c.teachSave(botId, skill),
   modelRoles: (c) => c.modelRoles(),
   // Connected apps from every source (#171-#173).
   integrationSources: (c) => c.integrationSources(),

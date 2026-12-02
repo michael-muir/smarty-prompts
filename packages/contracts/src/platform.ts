@@ -68,6 +68,26 @@ export interface AudioControls {
   play(data: Uint8Array, mimeType: string): { done: Promise<void>; stop(): void };
 }
 
+/** A screen recording's frames, sampled evenly (#261). */
+export interface ScreenFrames {
+  frames: Uint8Array[];
+  mimeType: "image/jpeg";
+  /** How long the recording ran. */
+  seconds: number;
+  /** Why the recording ended before Stop (a capture failed), when it did. */
+  cutShort?: string;
+}
+
+/** A screen recording under way (#261). Its files stay on the device until discard(). */
+export interface ScreenRecording {
+  /** Stop pressed on the on-screen indicator (or the time limit reached). Returns a function that stops listening. */
+  onStopped(listener: () => void): () => void;
+  /** Ends it and gives the sampled frames. */
+  stop(): Promise<ScreenFrames>;
+  /** Ends it if need be and deletes its files: after the skill is saved, or the draft discarded. */
+  discard(): Promise<void>;
+}
+
 export interface Platform {
   readonly kind: "desktop" | "web" | "mobile";
   readonly gateway: GatewayPort;
@@ -81,6 +101,8 @@ export interface Platform {
   readonly where?: WhereControls;
   /** Mic and playback for voice chat, where the shell has them (#36). */
   readonly audio?: AudioControls;
+  /** Records the screen to teach a task (#261), where the shell can (desktop). Rejects when it can't. */
+  recordScreen?(): Promise<ScreenRecording>;
   /** Reads a QR code with the camera (mobile, for pairing); undefined when the person cancels. */
   scanCode?(): Promise<string | undefined>;
   /** A notification or a link asks to open a chat, at an entry (issue 177). Returns a function that stops listening. */

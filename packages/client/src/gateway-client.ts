@@ -31,6 +31,8 @@ import type {
   PublicRoutine,
   RoomChange,
   RoutineChange,
+  SkillDraft,
+  TeachInfo,
   TranscriptEntry,
   VaultDetails,
   VaultInput,
@@ -505,6 +507,32 @@ export class GatewayClient {
     return this.request("DELETE", `/sandboxes/${enc(vendor)}/key`);
   }
 
+  /** Teach a task (#261): which model would see a recording's frames, or why none can. */
+  teachInfo(botId: string): Promise<TeachInfo> {
+    return this.request("GET", `/bots/${enc(botId)}/teach`);
+  }
+
+  /** Sends a recording's sampled frames to be drafted into a skill. Nothing is kept on the gateway. */
+  teachDraft(
+    botId: string,
+    frames: Uint8Array[],
+    mimeType: string,
+    seconds: number,
+    note?: string,
+  ): Promise<{ draft: SkillDraft; model: string }> {
+    return this.request("POST", `/bots/${enc(botId)}/teach/draft`, {
+      frames: frames.map(toBase64),
+      mimeType,
+      seconds,
+      ...(note ? { note } : {}),
+    });
+  }
+
+  /** Saves a reviewed skill for every bot. */
+  teachSave(botId: string, skill: SkillDraft): Promise<{ name: string }> {
+    return this.request("POST", `/bots/${enc(botId)}/teach/save`, skill);
+  }
+
   /** The provider a bot's computer runs on (#170). */
   async botSandbox(botId: string): Promise<string> {
     return (await this.request<{ provider: string }>("GET", `/bots/${enc(botId)}/sandbox`)).provider;
@@ -672,6 +700,13 @@ export class GatewayClient {
 }
 
 const enc = encodeURIComponent;
+
+/** Bytes as base64, in chunks small enough for String.fromCharCode, in the browser and in Node alike. */
+export function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
 
 function errorMessage(status: number, text: string): string {
   try {

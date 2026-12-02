@@ -4,7 +4,7 @@ import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents }
 import { CLIENT_CALLS } from "../../../packages/client/src/calls.ts";
 import { type GatewayClient, GatewayError } from "../../../packages/client/src/gateway-client.ts";
 import type { StreamState } from "../../../packages/client/src/subscribe.ts";
-import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
+import type { ScreenFrames, WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import { type AppSettings, checkSettingsPatch } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type { GrantStore } from "../../../server/src/local/grants.ts";
@@ -104,6 +104,12 @@ export interface IpcDeps {
   /** Where the bots run (issue 161): signs in or switches, then restarts the app. */
   where: {
     choose(choice: WhereChoice): Promise<{ ok: true } | { ok: false; error: string }>;
+  };
+  /** Teach a task (#261): the screen recorder. */
+  teach: {
+    start(): Promise<void>;
+    stop(): Promise<ScreenFrames>;
+    discard(): Promise<void>;
   };
   /** This computer's side of the local executor (#31): its rules, and passing approvals to its helper. */
   local: {
@@ -244,6 +250,20 @@ export function registerIpc(deps: IpcDeps): void {
     const choice = checkWhereChoice(raw);
     if (!choice) return { ok: false, error: "That isn't a choice the app knows." };
     return deps.where.choose(choice);
+  });
+
+  // Teach a task (#261): only the app's page may record the screen.
+  ipcMain.handle(CHANNELS.teachStart, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    return deps.teach.start();
+  });
+  ipcMain.handle(CHANNELS.teachStop, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    return deps.teach.stop();
+  });
+  ipcMain.handle(CHANNELS.teachDiscard, (event) => {
+    if (!trusted(event)) throw new Error("Refused: not the app's page");
+    return deps.teach.discard();
   });
 
   ipcMain.handle(CHANNELS.settingsSet, (event, raw: unknown) => {

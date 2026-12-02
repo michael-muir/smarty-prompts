@@ -55,6 +55,11 @@ export function capabilitiesOf(connection: ModelConnection, modelId: string): Mo
   return { images: known.input.includes("image"), thinking: known.reasoning, contextLimit: known.contextWindow };
 }
 
+/** Whether the connection or Pi's catalog describes the model, so its capabilities are known rather than guessed. */
+export function knowsModel(connection: ModelConnection, modelId: string): boolean {
+  return connection.models.some((m) => m.id === modelId) || catalogModel(connection.kind, modelId) !== undefined;
+}
+
 /** The Pi model for one of the connection's models, pointed at the connection's server. */
 export function toPiModel(connection: ModelConnection, modelId: string): Model<Api> {
   const caps = capabilitiesOf(connection, modelId);
