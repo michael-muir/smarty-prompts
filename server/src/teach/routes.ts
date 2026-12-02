@@ -2,7 +2,7 @@
 import type { ReadyModel } from "../agent/roles.ts";
 import type { Bot, TeachInfo } from "../types.ts";
 import { checkDraft, draftSkill, MAX_FRAMES, MAX_NOTE_CHARS, type Recording } from "./draft.ts";
-import { SkillExistsError, type SkillSaver } from "./saver.ts";
+import { SkillExistsError, SkillRejectedError, type SkillSaver } from "./saver.ts";
 
 /** A request body's limit: MAX_FRAMES large JPEGs as base64, with room to spare. */
 export const MAX_TEACH_BODY = 16_000_000;
@@ -79,6 +79,7 @@ export async function teachRoute(
       return { status: 201, body: await d.saver.save(skill, botId) };
     } catch (err) {
       if (err instanceof SkillExistsError) return { status: 409, body: { error: err.message } };
+      if (err instanceof SkillRejectedError) return bad(err.message);
       throw err;
     }
   }

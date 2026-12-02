@@ -58,7 +58,7 @@ import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { SkillStore } from "./skills/store.ts";
 import { TaskStore } from "./tasks/store.ts";
 import { teachModel } from "./teach/model.ts";
-import { folderSkillSaver } from "./teach/saver.ts";
+import { storeSkillSaver } from "./teach/saver.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { Bot, ComputerStatus } from "./types.ts";
 import { VaultStore } from "./vault/store.ts";
@@ -203,12 +203,11 @@ gateway.usePush(
 // Account-level model roles and approval mode (#165).
 const modelRoles = new RolesStore(dataDir);
 gateway.useModelRoles(modelRoles);
-// Teach a task (#261): the frames go to the bot's computer-use model; skills are saved as folders until the skills
-// store (#257) takes over saving.
+// Teach a task (#261): the frames go to the bot's computer-use model; reviewed skills go into the skills store.
 const teach = {
   model: (bot: Bot, signal: AbortSignal) =>
     teachModel(bot, mergeRoles(modelRoles.get().roles, bot.roles), modelDirectory, signal),
-  saver: folderSkillSaver(dataDir),
+  saver: storeSkillSaver(skills, (botId) => botSecrets.all(botId, bots.get(botId)?.secretNames ?? [])),
 };
 const scheduler = new RoutineScheduler({
   store: routines,

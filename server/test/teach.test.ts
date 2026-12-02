@@ -13,10 +13,11 @@ import { Gateway } from "../src/gateway.ts";
 import { createHttpServer } from "../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
 import type { PresetDirectory } from "../src/providers/pi-presets.ts";
+import { SkillStore } from "../src/skills/store.ts";
 import { checkDraft, draftSkill, parseDraft, slugName } from "../src/teach/draft.ts";
 import { teachModel } from "../src/teach/model.ts";
 import { parseRecording } from "../src/teach/routes.ts";
-import { folderSkillSaver, skillMarkdown } from "../src/teach/saver.ts";
+import { SkillExistsError, SkillRejectedError, stepsInstructions, storeSkillSaver } from "../src/teach/saver.ts";
 import { TranscriptStore } from "../src/transcript.ts";
 import type { AgentProvider, Bot, ModelConnection } from "../src/types.ts";
 import type { EmulatorRequest, Turn } from "./emulators/model/script.ts";
@@ -139,16 +140,21 @@ test("parseRecording: frames, type, length and note are checked", () => {
   assert.match(String(parseRecording({ frames: [FRAME], mimeType: "image/png", seconds: -1 })), /seconds/);
 });
 
-test("saver: SKILL.md with front matter, and a taken name is refused", async () => {
-  const dataDir = tempDir();
-  const saver = folderSkillSaver(dataDir);
+test("saver: into the skills store, steps as numbered instructions; a taken name or a secret is refused", async () => {
+  const store = new SkillStore(tempDir());
+  const saver = storeSkillSaver(store, () => ({ API_TOKEN: "sk-very-secret-value" }));
   const skill = { name: "weekly-report", description: 'Sends "the" report', steps: ["One", "Two\nlines"] };
+  assert.equal(stepsInstructions(skill.steps), "1. One\n2. Two lines");
   assert.deepEqual(await saver.save(skill, "nova"), { name: "weekly-report" });
-  const text = readFileSync(join(dataDir, "skills", "weekly-report", "SKILL.md"), "utf8");
-  assert.equal(text, skillMarkdown(skill));
-  assert.match(text, /^---\nname: weekly-report\ndescription: "Sends \\"the\\" report"\n---\n/);
-  assert.match(text, /1\. One\n2\. Two lines\n/);
-  await assert.rejects(saver.save(skill, "nova"), /already/);
+  const saved = store.get("weekly-report");
+  assert.equal(saved?.description, 'Sends "the" report');
+  assert.match(saved?.instructions ?? "", /1\. One\n2\. Two lines/);
+  await assert.rejects(saver.save(skill, "nova"), SkillExistsError);
+  await assert.rejects(
+    saver.save({ ...skill, name: "leaky", steps: ["Paste sk-very-secret-value into the box"] }, "nova"),
+    SkillRejectedError,
+  );
+  assert.equal(store.get("leaky"), undefined);
 });
 
 async function withServer(
@@ -174,7 +180,7 @@ async function withServer(
         lastSignal = signal;
         return teachModel(b, b.roles ?? {}, dir, signal);
       },
-      saver: folderSkillSaver(dataDir),
+      saver: storeSkillSaver(new SkillStore(dataDir), () => ({})),
     },
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

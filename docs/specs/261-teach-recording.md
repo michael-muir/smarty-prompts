@@ -120,3 +120,7 @@ or bad base64 give 400; saving twice gives 409; an aborted request stops the mod
   first recording asks; the error message says where to allow it.
 - The indicator window is in the captured frames. It is small and in a corner, and the model is told to ignore it.
 - 12 frames can miss quick steps. The note field lets the person fill gaps, and the review card lets them edit.
+
+## Update: the skills store (#268)
+
+Saving now goes through the skills store: the steps become the skill's numbered instructions, a taken name is still a 409, and a skill holding one of the bot's secrets is refused (400). `folderSkillSaver` is gone.
