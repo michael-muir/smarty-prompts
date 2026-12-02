@@ -6,9 +6,11 @@ import {
   absoluteLink,
   DONE_SHOWN,
   helpersFrom,
+  sharingState,
   sortLibrary,
   splitTasks,
   tabForKey,
+  UNREACHABLE_NOTE,
   VIEWER_SANDBOX,
 } from "../src/library/panel-state.ts";
 
@@ -90,4 +92,15 @@ test("share link: a path becomes absolute on the gateway; a full URL stays", () 
     "https://bots.example.com/api/v1/library/nova/1",
   );
   assert.equal(absoluteLink("/api/v1/library/nova/1", undefined), "/api/v1/library/nova/1");
+});
+
+test("sharing (#274): switches follow the item, the network switch only for pages and apps, a note when unreachable", () => {
+  const base: LibraryItem = { id: "1", kind: "app", title: "A", path: "a.html", pinned: false, updatedAt: 1 };
+  assert.deepEqual(sharingState(base, true), { canUseNetwork: true, network: false, publicLink: false });
+  const on = { ...base, network: { by: "me", at: 2 }, publicLink: { by: "me", at: 3 } };
+  assert.deepEqual(sharingState(on, true), { canUseNetwork: true, network: true, publicLink: true });
+  assert.equal(sharingState({ ...base, kind: "doc" }, true).canUseNetwork, false);
+  assert.equal(sharingState({ ...base, kind: "page" }, true).canUseNetwork, true);
+  assert.equal(sharingState(base, false).reachNote, UNREACHABLE_NOTE);
+  assert.equal(sharingState(base, undefined).reachNote, undefined, "unknown yet: no warning");
 });

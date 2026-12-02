@@ -36,6 +36,7 @@ import type {
   ConnectorChange,
   Feedback,
   LibraryItem,
+  LibraryPublicLink,
   LocalCardInput,
   LocalExecution,
   LocalGrants,
@@ -144,7 +145,11 @@ export interface Calls {
   /** A bot's Library (#258, #263): its items, pinning one, its share link, and its content to show. */
   listLibrary: { args: [botId: string]; result: LibraryItem[] };
   pinLibraryItem: { args: [botId: string, itemId: string, pinned: boolean]; result: LibraryItem };
-  shareLibraryItem: { args: [botId: string, itemId: string]; result: { url: string } };
+  shareLibraryItem: { args: [botId: string, itemId: string]; result: { url: string; reachable?: boolean } };
+  /** The person's switches (#274): the item may use the internet; a public link, shown once; ending it. */
+  setLibraryNetwork: { args: [botId: string, itemId: string, on: boolean]; result: LibraryItem };
+  makeLibraryPublic: { args: [botId: string, itemId: string]; result: LibraryPublicLink };
+  revokeLibraryPublic: { args: [botId: string, itemId: string]; result: LibraryItem };
   libraryContent: { args: [botId: string, itemId: string]; result: string };
   /** A short-lived link that opens a page or app in the viewer's frame, with the gateway's sandbox CSP. */
   viewLibraryItem: { args: [botId: string, itemId: string]; result: string };

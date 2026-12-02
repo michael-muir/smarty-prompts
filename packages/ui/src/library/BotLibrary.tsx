@@ -93,6 +93,7 @@ export function BotLibrary({ botId, running }: { botId: string; running: boolean
         <PageViewer
           botId={botId}
           item={open}
+          onChange={(changed) => setItems((list) => (list ?? []).map((i) => (i.id === changed.id ? changed : i)))}
           onClose={() => {
             setOpen(undefined);
             const back = opener.current;

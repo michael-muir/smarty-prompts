@@ -579,6 +579,10 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   listLibrary: (a): a is [string] => a.length === 1 && isId(a[0]),
   pinLibraryItem: (a): a is [string, string, boolean] => a.length === 3 && isId(a[0]) && isId(a[1]) && isBoolean(a[2]),
   shareLibraryItem: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
+  setLibraryNetwork: (a): a is [string, string, boolean] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && isBoolean(a[2]),
+  makeLibraryPublic: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
+  revokeLibraryPublic: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
   libraryContent: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
   viewLibraryItem: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
   listTasks: (a): a is [string] => a.length === 1 && isId(a[0]),
