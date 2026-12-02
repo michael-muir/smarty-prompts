@@ -23,6 +23,11 @@ import { LocalGate } from "./local/gate.ts";
 import { ModelLists } from "./model-lists.ts";
 import { defaultProviders } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
+import { apnsSender } from "./push/apns.ts";
+import { fcmSender } from "./push/fcm.ts";
+import { PushNotifier } from "./push/notifier.ts";
+import { ntfySender } from "./push/ntfy.ts";
+import { APNS_SECRET, FCM_SECRET } from "./push/types.ts";
 import { RoomStore } from "./rooms/store.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
@@ -152,6 +157,14 @@ if (movesToConfirm.size > 0) {
 // Routines (#33): their webhook tokens go in the same store as bot secrets.
 const routines = new RoutineStore(dataDir, secretStore);
 gateway.useRoutines(routines);
+// Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
+gateway.usePush(
+  new PushNotifier(auth, [
+    ntfySender,
+    apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
+    fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
+  ]),
+);
 // Account-level model roles and approval mode (#165).
 const modelRoles = new RolesStore(dataDir);
 gateway.useModelRoles(modelRoles);
@@ -231,6 +244,7 @@ const server = createHttpServer({
   token,
   ...(webDir ? { webDir } : {}),
   auth,
+  pushSecrets: secretStore,
   ...(publicUrl ? { publicUrl } : {}),
   allowedOrigins,
 });

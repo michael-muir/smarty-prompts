@@ -1,0 +1,13 @@
+{
+  "source": "Transcribed from Google's OAuth 2.0 service account and FCM HTTP v1 reference examples, read 2026-12-01. Not captured live.",
+  "token": { "access_token": "ya29.c.b0AXv0zTPbB7kzQ", "expires_in": 3599, "token_type": "Bearer" },
+  "sent": { "name": "projects/myproject-b5ae1/messages/0:1500415314455276%31bd1c9631bd1c96" },
+  "unregistered": {
+    "error": {
+      "code": 404,
+      "message": "Requested entity was not found.",
+      "status": "NOT_FOUND",
+      "details": [{ "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "UNREGISTERED" }]
+    }
+  }
+}

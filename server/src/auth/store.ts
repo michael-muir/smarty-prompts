@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { PUSH_KINDS, type PushKind } from "../push/types.ts";
 import type { Account, DevicePlatform, DeviceSummary } from "../types.ts";
 import { hashToken, newPairingCode, newToken, normalizePairingCode } from "./tokens.ts";
 
@@ -62,6 +63,14 @@ const MIGRATIONS = [
      created_by_session TEXT,
      expires_at INTEGER NOT NULL,
      used_at INTEGER
+   );`,
+  // Push notifications (#177): one registration per device, gone with the device.
+  `CREATE TABLE push_registrations (
+     device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL,
+     target TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
    );`,
 ];
 
@@ -248,6 +257,32 @@ export class AuthStore {
     );
     this.db.prepare("DELETE FROM devices WHERE id = ?").run(id);
     return ended;
+  }
+
+  // Push registrations (#177)
+
+  /** Registers (or replaces) where a device gets its push notifications. */
+  setPush(deviceId: string, kind: PushKind, target: string): void {
+    if (!this.db.prepare("SELECT 1 FROM devices WHERE id = ?").get(deviceId))
+      throw new AuthError("No such device.", 404);
+    const at = this.now();
+    this.db
+      .prepare(
+        `INSERT INTO push_registrations (device_id, kind, target, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(device_id) DO UPDATE SET kind = excluded.kind, target = excluded.target, updated_at = excluded.updated_at`,
+      )
+      .run(deviceId, kind, target, at, at);
+  }
+
+  clearPush(deviceId: string): void {
+    this.db.prepare("DELETE FROM push_registrations WHERE device_id = ?").run(deviceId);
+  }
+
+  pushTargets(): { deviceId: string; kind: PushKind; target: string }[] {
+    return (this.db.prepare("SELECT * FROM push_registrations ORDER BY created_at").all() as Row[]).flatMap((r) => {
+      const kind = PUSH_KINDS.find((k) => k === r.kind);
+      return kind ? [{ deviceId: str(r.device_id), kind, target: str(r.target) }] : [];
+    });
   }
 
   // Pairing

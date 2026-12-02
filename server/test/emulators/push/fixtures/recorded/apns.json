@@ -1,0 +1,6 @@
+{
+  "source": "Transcribed from Apple's 'Handling notification responses from APNs' documentation, read 2026-12-01. Not captured live.",
+  "success_headers": { "apns-id": "eabeae54-14a8-11e5-b60b-1697f925ec7b" },
+  "bad_device_token": { "reason": "BadDeviceToken" },
+  "unregistered": { "reason": "Unregistered", "timestamp": 1450000000000 }
+}

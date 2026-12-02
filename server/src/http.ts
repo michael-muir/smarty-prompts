@@ -122,12 +122,16 @@ import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
+import { parseApnsCredentials } from "./push/apns.ts";
+import { parseFcmCredentials } from "./push/fcm.ts";
+import { endpointProblem } from "./push/ntfy.ts";
+import { APNS_SECRET, FCM_SECRET, PUSH_KINDS } from "./push/types.ts";
 import { RoomError, roomLog } from "./rooms/store.ts";
 import { RoutineError, type RoutineStore } from "./routines/store.ts";
 import type { ControlLeases } from "./sandbox/desktop.ts";
 import type { ScreenGateway } from "./sandbox/screen.ts";
 import { MAX_QUERY, searchTranscripts } from "./search.ts";
-import { SecretStoreUnavailableError } from "./secrets.ts";
+import { type SecretStore, SecretStoreUnavailableError } from "./secrets.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type AvatarColor,
@@ -203,6 +207,8 @@ export interface HttpDeps {
   computers?: ComputerManager;
   /** The screen gateway and who controls each bot's screen (#167). */
   screen?: { gateway: ScreenGateway; leases: ControlLeases };
+  /** Where APNs and FCM credentials are kept (#177). */
+  pushSecrets?: SecretStore;
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
   /** Account-level model roles and approval mode (#165). */
@@ -369,6 +375,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     }
     return send(res, r.status, r.body);
   }
+  if (parts[0] === "push") return handlePushSettings(req, res, parts, method, d);
   if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
     const q = url.searchParams.get("q") ?? "";
@@ -1092,6 +1099,26 @@ async function handleAuth(
       return send(res, 204, undefined);
     }
     if (method === "GET" && path === "/devices") return send(res, 200, auth.devices(session?.deviceId));
+    if (path === "/devices/current/push" && (method === "PUT" || method === "DELETE")) {
+      // Only a paired device has a device to register (#177).
+      const deviceId = session?.deviceId;
+      if (!deviceId) return send(res, 400, { error: "Only a paired device can get push notifications." });
+      if (method === "DELETE") {
+        auth.clearPush(deviceId);
+        return send(res, 204, undefined);
+      }
+      const body = await readJson(req);
+      const kind = PUSH_KINDS.find((k) => k === body.kind);
+      const target = typeof body.target === "string" ? body.target.trim() : "";
+      if (!kind) return send(res, 400, { error: "kind must be ntfy, apns or fcm" });
+      if (!target || target.length > 4096) return send(res, 400, { error: "target must be the push address or token" });
+      if (kind === "ntfy") {
+        const problem = endpointProblem(target);
+        if (problem) return send(res, 400, { error: problem });
+      }
+      auth.setPush(deviceId, kind, target);
+      return send(res, 204, undefined);
+    }
     if (method === "DELETE" && parts[0] === "devices" && parts[1] && parts.length === 2) {
       const ended = auth.removeDevice(parts[1]);
       if (!ended) return send(res, 404, { error: "No device with that id" });
@@ -1718,4 +1745,64 @@ export async function listenForWebhooks(
   routines.setWebhookPort(port);
   console.log(`Routine webhooks on http://127.0.0.1:${port}`);
   return port;
+}
+
+/** Push settings (#177): whether APNs and FCM are set up, and saving their credentials. Never sends a key back. */
+async function handlePushSettings(
+  req: IncomingMessage,
+  res: ServerResponse,
+  parts: string[],
+  method: string,
+  d: Deps,
+): Promise<void> {
+  const secrets = d.pushSecrets;
+  if (!secrets) return send(res, 404, { error: "Push isn't available here." });
+  const has = (account: string, parse: (raw: string | undefined) => unknown) => {
+    try {
+      return parse(secrets.get(account)) !== undefined;
+    } catch {
+      return false;
+    }
+  };
+  if (method === "GET" && parts.length === 2 && parts[1] === "settings") {
+    return send(res, 200, {
+      ntfy: true,
+      apns: { configured: has(APNS_SECRET, parseApnsCredentials) },
+      fcm: { configured: has(FCM_SECRET, parseFcmCredentials) },
+    });
+  }
+  if (parts.length === 2 && (parts[1] === "apns" || parts[1] === "fcm")) {
+    const account = parts[1] === "apns" ? APNS_SECRET : FCM_SECRET;
+    if (method === "DELETE") {
+      secrets.delete(account);
+      return send(res, 204, undefined);
+    }
+    if (method === "PUT") {
+      const body = await readJson(req);
+      const value =
+        parts[1] === "apns"
+          ? JSON.stringify({
+              teamId: body.teamId,
+              keyId: body.keyId,
+              privateKey: body.privateKey,
+              bundleId: body.bundleId,
+              production: body.production === true,
+            })
+          : typeof body.serviceAccount === "string"
+            ? body.serviceAccount
+            : JSON.stringify(body.serviceAccount ?? null);
+      const ok = parts[1] === "apns" ? parseApnsCredentials(value) : parseFcmCredentials(value);
+      if (!ok) {
+        return send(res, 400, {
+          error:
+            parts[1] === "apns"
+              ? "Give teamId, keyId, privateKey (the .p8 file), bundleId and production."
+              : "Give serviceAccount: the service account JSON from Firebase.",
+        });
+      }
+      secrets.set(account, value);
+      return send(res, 200, { configured: true });
+    }
+  }
+  return send(res, 404, { error: "Not found" });
 }
