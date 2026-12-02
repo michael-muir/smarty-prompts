@@ -98,7 +98,7 @@ External systems are all optional except the person's own devices.
 | NFR-SEC-2 | Security | Anything acting outside the bot's sandbox needs an approval card or a standing grant. | T |
 | NFR-SEC-3 | Security | Passwords hashed with a memory-hard KDF; session and device tokens are random 256-bit, stored hashed. | T |
 | NFR-SEC-4 | Security | Remote access only over HTTPS; CORS limited to the gateway's own origin and app origins. | T |
-| NFR-SEC-5 | Security | DevTools/VNC ports of sandboxes are never published beyond the screen gateway. | T |
+| NFR-SEC-5 | Security | DevTools/VNC ports of sandboxes are never published beyond the screen gateway. Exception (owner, 2026-12-01), for cloud desktops only: an E2B desktop's VNC WebSocket is reached through E2B's token-protected per-port host, and only the screen gateway holds that token (never the model, transcript or logs). See `docs/specs/170-e2b-desktop.md`. | T |
 | NFR-REL-1 | Reliability | A gateway restart resumes interrupted runs as "cut off" (as #22); no entry is lost. | T |
 | NFR-REL-2 | Reliability | Every long operation stops promptly on abort. | T |
 | NFR-PERF-1 | Performance | First event of a turn reaches the client within 300 ms of the model's first token on LAN. | T |
