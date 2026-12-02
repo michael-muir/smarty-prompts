@@ -64,6 +64,63 @@ export interface AccountRoles {
 /** GET /usage. */
 export type UsageReport = UsageSummary;
 
+/** Where a connected app comes from (#171-#173). */
+export type IntegrationSource = "builtin" | "mcp" | "openapi" | "graphql" | "composio" | "pipedream";
+export type ApiAuthScheme = "none" | "bearer" | "header" | "query";
+
+/** One app in the combined catalog. */
+export interface IntegrationCatalogEntry {
+  id: string;
+  name: string;
+  description: string;
+  source: IntegrationSource;
+}
+
+/** What to connect: an API by its URL and key, or a catalog app by its slug. */
+export type IntegrationApp =
+  | {
+      provider: "openapi" | "graphql";
+      url: string;
+      baseUrl?: string;
+      auth?: { scheme: ApiAuthScheme; name?: string };
+      secret?: string;
+    }
+  | { provider: "composio" | "pipedream"; appId: string };
+
+/** What connecting needs next: nothing, a browser sign-in, or a form. */
+export type ConnectStepView =
+  | { kind: "done"; connection: { provider: IntegrationSource; id: string } }
+  | { kind: "oauth"; connection: { provider: IntegrationSource; id: string }; url: string }
+  | {
+      kind: "form";
+      connection: { provider: IntegrationSource; id: string };
+      fields: { name: string; label: string; secret: boolean }[];
+    };
+
+export interface IntegrationConnection {
+  id: string;
+  provider: IntegrationSource;
+  name: string;
+  url?: string;
+  app?: string;
+  tools?: number;
+  /** Which bots may use it; null for every bot. */
+  bots: string[] | null;
+}
+
+export interface IntegrationSources {
+  sources: IntegrationSource[];
+  composio: { configured: boolean };
+  pipedream: { configured: boolean };
+}
+
+export interface PipedreamKeys {
+  clientId: string;
+  clientSecret: string;
+  projectId: string;
+  environment: "development" | "production";
+}
+
 export type ProviderTest = { ok: true; models: string[] } | { ok: false; error: string };
 
 /** The gateway answered with an error status. `message` is the gateway's own explanation. */
@@ -339,6 +396,49 @@ export class GatewayClient {
   /** Whether the user's own computer is connected to this gateway, and which (#30). */
   localStatus(): Promise<LocalStatus> {
     return this.request("GET", "/local/status");
+  }
+
+  /** Which sources of apps this gateway has, and whether the optional catalogs have keys. */
+  integrationSources(): Promise<IntegrationSources> {
+    return this.request("GET", "/integrations/sources");
+  }
+
+  async integrationCatalog(query: string): Promise<IntegrationCatalogEntry[]> {
+    const q = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+    return (await this.request<{ apps: IntegrationCatalogEntry[] }>("GET", `/integrations/catalog${q}`)).apps;
+  }
+
+  async integrationConnections(): Promise<IntegrationConnection[]> {
+    return (await this.request<{ connections: IntegrationConnection[] }>("GET", "/integrations/connections"))
+      .connections;
+  }
+
+  connectIntegration(app: IntegrationApp, account: string): Promise<ConnectStepView> {
+    return this.request("POST", "/integrations/connect", { app, account });
+  }
+
+  removeIntegration(provider: IntegrationSource, id: string): Promise<void> {
+    return this.request(
+      "DELETE",
+      `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}`,
+    );
+  }
+
+  async setIntegrationBots(provider: IntegrationSource, id: string, bots: string[] | null): Promise<string[] | null> {
+    const path = `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/bots`;
+    return (await this.request<{ bots: string[] | null }>("PUT", path, { bots })).bots;
+  }
+
+  async setComposioKey(key: string): Promise<void> {
+    await this.request("PUT", "/integrations/keys/composio", { key });
+  }
+
+  async setPipedreamKeys(keys: PipedreamKeys): Promise<void> {
+    await this.request("PUT", "/integrations/keys/pipedream", keys);
+  }
+
+  removeIntegrationKey(which: "composio" | "pipedream"): Promise<void> {
+    return this.request("DELETE", `/integrations/keys/${which}`);
   }
 
   /** The account's model roles and approval mode (#165). */

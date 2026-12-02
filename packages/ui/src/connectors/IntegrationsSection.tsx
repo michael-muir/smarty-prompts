@@ -1,0 +1,559 @@
+// Settings › Connected apps, more sources (issues 171-173): an OpenAPI or GraphQL API, the Composio and Pipedream
+// catalogs' keys, finding and connecting their apps, and which bots may use each connection. Keys go to the gateway
+// and are never shown back.
+import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
+import type {
+  ConnectStepView,
+  IntegrationCatalogEntry,
+  IntegrationConnection,
+  IntegrationSources,
+} from "../../../client/src/gateway-client.ts";
+import type { PublicBot } from "../../../contracts/src/index.ts";
+import { call } from "../gateway.ts";
+import { Row, Section, Select } from "../settings/controls.tsx";
+import {
+  type ApiForm,
+  AUTH_CHOICES,
+  apiFormRequest,
+  botsText,
+  EMPTY_API_FORM,
+  pipedreamRequest,
+  sourceLabel,
+  stepText,
+  toggleBot,
+} from "./integrations-view.ts";
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+type Note = { tone: "ok" | "error"; text: string; url?: string } | undefined;
+
+export function IntegrationsSection({ bots }: { bots: readonly PublicBot[] }) {
+  const [sources, setSources] = useState<IntegrationSources>();
+  const [connections, setConnections] = useState<IntegrationConnection[]>([]);
+  const [error, setError] = useState<string>();
+
+  const reload = useCallback(async () => {
+    try {
+      const [s, c] = await Promise.all([call("integrationSources"), call("integrationConnections")]);
+      setSources(s);
+      setConnections(c);
+      setError(undefined);
+    } catch (err) {
+      setError(`Couldn't read the connected apps: ${message(err)}`);
+    }
+  }, []);
+  useEffect(() => void reload(), [reload]);
+
+  if (!sources)
+    return error ? (
+      <p className="settings-note" data-tone="error">
+        {error}
+      </p>
+    ) : null;
+  return (
+    <div className="integrations" id="integrations">
+      <Connections connections={connections} bots={bots} onChanged={() => void reload()} />
+      <AddApi onAdded={() => void reload()} />
+      <Catalogs sources={sources} onChanged={() => void reload()} />
+      <FindApp sources={sources} onConnected={() => void reload()} />
+    </div>
+  );
+}
+
+function Connections({
+  connections,
+  bots,
+  onChanged,
+}: {
+  connections: readonly IntegrationConnection[];
+  bots: readonly PublicBot[];
+  onChanged(): void;
+}) {
+  const [open, setOpen] = useState<string>();
+  const [confirm, setConfirm] = useState<string>();
+  const [note, setNote] = useState<Note>();
+  const names = new Map(bots.map((b) => [b.id, b.name]));
+  const all = bots.map((b) => b.id);
+  if (connections.length === 0) return null;
+
+  const run = async (what: () => Promise<unknown>) => {
+    setNote(undefined);
+    try {
+      await what();
+      onChanged();
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    }
+  };
+
+  return (
+    <Section title="API and catalog connections">
+      {connections.map((c) => {
+        const key = `${c.provider}:${c.id}`;
+        return (
+          <div key={key} className="integration-item">
+            <Row
+              label={c.name}
+              description={`${sourceLabel(c.provider)}${c.tools !== undefined ? ` · ${c.tools} tools` : ""} · ${botsText(c.bots, names)}`}
+            >
+              <div className="settings-inline">
+                <button
+                  type="button"
+                  className="button secondary small"
+                  aria-expanded={open === key}
+                  onClick={() => setOpen(open === key ? undefined : key)}
+                >
+                  Bots
+                </button>
+                {confirm === key ? (
+                  <button
+                    type="button"
+                    className="button danger small"
+                    onClick={() => void run(() => call("removeIntegration", c.provider, c.id))}
+                  >
+                    Disconnect {c.name}
+                  </button>
+                ) : (
+                  <button type="button" className="button secondary small" onClick={() => setConfirm(key)}>
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            </Row>
+            {open === key && (
+              <fieldset className="integration-bots">
+                <legend className="visually-hidden">Bots that may use {c.name}</legend>
+                {bots.map((b) => (
+                  <label key={b.id} className="integration-bot">
+                    <input
+                      type="checkbox"
+                      checked={c.bots === null || c.bots.includes(b.id)}
+                      onChange={() =>
+                        void run(() => call("setIntegrationBots", c.provider, c.id, toggleBot(c.bots, all, b.id)))
+                      }
+                    />
+                    {b.name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </div>
+        );
+      })}
+      {note && (
+        <p className="settings-note" role="status" data-tone={note.tone}>
+          {note.text}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function AddApi({ onAdded }: { onAdded(): void }) {
+  const ids = {
+    kind: useId(),
+    name: useId(),
+    url: useId(),
+    base: useId(),
+    scheme: useId(),
+    param: useId(),
+    key: useId(),
+  };
+  const [form, setForm] = useState<ApiForm>(EMPTY_API_FORM);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>();
+  const set = (patch: Partial<ApiForm>) => setForm((f) => ({ ...f, ...patch }));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const req = apiFormRequest(form);
+    if ("error" in req) return setNote({ tone: "error", text: req.error });
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const step = await call("connectIntegration", req.app, req.account);
+      // The key is with the gateway now: the page keeps no copy.
+      setForm(EMPTY_API_FORM);
+      setNote({ tone: "ok", text: stepText(step) });
+      onAdded();
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => void submit(e)} noValidate>
+      <Section title="Add an API">
+        <Row label="Kind" htmlFor={ids.kind}>
+          <Select
+            id={ids.kind}
+            value={form.kind}
+            options={[
+              { value: "openapi", label: "OpenAPI" },
+              { value: "graphql", label: "GraphQL" },
+            ]}
+            onChange={(kind) => set({ kind })}
+          />
+        </Row>
+        <Row label="Name" htmlFor={ids.name}>
+          <input
+            id={ids.name}
+            className="settings-input"
+            value={form.name}
+            placeholder="Billing API"
+            onChange={(e) => set({ name: e.target.value })}
+          />
+        </Row>
+        <Row
+          label={form.kind === "openapi" ? "OpenAPI document" : "GraphQL address"}
+          description={form.kind === "openapi" ? "The address of its openapi.json." : undefined}
+          htmlFor={ids.url}
+        >
+          <input
+            id={ids.url}
+            className="settings-input"
+            value={form.url}
+            inputMode="url"
+            spellCheck={false}
+            placeholder="https://api.example.com/openapi.json"
+            onChange={(e) => set({ url: e.target.value })}
+          />
+        </Row>
+        {form.kind === "openapi" && (
+          <Row label="Base address" description="Only if the document doesn't say where the API is." htmlFor={ids.base}>
+            <input
+              id={ids.base}
+              className="settings-input"
+              value={form.baseUrl}
+              inputMode="url"
+              spellCheck={false}
+              placeholder="https://api.example.com"
+              onChange={(e) => set({ baseUrl: e.target.value })}
+            />
+          </Row>
+        )}
+        <Row label="Key" htmlFor={ids.scheme}>
+          <Select id={ids.scheme} value={form.scheme} options={AUTH_CHOICES} onChange={(scheme) => set({ scheme })} />
+        </Row>
+        {(form.scheme === "header" || form.scheme === "query") && (
+          <Row label={form.scheme === "header" ? "Header name" : "Parameter name"} htmlFor={ids.param}>
+            <input
+              id={ids.param}
+              className="settings-input"
+              value={form.param}
+              spellCheck={false}
+              placeholder={form.scheme === "header" ? "X-Api-Key" : "api_key"}
+              onChange={(e) => set({ param: e.target.value })}
+            />
+          </Row>
+        )}
+        {form.scheme !== "none" && (
+          <Row label="The key" description="Kept by the gateway; never shown again." htmlFor={ids.key}>
+            <input
+              id={ids.key}
+              className="settings-input"
+              type="password"
+              autoComplete="off"
+              value={form.key}
+              onChange={(e) => set({ key: e.target.value })}
+            />
+          </Row>
+        )}
+        <Row label="">
+          <button type="submit" className="button primary small" disabled={busy}>
+            {busy ? "Adding…" : "Add"}
+          </button>
+        </Row>
+      </Section>
+      {note && (
+        <p className="settings-note" role="status" data-tone={note.tone}>
+          {note.text}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function Catalogs({ sources, onChanged }: { sources: IntegrationSources; onChanged(): void }) {
+  const ids = { composio: useId(), pdId: useId(), pdSecret: useId(), pdProject: useId(), pdEnv: useId() };
+  const [composio, setComposio] = useState("");
+  const [pd, setPd] = useState({ clientId: "", clientSecret: "", projectId: "", environment: "production" });
+  const [note, setNote] = useState<Note>();
+  const [busy, setBusy] = useState(false);
+
+  const run = async (what: () => Promise<unknown>, done: string, clear: () => void) => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      await what();
+      clear();
+      setNote({ tone: "ok", text: done });
+      onChanged();
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="App catalogs">
+      <Row
+        label="Composio"
+        description={sources.composio.configured ? "Key saved." : "Paste a Composio API key to use its apps."}
+        htmlFor={ids.composio}
+      >
+        <div className="settings-inline">
+          <input
+            id={ids.composio}
+            className="settings-input"
+            type="password"
+            autoComplete="off"
+            placeholder={sources.composio.configured ? "Replace the key" : "Composio key"}
+            value={composio}
+            onChange={(e) => setComposio(e.target.value)}
+          />
+          <button
+            type="button"
+            className="button secondary small"
+            disabled={busy || !composio.trim()}
+            onClick={() =>
+              void run(
+                () => call("setComposioKey", composio.trim()),
+                "Composio key saved.",
+                () => setComposio(""),
+              )
+            }
+          >
+            Save
+          </button>
+          {sources.composio.configured && (
+            <button
+              type="button"
+              className="button secondary small"
+              disabled={busy}
+              onClick={() =>
+                void run(
+                  () => call("removeIntegrationKey", "composio"),
+                  "Composio key removed.",
+                  () => {},
+                )
+              }
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </Row>
+      <Row
+        label="Pipedream"
+        description={
+          sources.pipedream.configured ? "Keys saved." : "A Pipedream Connect project's client id and secret."
+        }
+      >
+        {sources.pipedream.configured && (
+          <button
+            type="button"
+            className="button secondary small"
+            disabled={busy}
+            onClick={() =>
+              void run(
+                () => call("removeIntegrationKey", "pipedream"),
+                "Pipedream keys removed.",
+                () => {},
+              )
+            }
+          >
+            Remove
+          </button>
+        )}
+      </Row>
+      <Row label="Client id" htmlFor={ids.pdId}>
+        <input
+          id={ids.pdId}
+          className="settings-input"
+          autoComplete="off"
+          value={pd.clientId}
+          onChange={(e) => setPd({ ...pd, clientId: e.target.value })}
+        />
+      </Row>
+      <Row label="Client secret" htmlFor={ids.pdSecret}>
+        <input
+          id={ids.pdSecret}
+          className="settings-input"
+          type="password"
+          autoComplete="off"
+          value={pd.clientSecret}
+          onChange={(e) => setPd({ ...pd, clientSecret: e.target.value })}
+        />
+      </Row>
+      <Row label="Project id" htmlFor={ids.pdProject}>
+        <input
+          id={ids.pdProject}
+          className="settings-input"
+          placeholder="proj_…"
+          value={pd.projectId}
+          onChange={(e) => setPd({ ...pd, projectId: e.target.value })}
+        />
+      </Row>
+      <Row label="Environment" htmlFor={ids.pdEnv}>
+        <div className="settings-inline">
+          <Select
+            id={ids.pdEnv}
+            value={pd.environment}
+            options={[
+              { value: "production", label: "Production" },
+              { value: "development", label: "Development" },
+            ]}
+            onChange={(environment) => setPd({ ...pd, environment })}
+          />
+          <button
+            type="button"
+            className="button secondary small"
+            disabled={busy}
+            onClick={() => {
+              const keys = pipedreamRequest(pd);
+              if ("error" in keys) return setNote({ tone: "error", text: keys.error });
+              void run(
+                () => call("setPipedreamKeys", keys),
+                "Pipedream keys saved.",
+                () => setPd({ clientId: "", clientSecret: "", projectId: "", environment: pd.environment }),
+              );
+            }}
+          >
+            Save
+          </button>
+        </div>
+      </Row>
+      {note && (
+        <p className="settings-note" role="status" data-tone={note.tone}>
+          {note.text}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConnected(): void }) {
+  const ids = { q: useId(), account: useId() };
+  const [query, setQuery] = useState("");
+  const [apps, setApps] = useState<IntegrationCatalogEntry[]>();
+  const [chosen, setChosen] = useState<IntegrationCatalogEntry>();
+  const [account, setAccount] = useState("");
+  const [note, setNote] = useState<Note>();
+  const [busy, setBusy] = useState(false);
+  const catalogs = sources.composio.configured || sources.pipedream.configured;
+
+  const search = async (e: FormEvent) => {
+    e.preventDefault();
+    setNote(undefined);
+    try {
+      setApps(await call("integrationCatalog", query));
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    }
+  };
+
+  const connect = async (app: IntegrationCatalogEntry) => {
+    if (app.source !== "composio" && app.source !== "pipedream") return;
+    if (!account.trim()) return setNote({ tone: "error", text: "Name the account, like “work”." });
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const step: ConnectStepView = await call(
+        "connectIntegration",
+        { provider: app.source, appId: app.id },
+        `${app.name} (${account.trim()})`,
+      );
+      setNote({ tone: "ok", text: stepText(step), ...(step.kind === "oauth" ? { url: step.url } : {}) });
+      setChosen(undefined);
+      setAccount("");
+      onConnected();
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Find an app">
+      <Row
+        label="Search"
+        description={catalogs ? "Every catalog at once." : "Built-in apps. Save a catalog key above for more."}
+        htmlFor={ids.q}
+      >
+        <form className="settings-inline" onSubmit={(e) => void search(e)}>
+          <input
+            id={ids.q}
+            className="settings-input"
+            value={query}
+            placeholder="GitHub, Slack, Sheets…"
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button type="submit" className="button secondary small">
+            Search
+          </button>
+        </form>
+      </Row>
+      {apps?.length === 0 && <Row label="Nothing found." />}
+      {apps?.slice(0, 30).map((app) => {
+        const connectable = app.source === "composio" || app.source === "pipedream";
+        const isChosen = chosen?.source === app.source && chosen.id === app.id;
+        return (
+          <div key={`${app.source}:${app.id}`}>
+            <Row label={app.name} description={app.description}>
+              <div className="settings-inline">
+                <span className="integration-source">{sourceLabel(app.source)}</span>
+                {connectable ? (
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    aria-expanded={isChosen}
+                    onClick={() => setChosen(isChosen ? undefined : app)}
+                  >
+                    Connect
+                  </button>
+                ) : (
+                  <span className="settings-value">Add it under Your apps</span>
+                )}
+              </div>
+            </Row>
+            {isChosen && (
+              <Row label="Account name" description="To tell accounts apart." htmlFor={ids.account}>
+                <div className="settings-inline">
+                  <input
+                    id={ids.account}
+                    className="settings-input"
+                    value={account}
+                    placeholder="work"
+                    onChange={(e) => setAccount(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="button primary small"
+                    disabled={busy}
+                    onClick={() => void connect(app)}
+                  >
+                    {busy ? "Connecting…" : "Connect"}
+                  </button>
+                </div>
+              </Row>
+            )}
+          </div>
+        );
+      })}
+      {note && (
+        <p className="settings-note" role="status" data-tone={note.tone}>
+          {note.text}{" "}
+          {note.url && (
+            <a href={note.url} target="_blank" rel="noopener noreferrer">
+              Open the sign-in page
+            </a>
+          )}
+        </p>
+      )}
+    </Section>
+  );
+}

@@ -14,6 +14,7 @@ import {
   statusText,
   wantsSignIn,
 } from "../connectors/connector-view.ts";
+import { IntegrationsSection } from "../connectors/IntegrationsSection.tsx";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
@@ -342,6 +343,7 @@ export function ConnectorsPage({ bots }: { bots: readonly PublicBot[] }) {
           onClose={() => setAdding(false)}
         />
       )}
+      <IntegrationsSection bots={bots} />
     </>
   );
 }

@@ -22,6 +22,28 @@ test("model roles (#165): the account's and a bot's roles are checked for shape"
   bad("updateBot", ["nova", { approvals: "sometimes" }]);
 });
 
+test("integrations (#171-#173): apps, keys and per-bot access are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  const api = { provider: "openapi", url: "https://a.example/openapi.json", auth: { scheme: "header", name: "X-Key" } };
+  ok("connectIntegration", [api, "Billing"]);
+  ok("connectIntegration", [{ provider: "composio", appId: "github" }, "GitHub (work)"]);
+  bad("connectIntegration", [{ ...api, url: "file:///etc/passwd" }, "x"]);
+  bad("connectIntegration", [{ ...api, auth: { scheme: "cookie" } }, "x"]);
+  bad("connectIntegration", [{ provider: "composio", appId: "../x" }, "x"]);
+  bad("connectIntegration", [api, " "]);
+  ok("setIntegrationBots", ["openapi", "s1", null]);
+  ok("setIntegrationBots", ["composio", "c1", ["nova"]]);
+  bad("setIntegrationBots", ["ftp", "s1", null]);
+  ok("setComposioKey", ["ck_1"]);
+  bad("setComposioKey", [""]);
+  ok("setPipedreamKeys", [{ clientId: "a", clientSecret: "b", projectId: "proj_1", environment: "production" }]);
+  bad("setPipedreamKeys", [{ clientId: "a", clientSecret: "b", projectId: "proj_1", environment: "staging" }]);
+  ok("removeIntegrationKey", ["pipedream"]);
+  bad("removeIntegrationKey", ["github"]);
+  ok("integrationCatalog", ["slack"]);
+});
+
 test("known calls with the right arguments pass, paired with their name", () => {
   assert.deepEqual(checkCall("listBots", []), { name: "listBots", args: [] });
   assert.deepEqual(checkCall("sendMessage", ["nova", "hi"]), { name: "sendMessage", args: ["nova", "hi"] });

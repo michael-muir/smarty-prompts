@@ -1,7 +1,19 @@
 // The gateway calls and streams every app shell offers the UI, by name, with their argument and result types.
 import { isLocalAction } from "../../../server/src/local/rules.ts";
 import type { SearchResult } from "../../../server/src/search.ts";
-import type { AccountRoles, BotPatch, ProviderTest, UsageReport } from "../../client/src/gateway-client.ts";
+import type {
+  AccountRoles,
+  BotPatch,
+  ConnectStepView,
+  IntegrationApp,
+  IntegrationCatalogEntry,
+  IntegrationConnection,
+  IntegrationSource,
+  IntegrationSources,
+  PipedreamKeys,
+  ProviderTest,
+  UsageReport,
+} from "../../client/src/gateway-client.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
 import type {
   ApprovalDecision,
@@ -115,6 +127,20 @@ export interface Calls {
   touchBotComputer: { args: [botId: string]; result: undefined };
   /** How long an idle computer waits before it sleeps. */
   computerSettings: { args: []; result: ComputerSettings };
+  /** Connected apps from every source (#171-#173). */
+  integrationSources: { args: []; result: IntegrationSources };
+  integrationCatalog: { args: [query: string]; result: IntegrationCatalogEntry[] };
+  integrationConnections: { args: []; result: IntegrationConnection[] };
+  connectIntegration: { args: [app: IntegrationApp, account: string]; result: ConnectStepView };
+  removeIntegration: { args: [provider: IntegrationSource, id: string]; result: undefined };
+  setIntegrationBots: {
+    args: [provider: IntegrationSource, id: string, bots: string[] | null];
+    result: string[] | null;
+  };
+  /** Keys go to the gateway's secret store and never come back. */
+  setComposioKey: { args: [key: string]; result: undefined };
+  setPipedreamKeys: { args: [keys: PipedreamKeys]; result: undefined };
+  removeIntegrationKey: { args: [which: "composio" | "pipedream"]; result: undefined };
   /** The account's model roles and approval mode (#165). */
   modelRoles: { args: []; result: AccountRoles };
   setModelRoles: {
