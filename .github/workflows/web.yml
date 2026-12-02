@@ -1,0 +1,56 @@
+# The web app (#175): build it, then run its browser flows in Chromium, Firefox and WebKit at phone, tablet and
+# desktop widths against a gateway with the fake provider. On pull requests that touch what the browser runs.
+name: web
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/web.yml"
+      - "web/**"
+      - "packages/**"
+      - "server/src/http.ts"
+      - "server/src/web-static.ts"
+      - "server/src/auth/**"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browsers:
+    name: Web in three browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm run web
+      - name: Browsers
+        run: npx --workspace @smarty-prompts/web playwright install --with-deps chromium firefox webkit
+      - name: Flows
+        env:
+          CI: "1"
+        run: npm run web:test
+      - name: Keep the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7

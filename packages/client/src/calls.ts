@@ -1,0 +1,99 @@
+// Every gateway call by name, run on a GatewayClient (issue 175): shared by the desktop's main process and the web
+// shell. The few that need the desktop itself (this computer's helper and rules, opening a browser) aren't here.
+import type { CallName, Calls } from "../../contracts/src/gateway-calls.ts";
+import type { GatewayClient } from "./gateway-client.ts";
+
+/** Calls only the desktop can make: they reach this computer, not the gateway. */
+export const DESKTOP_CALLS = [
+  "signInConnector",
+  "localGrants",
+  "setLocalExecution",
+  "removeLocalRule",
+  "answerLocalApproval",
+  "answerRoomLocalApproval",
+] as const;
+export type DesktopCall = (typeof DESKTOP_CALLS)[number];
+export type ClientCall = Exclude<CallName, DesktopCall>;
+
+export type ClientCalls = {
+  [K in ClientCall]: (client: GatewayClient, args: Calls[K]["args"]) => Promise<Calls[K]["result"]>;
+};
+
+/** A call with no result sends `undefined` back. */
+const done = (p: Promise<void>): Promise<undefined> => p.then(() => undefined);
+
+export const CLIENT_CALLS: ClientCalls = {
+  listBots: (c) => c.listBots(),
+  createBot: (c, [input]) => c.createBot(input),
+  updateBot: (c, [botId, patch]) => c.updateBot(botId, patch),
+  deleteBot: (c, [botId]) => done(c.deleteBot(botId)),
+  transcript: (c, [botId, since]) => c.transcript(botId, since),
+  sendMessage: (c, [botId, text, clientNonce, threadId, cardKinds]) =>
+    c.sendMessage(botId, text, clientNonce, threadId, cardKinds),
+  answerCard: (c, [botId, entryId, answer]) => done(c.answerCard(botId, entryId, answer)),
+  interrupt: (c, [botId]) => done(c.interrupt(botId)),
+  startFresh: (c, [botId]) => done(c.startFresh(botId)),
+  rollBack: (c, [botId, entryId]) => c.rollBack(botId, entryId),
+  resumeRun: (c, [botId, runId, cardKinds]) => done(c.resumeRun(botId, runId, cardKinds)),
+  react: (c, [botId, entryId, emoji, on]) => c.react(botId, entryId, emoji, on),
+  rate: (c, [botId, entryId, vote]) => done(c.rate(botId, entryId, vote)),
+  answerApproval: (c, [botId, entryId, decision]) => done(c.answerApproval(botId, entryId, decision)),
+  answerChoice: (c, [botId, entryId, answer]) => done(c.answerChoice(botId, entryId, answer)),
+  listProviders: (c) => c.listProviders(),
+  usage: (c, [days]) => c.usage(days),
+  computerStatus: (c) => c.computerStatus(),
+  botComputer: (c, [botId]) => c.botComputer(botId),
+  listConnectors: (c) => c.listConnectors(),
+  connectorCatalog: (c) => c.connectorCatalog(),
+  addConnector: (c, [input]) => c.addConnector(input),
+  updateConnector: (c, [id, change]) => c.updateConnector(id, change),
+  removeConnector: (c, [id]) => done(c.removeConnector(id)),
+  refreshConnector: (c, [id]) => c.refreshConnector(id),
+  // Group chats (#37).
+  listRooms: (c) => c.listRooms(),
+  createRoom: (c, [input]) => c.createRoom(input),
+  updateRoom: (c, [id, change]) => c.updateRoom(id, change),
+  deleteRoom: (c, [id]) => done(c.deleteRoom(id)),
+  sendRoomMessage: async (c, [id, text, nonce, kinds]) => (await c.sendRoomMessage(id, text, nonce, kinds)).entryId,
+  interruptRoom: (c, [id]) => done(c.interruptRoom(id)),
+  answerRoomApproval: (c, [id, entryId, decision]) => done(c.answerRoomApproval(id, entryId, decision)),
+  answerRoomChoice: (c, [id, entryId, answer]) => done(c.answerRoomChoice(id, entryId, answer)),
+  answerRoomCard: (c, [id, entryId, answer]) => done(c.answerRoomCard(id, entryId, answer)),
+  // The vault (#35): passed on as they are; nothing here logs them.
+  listVault: (c) => c.listVault(),
+  vaultItem: (c, [id]) => c.vaultItem(id),
+  addVaultItem: (c, [input]) => c.addVaultItem(input),
+  updateVaultItem: (c, [id, input]) => c.updateVaultItem(id, input),
+  removeVaultItem: (c, [id]) => done(c.removeVaultItem(id)),
+  signOutConnector: (c, [id]) => c.signOutConnector(id),
+  listRoutines: (c, [botId]) => c.listRoutines(botId),
+  createRoutine: (c, [botId, input]) => c.createRoutine(botId, input),
+  updateRoutine: (c, [botId, routineId, change]) => c.updateRoutine(botId, routineId, change),
+  deleteRoutine: (c, [botId, routineId]) => done(c.deleteRoutine(botId, routineId)),
+  runRoutine: (c, [botId, routineId]) => done(c.runRoutine(botId, routineId)),
+  wakeBotComputer: (c, [botId]) => c.wakeBotComputer(botId),
+  touchBotComputer: (c, [botId]) => done(c.touchBotComputer(botId)),
+  computerSettings: (c) => c.computerSettings(),
+  modelRoles: (c) => c.modelRoles(),
+  setModelRoles: (c, [change]) => c.setModelRoles(change),
+  localStatus: (c) => c.localStatus(),
+  setComputerSettings: (c, [settings]) => c.setComputerSettings(settings),
+  search: (c, [query]) => c.search(query),
+  listModels: (c, [provider]) => c.listModels(provider),
+  testProvider: (c, [provider, baseUrl, cached]) => c.testProvider(provider, baseUrl, cached),
+  setKey: (c, [provider, key]) => done(c.setKey(provider, key)),
+  deleteKey: (c, [provider]) => done(c.deleteKey(provider)),
+};
+
+export const isClientCall = (name: CallName): name is ClientCall =>
+  !(DESKTOP_CALLS as readonly string[]).includes(name);
+
+/** Runs one call; generic over the name, so each handler is tied to its own argument types. */
+export function runCall<K extends ClientCall>(
+  client: GatewayClient,
+  name: K,
+  args: Calls[K]["args"],
+): Promise<Calls[K]["result"]> {
+  const handler: (client: GatewayClient, args: Calls[K]["args"]) => Promise<Calls[K]["result"]> = CLIENT_CALLS[name];
+  return handler(client, args);
+}
