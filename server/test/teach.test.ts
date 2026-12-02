@@ -115,6 +115,8 @@ test("parseDraft and checkDraft: a usable draft, or a plain reason", () => {
   assert.match(String(checkDraft({ name: "a", description: "x".repeat(301), steps: ["a"] })), /300 characters/);
   assert.match(String(checkDraft({ name: "a", description: "x", steps: Array(31).fill("s") })), /30 steps/);
   assert.equal(slugName("Résumé  — Upload!"), "resume-upload");
+  assert.equal(slugName("NUL"), "nul-skill", "a Windows device name can't be a folder");
+  assert.equal(slugName("com1"), "com1-skill");
 });
 
 test("parseRecording: frames, type, length and note are checked", () => {

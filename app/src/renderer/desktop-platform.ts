@@ -22,12 +22,32 @@ export function desktopPlatform(api: DesktopApi): Platform {
     // Mic and playback for voice chat (#36), in the page itself; the main process allows the mic for this page only.
     audio: browserAudio(),
     // Teach a task (#261): the main process records, shows the indicator and keeps the frames until discarded.
+    // Listening starts before the recording does, so a stop straight away still reaches listeners added later.
     recordScreen: async () => {
-      await api.teach.start();
+      let stopped = false;
+      const listeners = new Set<() => void>();
+      const off = api.teach.onStopped(() => {
+        stopped = true;
+        for (const l of listeners) l();
+      });
+      try {
+        await api.teach.start();
+      } catch (err) {
+        off();
+        throw err;
+      }
       return {
-        onStopped: (listener) => api.teach.onStopped(listener),
+        onStopped: (listener) => {
+          listeners.add(listener);
+          if (stopped) queueMicrotask(listener);
+          return () => listeners.delete(listener);
+        },
         stop: () => api.teach.stop(),
-        discard: () => api.teach.discard(),
+        discard: () => {
+          off();
+          listeners.clear();
+          return api.teach.discard();
+        },
       };
     },
   };

@@ -28,9 +28,12 @@ const DRAFT_PROMPT = [
   'Ignore the small "Recording" window: it is the recorder, not part of the task.',
 ].join("\n");
 
+/** Names Windows keeps for devices, which can't be folder names there. */
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/;
+
 /** A name as a slug: lowercase letters, digits and single hyphens, at most MAX_NAME_CHARS. */
 export function slugName(text: string): string {
-  return text
+  const slug = text
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
@@ -38,6 +41,7 @@ export function slugName(text: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, MAX_NAME_CHARS)
     .replace(/-+$/, "");
+  return RESERVED.test(slug) ? `${slug}-skill` : slug;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

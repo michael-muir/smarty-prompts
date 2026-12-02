@@ -1,10 +1,10 @@
 // Tests for the teach recorder (#261): frames to a temp folder on a timer, the indicator, sampling and deleting.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SAMPLE_FRAMES, sampleIndexes, TeachRecorder } from "../src/main/teach-recorder.ts";
+import { removeLeftovers, SAMPLE_FRAMES, sampleIndexes, TeachRecorder } from "../src/main/teach-recorder.ts";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -132,7 +132,68 @@ test("a capture failing mid-way stops the recording, tells the app, and keeps th
     await wait(60);
     assert.equal(recorder.recording, false);
     assert.deepEqual(events, ["open", "close", "stopped"]);
-    assert.equal((await recorder.stop()).frames.length, 2);
+    const out = await recorder.stop();
+    assert.equal(out.frames.length, 2);
+    assert.match(out.cutShort ?? "", /couldn't be recorded \(gone\)/, "the person is told why it ended early");
+  } finally {
+    await recorder.discard();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("two starts at once leave one recording running and one folder", async () => {
+  const { recorder, folders, tempDir } = setup();
+  try {
+    const first = recorder.start();
+    const second = recorder.start();
+    await assert.rejects(first, /stopped before it started/);
+    await second;
+    assert.equal(recorder.recording, true);
+    assert.equal(folders().length, 1);
+    await recorder.discard();
+    assert.equal(recorder.recording, false);
+    assert.deepEqual(folders(), []);
+  } finally {
+    await recorder.discard();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("a discard while the first frame is captured stops the start and deletes its folder", async () => {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  const { recorder, events, folders, tempDir } = setup(async () => {
+    await gate;
+    return new Uint8Array([1]);
+  });
+  try {
+    const starting = recorder.start();
+    await wait(10);
+    const discarding = recorder.discard();
+    release();
+    await assert.rejects(starting, /stopped before it started/);
+    await discarding;
+    assert.equal(recorder.recording, false);
+    assert.deepEqual(events, [], "the indicator never opened");
+    assert.deepEqual(folders(), []);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("discardNow deletes at once (quitting), and leftovers from a crash are removed", async () => {
+  const { recorder, folders, tempDir } = setup();
+  try {
+    await recorder.start();
+    recorder.discardNow();
+    assert.equal(recorder.recording, false);
+    assert.deepEqual(folders(), []);
+    mkdirSync(join(tempDir, "smarty-teach-left"));
+    mkdirSync(join(tempDir, "someone-else"));
+    removeLeftovers(tempDir);
+    assert.deepEqual(folders(), ["someone-else"]);
   } finally {
     await recorder.discard();
     rmSync(tempDir, { recursive: true, force: true });

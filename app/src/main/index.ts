@@ -28,7 +28,7 @@ import { checkServerUrl, DeviceTokenStore, parsePairLink, redeemCode, signIn } f
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
 import { captureScreen, electronIndicator } from "./teach-indicator.ts";
-import { TeachRecorder } from "./teach-recorder.ts";
+import { removeLeftovers, TeachRecorder } from "./teach-recorder.ts";
 import type { UpdateController } from "./update-controller.ts";
 import { createUpdates } from "./updates.ts";
 import { windowBackground } from "./window-theme.ts";
@@ -252,6 +252,10 @@ function createWindow(): BrowserWindow {
   if (platform.menuBar === "hidden") win.setMenuBarVisibility(false);
   if (platform.menuBar === "auto-hide") win.setAutoHideMenuBar(true);
   // macOS hides the window's buttons in full screen, so the page drops the room it keeps for them (#117).
+  // A recording outlives no window: nothing would be left to stop it or delete it (#261).
+  win.on("closed", () => {
+    teachRecorder.discard().catch((err: unknown) => console.error("Couldn't delete the teach recording", err));
+  });
   win.on("enter-full-screen", () => win.webContents.send(CHANNELS.fullScreen, true));
   win.on("leave-full-screen", () => win.webContents.send(CHANNELS.fullScreen, false));
   win.once("ready-to-show", () => {
@@ -352,7 +356,9 @@ async function exitSmoke(code: number, line: string) {
   app.exit(code);
 }
 
-// Teach a task (#261): one recording at a time, its frames in a temp folder until the app discards them.
+// Teach a task (#261): one recording at a time, its frames in a temp folder until the app discards them. Folders a
+// crash left behind go at start.
+removeLeftovers(tmpdir());
 const teachRecorder = new TeachRecorder({
   capture: captureScreen,
   indicator: electronIndicator(),
@@ -442,7 +448,8 @@ app.on("window-all-closed", () => {
 
 // Stop the gateway we started before quitting, once.
 app.on("will-quit", (event) => {
-  teachRecorder.discard().catch((err: unknown) => console.error("Couldn't delete the teach recording", err));
+  // At once: the quit may not wait for anything after this.
+  teachRecorder.discardNow();
   if (!quitting) {
     quitting = true;
     // Stopping the gateway can take seconds; a launch meanwhile must start fresh, not hand over to this one.

@@ -74,6 +74,8 @@ export interface ScreenFrames {
   mimeType: "image/jpeg";
   /** How long the recording ran. */
   seconds: number;
+  /** Why the recording ended before Stop (a capture failed), when it did. */
+  cutShort?: string;
 }
 
 /** A screen recording under way (#261). Its files stay on the device until discard(). */

@@ -41,7 +41,7 @@ folder that is deleted after the skill is saved or the draft is discarded.
   app.
 - `stop()` ends capture, closes the indicator and returns up to 12 frames sampled evenly across the recording
   (first and last always included), with the length in seconds. The files stay until `discard()`.
-- `discard()` deletes the folder. It also runs when the app quits and when a new recording starts.
+- `discard()` deletes the folder. It also runs when a new recording starts, when the main window closes, and (at once) when the app quits; folders a crash left are removed when the app starts.
 - A failed capture (for example no screen-recording permission on macOS) stops the recording and rejects `start()`
   or `stop()` with a plain message.
 
@@ -72,7 +72,7 @@ them.
 
 ```ts
 // packages/contracts/src/platform.ts
-export interface ScreenFrames { frames: Uint8Array[]; mimeType: "image/jpeg"; seconds: number }
+export interface ScreenFrames { frames: Uint8Array[]; mimeType: "image/jpeg"; seconds: number; cutShort?: string }
 export interface ScreenRecording {
   /** Stop pressed on the on-screen indicator. Returns a function that stops listening. */
   onStopped(listener: () => void): () => void;

@@ -1,5 +1,5 @@
 // Teach a task (#261): where a reviewed skill is saved. The skills store (#257) takes over from folderSkillSaver.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SkillDraft } from "../types.ts";
 
@@ -31,17 +31,23 @@ export function skillMarkdown(skill: SkillDraft): string {
 export function folderSkillSaver(dataDir: string): SkillSaver {
   return {
     save: async (skill) => {
-      mkdirSync(join(dataDir, "skills"), { recursive: true });
-      const dir = join(dataDir, "skills", skill.name);
+      const root = join(dataDir, "skills");
+      mkdirSync(root, { recursive: true });
+      const taken = () => new SkillExistsError(`There's a skill called ${skill.name} already. Choose another name.`);
+      const target = join(root, skill.name);
+      if (existsSync(target)) throw taken();
+      // Written beside it, then renamed: a failed write never leaves a folder that takes the name.
+      const staging = join(root, `.${skill.name}-${process.pid}-${Date.now()}`);
+      mkdirSync(staging);
       try {
-        mkdirSync(dir);
+        writeFileSync(join(staging, "SKILL.md"), skillMarkdown(skill), "utf8");
+        renameSync(staging, target);
       } catch (err) {
-        if (err instanceof Error && "code" in err && err.code === "EEXIST") {
-          throw new SkillExistsError(`There's a skill called ${skill.name} already. Choose another name.`);
-        }
+        rmSync(staging, { recursive: true, force: true });
+        // Saved by someone else meanwhile.
+        if (existsSync(target)) throw taken();
         throw err;
       }
-      writeFileSync(join(dir, "SKILL.md"), skillMarkdown(skill), { encoding: "utf8", flag: "wx" });
       return { name: skill.name };
     },
   };

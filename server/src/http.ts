@@ -189,6 +189,7 @@ import { MAX_AUDIO_BYTES } from "./voice/types.ts";
 import { apiPath, serveWeb } from "./web-static.ts";
 
 const MAX_BODY = 1_000_000;
+const TOO_LARGE = "Request body too large";
 const HEARTBEAT_MS = 15_000;
 
 /** One cursor value; missing, empty or unusable means none. */
@@ -481,20 +482,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     if (!d.teach) return send(res, 404, { error: "Teaching tasks isn't available here." });
     const gone = new AbortController();
     res.on("close", () => gone.abort());
-    let tooLarge = false;
     const r = await teachRoute(
       { ...d.teach, bot: (id) => d.bots.get(id) },
       method,
       parts[1],
       parts.slice(3),
-      () =>
-        readJson(req, MAX_TEACH_BODY).catch((err: unknown) => {
-          tooLarge = true;
-          throw err;
-        }),
+      () => readJson(req, MAX_TEACH_BODY),
       AbortSignal.any([gone.signal, AbortSignal.timeout(5 * 60_000)]),
     ).catch((err: unknown) => {
-      if (tooLarge) return { status: 413, body: { error: "That recording is too large to send." } };
+      if (err instanceof Error && err.message === TOO_LARGE) {
+        return { status: 413, body: { error: "That recording is too large to send." } };
+      }
       throw err;
     });
     if (!r) return send(res, 404, { error: "Not found" });
@@ -1401,7 +1399,7 @@ async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<Record<st
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > max) throw new Error("Request body too large");
+    if (size > max) throw new Error(TOO_LARGE);
     chunks.push(chunk as Buffer);
   }
   if (!chunks.length) return {};

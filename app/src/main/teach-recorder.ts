@@ -2,13 +2,17 @@
 // back sampled frames. Electron stays at the edges (the capture and the indicator are passed in), so this is tested
 // without it.
 import { randomBytes } from "node:crypto";
+import { readdirSync, rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ScreenFrames } from "../../../packages/contracts/src/platform.ts";
 
 /** How many frames go to the model at most. */
 export const SAMPLE_FRAMES = 12;
 /** A recording stops by itself after this long. */
 export const MAX_SECONDS = 600;
+/** Every recording's folder starts with this, so ones left by a crash can be found. */
+const PREFIX = "smarty-teach-";
 
 export interface TeachIndicator {
   /** Shows "Recording" with a Stop button; `onStop` runs when it's pressed. */
@@ -30,12 +34,6 @@ export interface TeachRecorderDeps {
   onStopped(): void;
 }
 
-export interface SampledFrames {
-  frames: Uint8Array[];
-  mimeType: "image/jpeg";
-  seconds: number;
-}
-
 /** Up to `max` indexes spread evenly over `count` frames, always with the first and the last. */
 export function sampleIndexes(count: number, max: number): number[] {
   if (count <= 0 || max <= 0) return [];
@@ -46,17 +44,29 @@ export function sampleIndexes(count: number, max: number): number[] {
 
 const frameName = (i: number) => `frame-${String(i + 1).padStart(4, "0")}.jpg`;
 
+/** Deletes recordings' folders a crash or a hard exit left in `tempDir`. */
+export function removeLeftovers(tempDir: string): void {
+  try {
+    for (const name of readdirSync(tempDir)) {
+      if (name.startsWith(PREFIX)) rmSync(join(tempDir, name), { recursive: true, force: true });
+    }
+  } catch (err) {
+    console.error("teach recording: couldn't remove old recordings", err);
+  }
+}
+
 export class TeachRecorder {
+  private readonly deps: TeachRecorderDeps;
   private folder: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private count = 0;
   private startedAt = 0;
   private endedAt = 0;
   private failure: string | undefined;
+  /** Bumped by every start and discard, so a start overtaken while it waits gives up and cleans up after itself. */
+  private generation = 0;
   /** The frame being written, so stop() waits for it. */
   private writing: Promise<void> = Promise.resolve();
-
-  private readonly deps: TeachRecorderDeps;
 
   constructor(deps: TeachRecorderDeps) {
     this.deps = deps;
@@ -69,17 +79,25 @@ export class TeachRecorder {
   /** Starts a recording (dropping any earlier one). Rejects when the first frame can't be captured. */
   async start(): Promise<void> {
     await this.discard();
-    const folder = join(this.deps.tempDir, `smarty-teach-${randomBytes(6).toString("hex")}`);
+    const generation = ++this.generation;
+    const folder = join(this.deps.tempDir, `${PREFIX}${randomBytes(6).toString("hex")}`);
+    const overtaken = async () => {
+      await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      return new Error("The recording was stopped before it started.");
+    };
     await mkdir(folder, { recursive: true });
+    if (generation !== this.generation) throw await overtaken();
     this.folder = folder;
     this.count = 0;
     this.failure = undefined;
     try {
       await this.frame(folder);
     } catch (err) {
-      await this.discard();
+      if (generation === this.generation) await this.discard();
+      else await overtaken();
       throw new Error(captureMessage(err));
     }
+    if (generation !== this.generation) throw await overtaken();
     this.startedAt = Date.now();
     this.endedAt = 0;
     this.timer = setInterval(() => {
@@ -118,12 +136,11 @@ export class TeachRecorder {
   }
 
   /** Ends the recording and reads the sampled frames. The folder stays until discard(). */
-  async stop(): Promise<SampledFrames> {
+  async stop(): Promise<ScreenFrames> {
     this.end(false);
     await this.writing;
     const folder = this.folder;
     if (!folder) throw new Error("There's no recording to stop.");
-    if (this.failure && this.count === 0) throw new Error(this.failure);
     const frames = await Promise.all(
       sampleIndexes(this.count, SAMPLE_FRAMES).map((i) => readFile(join(folder, frameName(i)))),
     );
@@ -132,17 +149,35 @@ export class TeachRecorder {
       frames: frames.map((b) => new Uint8Array(b.buffer, b.byteOffset, b.byteLength)),
       mimeType: "image/jpeg",
       seconds,
+      // The frames so far are still useful; the person is told why the recording ended early.
+      ...(this.failure ? { cutShort: this.failure } : {}),
     };
   }
 
-  /** Ends any recording and deletes its folder (after the skill is saved or the draft discarded, and on quit). */
+  /** Ends any recording and deletes its folder (after the skill is saved or the draft discarded). */
   async discard(): Promise<void> {
+    this.generation += 1;
     this.end(false);
     await this.writing;
     const folder = this.folder;
     this.folder = undefined;
     this.count = 0;
     if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+
+  /** The same, at once: for quitting, when there's no time to wait. */
+  discardNow(): void {
+    this.generation += 1;
+    this.end(false);
+    const folder = this.folder;
+    this.folder = undefined;
+    this.count = 0;
+    if (!folder) return;
+    try {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (err) {
+      console.error("teach recording: couldn't delete the recording", err);
+    }
   }
 }
 

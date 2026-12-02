@@ -124,11 +124,13 @@ test("desktop platform: recording the screen goes to the main process, and disca
   const p = desktopPlatform(fakeApi(log));
   assert.ok(p.recordScreen, "the desktop records the screen");
   const rec = await p.recordScreen();
-  let stopped = false;
+  // The fake main process says "stopped" as soon as anyone listens: before start resolved, here.
+  let late = false;
   rec.onStopped(() => {
-    stopped = true;
-  })();
-  assert.equal(stopped, true);
+    late = true;
+  });
+  await Promise.resolve();
+  assert.equal(late, true, "a stop before listening still reaches a listener added later");
   assert.deepEqual(await rec.stop(), { frames: [new Uint8Array([1])], mimeType: "image/jpeg", seconds: 2 });
   await rec.discard();
   assert.deepEqual(log, [["teach:start"], ["stop"], ["teach:discard"]]);

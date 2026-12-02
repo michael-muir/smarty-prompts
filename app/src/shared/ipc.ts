@@ -377,12 +377,13 @@ const isShortString = (v: unknown): v is string => isString(v) && v.length > 0 &
 /** Audio for the gateway (#36): bytes, at most what it takes (25 MB). */
 const isAudio = (v: unknown): v is Uint8Array => v instanceof Uint8Array && v.length > 0 && v.length <= 25_000_000;
 const isAudioType = (v: unknown): v is string => isString(v) && /^audio\/[\w.+-]{1,40}$/.test(v);
-/** A recording's frames for drafting a skill (#261): up to 16 images of at most 4 MB each. */
+/** A recording's frames for drafting a skill (#261): up to 16 images, 11 MB in all (16 MB as the gateway's base64). */
 const isFrames = (v: unknown): v is Uint8Array[] =>
   Array.isArray(v) &&
   v.length > 0 &&
   v.length <= 16 &&
-  v.every((f) => f instanceof Uint8Array && f.length > 0 && f.length <= 4_000_000);
+  v.every((f) => f instanceof Uint8Array && f.length > 0) &&
+  v.reduce((sum: number, f: Uint8Array) => sum + f.length, 0) <= 11_000_000;
 /** A reviewed skill (#261); the gateway checks it in full. */
 const isSkillDraft = (v: unknown): v is SkillDraft =>
   isRecord(v) &&
