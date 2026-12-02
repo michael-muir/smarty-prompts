@@ -15,6 +15,12 @@ appId: com.smartyprompts.app
 - tapOn: "Code"
 - waitForAnimationToEnd
 - inputText: ${CODE}
+# The keyboard covers the Pair button on Android (iOS has no reliable hideKeyboard, and the field leaves it clear).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - tapOn: "Pair"
 # Paired: the chat with the fake bot opens (its name is in the header).
 - extendedWaitUntil:
