@@ -74,6 +74,11 @@ export const CLIENT_CALLS: ClientCalls = {
   wakeBotComputer: (c, [botId]) => c.wakeBotComputer(botId),
   touchBotComputer: (c, [botId]) => done(c.touchBotComputer(botId)),
   computerSettings: (c) => c.computerSettings(),
+  sandboxes: (c) => c.sandboxes(),
+  setSandboxKey: (c, [vendor, key]) => done(c.setSandboxKey(vendor, key)),
+  removeSandboxKey: (c, [vendor]) => done(c.removeSandboxKey(vendor)),
+  botSandbox: (c, [botId]) => c.botSandbox(botId),
+  setBotSandbox: (c, [botId, provider]) => c.setBotSandbox(botId, provider),
   modelRoles: (c) => c.modelRoles(),
   // Connected apps from every source (#171-#173).
   integrationSources: (c) => c.integrationSources(),

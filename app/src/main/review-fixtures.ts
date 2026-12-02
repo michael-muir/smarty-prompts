@@ -520,6 +520,24 @@ export const SCENES: readonly ReviewScene[] = [
     until: "[aria-label^='Question:']",
   },
   {
+    id: "bot-sandbox",
+    title: "Move a bot's computer",
+    reference: null,
+    note: "Bot panel › Computer › Runs on › Move, at the confirm step: files move to the new provider (#170).",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#bot-panel" },
+      { kind: "click", text: "Move" },
+      { kind: "wait", selector: ".sandbox-options" },
+      { kind: "click", text: "E2B" },
+      { kind: "wait", selector: ".confirm-dialog .button.primary" },
+    ],
+    start: chatStart,
+    until: ".confirm-dialog .button.primary",
+  },
+  {
     id: "panel",
     title: "Bot panel",
     reference: "30-panel-activity.png",
@@ -627,6 +645,23 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: "#roles-auto",
+  },
+  {
+    id: "settings-sandboxes",
+    title: "Settings, where computers run",
+    reference: null,
+    note: "Settings › Computer: the providers and the cloud vendors' keys (#170).",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Computer" },
+      { kind: "wait", selector: "#sandbox-key-daytona" },
+      { kind: "scroll", selector: "#sandbox-key-daytona" },
+    ],
+    start: chatStart,
+    until: "#sandbox-key-daytona",
   },
   {
     id: "settings-integrations",
@@ -1017,3 +1052,15 @@ export const SCENES: readonly ReviewScene[] = [
     size: TABLET_SIZE,
   },
 ];
+
+/** Where bots' computers can run (#170), in its two scenes only. */
+export const REVIEW_SANDBOXES = {
+  default: "docker",
+  providers: [
+    { id: "docker", label: "Docker or Podman", needsKey: false, hasKey: false },
+    { id: "local", label: "This computer's folder", needsKey: false, hasKey: false },
+    { id: "e2b", label: "E2B", needsKey: true, hasKey: true },
+    { id: "daytona", label: "Daytona", needsKey: true, hasKey: false },
+    { id: "boat", label: "Boat", needsKey: true, hasKey: false },
+  ],
+};

@@ -22,6 +22,7 @@ import {
   REVIEW_ROLES,
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
+  REVIEW_SANDBOXES,
   REVIEW_TEST,
   REVIEW_VAULT,
   REVIEW_VAULT_DETAILS,
@@ -74,6 +75,11 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "botComputer") return { kind: "folder" };
   if (name === "listConnectors") return REVIEW_CONNECTORS;
   if (name === "modelRoles") return REVIEW_ROLES;
+  // Only the sandbox scenes offer a choice (#170): elsewhere the panel and Settings stay as they were.
+  if (name === "sandboxes")
+    if (scene.id === "bot-sandbox" || scene.id === "settings-sandboxes") return REVIEW_SANDBOXES;
+    else throw new Error("There are no sandboxes here.");
+  if (name === "botSandbox") return "docker";
   // Only the integrations scene shows them: elsewhere the section stays empty, so earlier captures don't change.
   if (name === "integrationSources")
     return scene.id === "settings-integrations" ? REVIEW_INTEGRATION_SOURCES : undefined;

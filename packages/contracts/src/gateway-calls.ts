@@ -12,6 +12,7 @@ import type {
   IntegrationSources,
   PipedreamKeys,
   ProviderTest,
+  SandboxList,
   UsageReport,
 } from "../../client/src/gateway-client.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
@@ -142,6 +143,12 @@ export interface Calls {
   setPipedreamKeys: { args: [keys: PipedreamKeys]; result: undefined };
   removeIntegrationKey: { args: [which: "composio" | "pipedream"]; result: undefined };
   /** The account's model roles and approval mode (#165). */
+  /** Where bots' computers run (#170). */
+  sandboxes: { args: []; result: SandboxList };
+  setSandboxKey: { args: [vendor: string, key: string]; result: undefined };
+  removeSandboxKey: { args: [vendor: string]; result: undefined };
+  botSandbox: { args: [botId: string]; result: string };
+  setBotSandbox: { args: [botId: string, provider: string]; result: string };
   modelRoles: { args: []; result: AccountRoles };
   setModelRoles: {
     args: [change: { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }];

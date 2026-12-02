@@ -193,3 +193,16 @@ test("stream open messages are checked", () => {
   assert.equal(checkStreamOpen({ id: "s2", topic: "everything" }), undefined);
   assert.equal(checkStreamOpen(null), undefined);
 });
+
+test("ipc: sandbox calls are checked", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  ok("sandboxes", []);
+  ok("setSandboxKey", ["e2b", "e2b_key"]);
+  bad("setSandboxKey", ["e2b", ""]);
+  bad("setSandboxKey", ["../x", "k"]);
+  ok("removeSandboxKey", ["daytona"]);
+  ok("botSandbox", ["nova"]);
+  ok("setBotSandbox", ["nova", "boat"]);
+  bad("setBotSandbox", ["nova", "Boat Cloud"]);
+});

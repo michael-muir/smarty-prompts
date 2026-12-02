@@ -2,10 +2,13 @@
 
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { modelLabel } from "../../../../server/src/model-label.ts";
+import type { SandboxList } from "../../../client/src/gateway-client.ts";
 import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../contracts/src/index.ts";
 import { botColor, botShape } from "../bot-colors.ts";
 import { ComputerView } from "../computer/ComputerView.tsx";
 import { canOpen, cardState, gatewayIsLocal } from "../computer/computer-state.ts";
+import { MoveComputerDialog } from "../computer/MoveComputerDialog.tsx";
+import { labelOf } from "../computer/sandbox-choice.ts";
 import { call } from "../gateway.ts";
 import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
@@ -65,6 +68,27 @@ export function BotPanel({
     }
   };
 
+  // Where the bot's computer runs (issue 170): only when the gateway offers a choice.
+  const [sandboxes, setSandboxes] = useState<SandboxList>();
+  const [runsOn, setRunsOn] = useState<string>();
+  const [moving, setMoving] = useState(false);
+  const moveButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    let live = true;
+    setRunsOn(undefined);
+    Promise.all([call("sandboxes"), call("botSandbox", bot.id)]).then(
+      ([list, provider]) => {
+        if (!live || !list || !Array.isArray(list.providers)) return;
+        setSandboxes(list);
+        setRunsOn(provider);
+      },
+      // A gateway without a choice of sandboxes: the card stays as it was.
+      () => live && setSandboxes(undefined),
+    );
+    return () => {
+      live = false;
+    };
+  }, [bot.id]);
   const [computer, setComputer] = useState<BotComputerStatus>();
   const [viewing, setViewing] = useState(false);
   // The live view dials the desktop on this computer, so it's offered only when the gateway is here too.
@@ -179,6 +203,41 @@ export function BotPanel({
               <Avatar avatar={bot.avatar} size="small" botId={bot.id} />
             </span>
           </div>
+        )}
+        {sandboxes && runsOn !== undefined && (
+          <div className="panel-row">
+            <span className="row-text">
+              <span className="row-title">Runs on</span>
+              <span className="row-subtitle">{labelOf(sandboxes.providers, runsOn)}</span>
+            </span>
+            <button
+              ref={moveButton}
+              type="button"
+              className="panel-action"
+              aria-haspopup="dialog"
+              onClick={() => setMoving(true)}
+            >
+              Move
+            </button>
+          </div>
+        )}
+        {moving && sandboxes && (
+          <MoveComputerDialog
+            botId={bot.id}
+            botName={bot.name}
+            current={runsOn}
+            options={sandboxes.providers}
+            onMoved={(provider) => {
+              setRunsOn(provider);
+              setMoving(false);
+              void refreshComputer();
+              requestAnimationFrame(() => moveButton.current?.focus());
+            }}
+            onClose={() => {
+              setMoving(false);
+              requestAnimationFrame(() => moveButton.current?.focus());
+            }}
+          />
         )}
         {viewing && computer?.kind === "container" && (
           <ComputerView
