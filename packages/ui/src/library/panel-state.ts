@@ -49,20 +49,8 @@ export function sortLibrary(items: readonly LibraryItem[]): LibraryItem[] {
   return [...items].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
 }
 
-/**
- * The CSP put first in a page shown in the viewer's frame: no network, inline styles and data images only. The frame
- * is also sandboxed without allow-same-origin, so the page can't reach the app.
- */
-export const VIEWER_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " +
-  "font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
-
-/** The page for the frame's srcdoc, with the CSP first (after a doctype, so the page keeps its mode). */
-export function pageSrcdoc(html: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${VIEWER_CSP}">`;
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  return doctype ? `${doctype[0]}${meta}${html.slice(doctype[0].length)}` : `${meta}${html}`;
-}
+/** The viewer frame's sandbox: scripts run, but with an opaque origin (never allow-same-origin), no forms, no popups. */
+export const VIEWER_SANDBOX = "allow-scripts";
 
 /** A share link the gateway gave as a path, made absolute on the gateway's address. */
 export function absoluteLink(url: string, gatewayUrl: string | undefined): string {

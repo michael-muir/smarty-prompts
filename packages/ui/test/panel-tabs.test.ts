@@ -6,11 +6,10 @@ import {
   absoluteLink,
   DONE_SHOWN,
   helpersFrom,
-  pageSrcdoc,
   sortLibrary,
   splitTasks,
   tabForKey,
-  VIEWER_CSP,
+  VIEWER_SANDBOX,
 } from "../src/library/panel-state.ts";
 
 test("panel tabs: arrows wrap, Home and End jump, other keys do nothing", () => {
@@ -76,12 +75,9 @@ test("library: pinned first, then newest", () => {
   );
 });
 
-test("viewer: the page's frame gets a no-network CSP first, after any doctype", () => {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${VIEWER_CSP}">`;
-  assert.match(VIEWER_CSP, /default-src 'none'/);
-  assert.doesNotMatch(VIEWER_CSP, /connect-src|https?:/);
-  assert.equal(pageSrcdoc("<h1>Hi</h1>"), `${meta}<h1>Hi</h1>`);
-  assert.equal(pageSrcdoc("<!DOCTYPE html><h1>Hi</h1>"), `<!DOCTYPE html>${meta}<h1>Hi</h1>`);
+test("viewer: the frame runs scripts in an opaque origin only", () => {
+  assert.equal(VIEWER_SANDBOX, "allow-scripts");
+  assert.doesNotMatch(VIEWER_SANDBOX, /same-origin|forms|popups|top-navigation/);
 });
 
 test("share link: a path becomes absolute on the gateway; a full URL stays", () => {

@@ -68,7 +68,8 @@
 //   PATCH /bots/:id/library/:item  {pinned}             -> the item
 //   DELETE /bots/:id/library/:item                      -> 204 (the workspace file stays)
 //   GET   /bots/:id/library/:item/share                 -> {url}
-//   GET   /library/:botId/:item                         the item's content, sandboxed by its CSP
+//   POST  /bots/:id/library/:item/view                  -> {path}: a view link for the app's frame, 10 minutes (#263)
+//   GET   /library/:botId/:item                         the item's content, sandboxed by its CSP (or ?view=)
 //
 // Teach a task (#261). The frames go to the model teachInfo names and nowhere else.
 //   GET   /bots/:id/teach                {model} or {model: null, reason}
@@ -137,7 +138,7 @@ import {
 } from "./gateway.ts";
 import { type IntegrationRouteDeps, integrationRoute } from "./integrations/routes.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
-import { botLibraryRoute, type LibraryResponse, servedItem } from "./library/routes.ts";
+import { botLibraryRoute, type LibraryResponse, servedItem, ViewTokens } from "./library/routes.ts";
 import type { LibraryStore } from "./library/store.ts";
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
@@ -275,7 +276,7 @@ export interface HttpDeps {
 }
 
 /** The deps a request sees: the model lists, the sign-in limiter and the open responses are always there. */
-type Deps = HttpDeps & { modelLists: ModelLists; limiter: SignInLimiter; open: OpenResponses };
+type Deps = HttpDeps & { modelLists: ModelLists; limiter: SignInLimiter; open: OpenResponses; views: ViewTokens };
 
 /** Responses (streams included) still open, by the session that made them, so revoking a session ends them. */
 class OpenResponses {
@@ -309,6 +310,7 @@ export function createHttpServer(given: HttpDeps): Server {
     modelLists: given.modelLists ?? new ModelLists(given.providers),
     limiter: given.signInLimiter ?? new SignInLimiter(),
     open: new OpenResponses(),
+    views: new ViewTokens(),
   };
   const publicHost = hostOf(given.publicUrl);
   const allowedOrigins = [
@@ -360,6 +362,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   const parts = url.pathname.split("/").filter(Boolean);
   const method = req.method ?? "GET";
 
+  // A Library view link (#263): its capability is its authorization, for one item, for a few minutes.
+  const view = url.searchParams.get("view");
+  if (view && method === "GET" && parts[0] === "library" && parts.length === 3 && d.library) {
+    const [, botId, itemId] = parts;
+    if (botId && itemId && d.bots.get(botId) && d.views.allows(view, botId, itemId)) {
+      return sendLibrary(res, servedItem(d.library, botId, itemId, true));
+    }
+    return send(res, 401, { error: "This link has expired. Open the item again." });
+  }
   const bearer = bearerOf(req);
   const cookie = cookieOf(req, SESSION_COOKIE);
   const access = decideAccess({
@@ -677,7 +688,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method);
   if (parts[2] === "library") {
     if (!d.library) return send(res, 404, { error: "There's no Library here." });
-    const r = await botLibraryRoute(d.library, bot.id, method, parts.slice(3), () => readJson(req), d.publicUrl);
+    const r = await botLibraryRoute(
+      d.library,
+      bot.id,
+      method,
+      parts.slice(3),
+      () => readJson(req),
+      d.publicUrl,
+      d.views,
+    );
     return r ? sendLibrary(res, r) : send(res, 404, { error: "Not found" });
   }
 

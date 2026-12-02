@@ -117,6 +117,8 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "listTasks") return scene.id === "panel-tasks" ? REVIEW_TASKS : [];
   if (name === "listLibrary") return scene.id === "page-viewer" ? REVIEW_LIBRARY : [];
   if (name === "libraryContent") return REVIEW_PAGE;
+  // The real viewer loads a gateway URL; the review has no gateway, so its frame stays empty.
+  if (name === "viewLibraryItem") return "about:blank";
   if (name === "shareLibraryItem") return { url: "/api/v1/library/smarty/lib-report" };
   if (name === "listRoutines") {
     const [botId] = args as [string?];

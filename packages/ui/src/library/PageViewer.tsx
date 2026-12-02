@@ -5,7 +5,7 @@ import type { LibraryItem } from "../../../contracts/src/index.ts";
 import { Markdown } from "../chat/Markdown.tsx";
 import { call } from "../gateway.ts";
 import { platform } from "../platform.ts";
-import { absoluteLink, pageSrcdoc } from "./panel-state.ts";
+import { absoluteLink, VIEWER_SANDBOX } from "./panel-state.ts";
 import "./library.css";
 
 /** How long "Link copied" stays. */
@@ -18,16 +18,18 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
   const closeButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
 
+  const html = item.kind === "page" || item.kind === "app";
   useEffect(() => {
     let live = true;
-    call("libraryContent", botId, item.id).then(
+    // A page or app loads from the gateway in the frame, under the gateway's sandbox CSP; a doc or file is text here.
+    (html ? call("viewLibraryItem", botId, item.id) : call("libraryContent", botId, item.id)).then(
       (text) => live && setContent(text),
       (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
     );
     return () => {
       live = false;
     };
-  }, [botId, item.id]);
+  }, [botId, item.id, html]);
 
   useEffect(() => {
     closeButton.current?.focus();
@@ -82,7 +84,6 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
     }
   };
 
-  const html = item.kind === "page" || item.kind === "app";
   return createPortal(
     <div
       ref={dialog}
@@ -112,13 +113,9 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
         ) : content === undefined ? (
           <p className="library-empty">Loading…</p>
         ) : html ? (
-          // No allow-same-origin: the page gets an opaque origin and can't reach the app or its gateway.
-          <iframe
-            className="page-viewer-frame"
-            title={item.title}
-            sandbox="allow-scripts"
-            srcDoc={pageSrcdoc(content)}
-          />
+          // `content` is the view link. No allow-same-origin: the page gets an opaque origin and can't reach the app or
+          // its gateway; the gateway's CSP stops all network use.
+          <iframe className="page-viewer-frame" title={item.title} sandbox={VIEWER_SANDBOX} src={content} />
         ) : item.kind === "doc" ? (
           <div className="page-viewer-doc">
             <Markdown text={content} />

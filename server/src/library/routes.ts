@@ -1,4 +1,5 @@
 // The Library's HTTP routes (#258): list, pin, remove and share a bot's items, and serve one in a sandbox.
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { LibraryItem } from "../types.ts";
 import type { LibraryStore } from "./store.ts";
 
@@ -19,6 +20,47 @@ export const PAGE_CSP = [
   "sandbox allow-scripts",
 ].join("; ");
 
+/** A view link's lifetime: long enough to open and reload the page, short enough that a copied one goes stale. */
+export const VIEW_TTL_MS = 10 * 60_000;
+
+/**
+ * View links (#263): the app's frame can't send the gateway's token, so it loads the item from a URL that carries a
+ * short-lived capability for that one item. Kept in memory: a restart ends them all.
+ */
+export class ViewTokens {
+  private readonly tokens = new Map<string, { botId: string; itemId: string; expires: number }>();
+  private readonly now: () => number;
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
+
+  issue(botId: string, itemId: string): string {
+    const now = this.now();
+    for (const [t, v] of this.tokens) if (v.expires <= now) this.tokens.delete(t);
+    const token = randomBytes(24).toString("base64url");
+    this.tokens.set(token, { botId, itemId, expires: now + VIEW_TTL_MS });
+    return token;
+  }
+
+  /** Whether `token` opens this item now. */
+  allows(token: string, botId: string, itemId: string): boolean {
+    for (const [t, v] of this.tokens) {
+      const a = Buffer.from(t);
+      const b = Buffer.from(token);
+      if (a.length === b.length && timingSafeEqual(a, b)) {
+        return v.botId === botId && v.itemId === itemId && v.expires > this.now();
+      }
+    }
+    return false;
+  }
+}
+
+/**
+ * Who may frame a view link: the web app (this origin), the desktop (a file page; `*` doesn't match file:), its dev
+ * server, and the phone app's own origins.
+ */
+export const APP_FRAME_ANCESTORS = "'self' file: http://localhost:* capacitor://localhost https://localhost";
+
 export type LibraryResponse =
   | { status: number; body: unknown }
   | { status: 200; page: string; headers: Record<string, string> };
@@ -31,6 +73,7 @@ export async function botLibraryRoute(
   rest: string[],
   readJson: () => Promise<Record<string, unknown>>,
   publicUrl: string | undefined,
+  views?: ViewTokens,
 ): Promise<LibraryResponse | undefined> {
   if (rest.length === 0 && method === "GET") return { status: 200, body: store.list(botId) };
   const id = rest[0];
@@ -48,11 +91,14 @@ export async function botLibraryRoute(
   if (rest.length === 2 && rest[1] === "share" && method === "GET") {
     return { status: 200, body: { url: shareUrl(publicUrl, botId, id) } };
   }
+  if (rest.length === 2 && rest[1] === "view" && method === "POST" && views) {
+    return { status: 200, body: { path: `${shareUrl(undefined, botId, id)}?view=${views.issue(botId, id)}` } };
+  }
   return undefined;
 }
 
 /** `GET /library/:botId/:itemId`: the item's content, sandboxed. */
-export function servedItem(store: LibraryStore, botId: string, id: string): LibraryResponse {
+export function servedItem(store: LibraryStore, botId: string, id: string, framedByApp = false): LibraryResponse {
   const item = store.get(botId, id);
   const content = item ? store.content(botId, id) : undefined;
   if (!item || content === undefined) return { status: 404, body: { error: "There's no such item in this Library." } };
@@ -62,7 +108,10 @@ export function servedItem(store: LibraryStore, botId: string, id: string): Libr
     page: content,
     headers: {
       "content-type": html ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
-      "content-security-policy": PAGE_CSP,
+      // A view link is for the app's frame, which isn't on the gateway's origin (the desktop's is a file).
+      "content-security-policy": framedByApp
+        ? PAGE_CSP.replace("frame-ancestors 'self'", `frame-ancestors ${APP_FRAME_ANCESTORS}`)
+        : PAGE_CSP,
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       "cache-control": "no-store",

@@ -80,6 +80,7 @@ export const CLIENT_CALLS: ClientCalls = {
   pinLibraryItem: (c, [botId, itemId, pinned]) => c.pinLibraryItem(botId, itemId, pinned),
   shareLibraryItem: (c, [botId, itemId]) => c.shareLibraryItem(botId, itemId),
   libraryContent: (c, [botId, itemId]) => c.libraryContent(botId, itemId),
+  viewLibraryItem: (c, [botId, itemId]) => c.viewLibraryItem(botId, itemId),
   listTasks: (c, [botId]) => c.listTasks(botId),
   setTaskState: (c, [botId, taskId, state]) => c.setTaskState(botId, taskId, state),
   wakeBotComputer: (c, [botId]) => c.wakeBotComputer(botId),

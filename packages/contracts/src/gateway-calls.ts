@@ -140,6 +140,8 @@ export interface Calls {
   pinLibraryItem: { args: [botId: string, itemId: string, pinned: boolean]; result: LibraryItem };
   shareLibraryItem: { args: [botId: string, itemId: string]; result: { url: string } };
   libraryContent: { args: [botId: string, itemId: string]; result: string };
+  /** A short-lived link that opens a page or app in the viewer's frame, with the gateway's sandbox CSP. */
+  viewLibraryItem: { args: [botId: string, itemId: string]; result: string };
   /** A bot's tasks and to-dos (#259, #263), and marking one done (or open again, or cancelled). */
   listTasks: { args: [botId: string]; result: BotTask[] };
   setTaskState: { args: [botId: string, taskId: string, state: TaskState]; result: BotTask };

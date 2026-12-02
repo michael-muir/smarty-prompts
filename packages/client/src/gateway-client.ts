@@ -463,6 +463,16 @@ export class GatewayClient {
     return text;
   }
 
+  /** A view link (#263) for a page or app: the absolute URL the viewer's frame loads, good for a few minutes. */
+  async viewLibraryItem(botId: string, itemId: string): Promise<string> {
+    const { path } = await this.request<{ path: string }>(
+      "POST",
+      `/bots/${enc(botId)}/library/${enc(itemId)}/view`,
+      {},
+    );
+    return new URL(path, this.baseUrl).toString();
+  }
+
   /** A bot's tasks and to-dos (#259), open first. */
   listTasks(botId: string): Promise<BotTask[]> {
     return this.request("GET", `/bots/${enc(botId)}/tasks`);

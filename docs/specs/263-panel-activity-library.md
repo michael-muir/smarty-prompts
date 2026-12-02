@@ -14,9 +14,7 @@ screen in a sandboxed frame, and its share link can be copied.
   link, the gateway calls behind them, review scenes.
 - Out: asking about a page in chat from the viewer (the person can name it in chat; the bot finds it with
   `library_list`). Live task updates over `/tasks/events` in the desktop (the panel reads tasks again while the bot
-  runs and when a run ends; the event stream is there for clients that want it). Running a page's scripts in the
-  desktop app: the frame takes the app's own CSP (`script-src 'self'`), so pages show their HTML, styles and images;
-  scripts need a page origin of their own (an owner decision on how apps are approved, see #258).
+  runs and when a run ends). Network for approved apps and public links (owner decisions, see #258).
 
 ## Design
 
@@ -34,9 +32,14 @@ Reference: `reference/screens/30-panel-activity.png`, `31-panel-library.png`.
   kind and the date; a pin button (`aria-pressed`) and Open. Empty: "Pages, files, and apps this Bot makes show up
   here", centred, as in the reference.
 - **Viewer** (`library/PageViewer.tsx`): a full-screen dialog (portal, `aria-modal`, Tab stays inside, Escape
-  closes, focus returns to Open). Pages and apps render in `<iframe sandbox="allow-scripts" srcdoc>` with no
-  `allow-same-origin` and a CSP `<meta>` (`default-src 'none'`, inline styles, data images) put first in the
-  document. Docs render as Markdown; files as preformatted text. The top bar has the title, Copy link and Close.
+  closes, focus returns to Open). Pages and apps load in `<iframe sandbox="allow-scripts" src>` (no
+  `allow-same-origin`) from a **view link**: `POST /bots/:id/library/:item/view` returns
+  `/api/v1/library/:bot/:item?view=<token>`, a 10-minute capability for that one item (the frame can't send the
+  gateway's token). The gateway serves it with the item CSP (`default-src 'none'`, inline scripts, `sandbox
+  allow-scripts`), so scripts run in an opaque origin with no network; `frame-ancestors` is widened only to the app's
+  own origins (`'self' file: http://localhost:* capacitor://localhost https://localhost`). The desktop renderer's CSP
+  gains only `frame-src http://127.0.0.1:* https:`; its `script-src` is unchanged. (A `srcdoc` frame inherited the
+  app's `script-src 'self'`, so page scripts never ran.) Docs render as Markdown; files as preformatted text. The top bar has the title, Copy link and Close.
 - **Copy link**: `GET /bots/:id/library/:item/share`; a path is made absolute with the gateway's address. "Link
   copied" shows for a moment (no motion).
 
@@ -49,7 +52,7 @@ New gateway calls: `listLibrary`, `pinLibraryItem`, `shareLibraryItem`, `library
 | --- | --- |
 | Activity tab: tasks, to-dos, subagents, routines | `panel-tabs.test.ts` › tasks split open/done; helpers from the transcript; review scene `panel-tasks` |
 | Library tab with pins | `panel-tabs.test.ts` › library order; review scene `panel-library` (reference 31) |
-| Full-screen viewer in a sandboxed frame | `panel-tabs.test.ts` › srcdoc gets the CSP meta first; review scene `page-viewer` |
+| Full-screen viewer in a sandboxed frame | `library.test.ts` › view link; `panel-tabs.test.ts` › sandbox; manual check in the running app |
 | Mark done from the UI | `panel-tabs.test.ts` › the checkbox's change; manual check with the app |
 | Share link copy | `panel-tabs.test.ts` › a path becomes absolute on the gateway |
 | Keyboard and focus | `panel-tabs.test.ts` › arrow, Home and End move between tabs; manual check of focus rings |
