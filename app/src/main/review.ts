@@ -19,6 +19,7 @@ import {
   REVIEW_INTEGRATION_SOURCES,
   REVIEW_LANGUAGES,
   REVIEW_LIBRARY,
+  REVIEW_MEMORIES,
   REVIEW_MODELS,
   REVIEW_PAGE,
   REVIEW_PROVIDERS,
@@ -26,6 +27,7 @@ import {
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_SANDBOXES,
+  REVIEW_SKILLS,
   REVIEW_TASKS,
   REVIEW_TEACH_DRAFT,
   REVIEW_TEACH_INFO,
@@ -120,6 +122,17 @@ function answer(name: string, args: readonly unknown[]): unknown {
   // The real viewer loads a gateway URL; the review has no gateway, so its frame stays empty.
   if (name === "viewLibraryItem") return "about:blank";
   if (name === "shareLibraryItem") return { url: "/api/v1/library/smarty/lib-report" };
+  // Only the memory and skills scenes have them (#262): elsewhere their Settings pages stay hidden, as before.
+  const knowledge = scene.id === "settings-memory" || scene.id === "settings-skills";
+  if (name === "listSkills" || name === "listMemories" || name === "getSkill") {
+    if (!knowledge) throw new Error("Memory and skills aren't available here.");
+    if (name === "listMemories") return REVIEW_MEMORIES;
+    if (name === "listSkills") return REVIEW_SKILLS.map(({ instructions: _, ...s }) => s);
+    const [slug] = args as [string];
+    const skill = REVIEW_SKILLS.find((s) => s.slug === slug);
+    if (!skill) throw new Error(`No skill ${slug}`);
+    return skill;
+  }
   if (name === "listRoutines") {
     const [botId] = args as [string?];
     return REVIEW_ROUTINES.filter((r) => botId === undefined || r.botId === botId);

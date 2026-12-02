@@ -1,0 +1,34 @@
+/* Settings › Memory and Settings › Skills (#262): a search bar, rows with actions, and inline editors. */
+.knowledge-bar {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.knowledge-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1-5);
+  justify-content: flex-end;
+}
+
+.knowledge-text {
+  overflow-wrap: anywhere;
+}
+
+.skill-icon {
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.knowledge-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.knowledge-textarea {
+  resize: vertical;
+}

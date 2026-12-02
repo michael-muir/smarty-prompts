@@ -40,6 +40,8 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "routine-editor": null,
   "routine-menu": null,
   "settings-routines": null,
+  "settings-memory": null,
+  "settings-skills": "27-skills.png",
   "settings-apps": null,
   "connector-custom": null,
   "settings-vault": "23-settings-Vault.png",

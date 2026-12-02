@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redact } from "../secrets.ts";
-import { type Memory, type MemoryAccess, SHARED_MEMORY } from "../types.ts";
+import { type Memory, type MemoryAccess, type MemoryChange, SHARED_MEMORY } from "../types.ts";
 
 export class MemoryError extends Error {}
 
@@ -77,12 +77,6 @@ const fileName = (botId: string): string =>
   /^[A-Za-z0-9_-]{1,100}$/.test(botId)
     ? `${botId}.jsonl`
     : `${createHash("sha256").update(botId).digest("hex").slice(0, 32)}.jsonl`;
-
-export interface MemoryChange {
-  text?: string;
-  /** Moves the memory to the shared store, where every bot sees it. */
-  shared?: true;
-}
 
 export class MemoryStore {
   private readonly dir: string;

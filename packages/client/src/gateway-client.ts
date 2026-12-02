@@ -20,6 +20,9 @@ import type {
   Feedback,
   LibraryItem,
   LocalStatus,
+  Memory,
+  MemoryChange,
+  MemoryList,
   ModelRoles,
   NewBot,
   NewConnector,
@@ -33,7 +36,10 @@ import type {
   PublicRoutine,
   RoomChange,
   RoutineChange,
+  Skill,
   SkillDraft,
+  SkillInput,
+  SkillSummary,
   TaskState,
   TeachInfo,
   TranscriptEntry,
@@ -480,6 +486,40 @@ export class GatewayClient {
 
   setTaskState(botId: string, taskId: string, state: TaskState): Promise<BotTask> {
     return this.request("PATCH", `/bots/${enc(botId)}/tasks/${enc(taskId)}`, { state });
+  }
+
+  /** Every memory (#256) and the bots whose memory is off. */
+  listMemories(): Promise<MemoryList> {
+    return this.request("GET", "/memory");
+  }
+
+  updateMemory(id: string, change: MemoryChange): Promise<Memory> {
+    return this.request("PATCH", `/memory/${enc(id)}`, change);
+  }
+
+  async deleteMemory(id: string): Promise<void> {
+    await this.request("DELETE", `/memory/${enc(id)}`);
+  }
+
+  async setBotMemory(botId: string, enabled: boolean): Promise<void> {
+    await this.request("PUT", `/memory/bots/${enc(botId)}`, { enabled });
+  }
+
+  /** The skills every bot shares (#257). */
+  listSkills(): Promise<SkillSummary[]> {
+    return this.request("GET", "/skills");
+  }
+
+  getSkill(slug: string): Promise<Skill> {
+    return this.request("GET", `/skills/${enc(slug)}`);
+  }
+
+  updateSkill(slug: string, draft: SkillInput): Promise<Skill> {
+    return this.request("PUT", `/skills/${enc(slug)}`, draft);
+  }
+
+  async deleteSkill(slug: string): Promise<void> {
+    await this.request("DELETE", `/skills/${enc(slug)}`);
   }
 
   /** A bot's computer for the panel: a folder, or a container's state and, when awake, its desktop (#106). */

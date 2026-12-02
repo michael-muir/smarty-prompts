@@ -700,6 +700,18 @@ export interface Memory {
   updatedAt: number;
 }
 
+/** Settings › Memory's view (#262): every memory, and the bots whose memory is off. */
+export interface MemoryList {
+  memories: Memory[];
+  off: string[];
+}
+
+/** A change to a memory from Settings: new text, or sharing it with every bot. */
+export interface MemoryChange {
+  text?: string;
+  shared?: true;
+}
+
 /** The bot id of a memory every bot sees. */
 export const SHARED_MEMORY = "shared";
 
