@@ -27,6 +27,32 @@ appId: com.smartyprompts.app
     visible: "Nova"
     timeout: 30000
 
+# Notifications (issue 177), on Android with the ntfy app as the distributor: allow them, have the bot ask for an
+# approval, and open the notification. It opens that chat with the approval card.
+- runFlow:
+    when:
+      platform: Android
+    env:
+      TOKEN: ${TOKEN}
+    commands:
+      - tapOn:
+          text: "Allow"
+          optional: true
+      - runScript: send-approval.js
+      # Pull the notification shade down.
+      - swipe:
+          start: "50%,1%"
+          end: "50%,70%"
+      - extendedWaitUntil:
+          visible: "A bot needs your approval"
+          timeout: 45000
+      - tapOn: "A bot needs your approval"
+      - extendedWaitUntil:
+          # The chat opens on the run waiting for the approval. The transcript's rows aren't separate nodes in the
+          # accessibility tree Maestro reads (the log is one node), so the run's Stop button stands for the card.
+          visible: "Stop the reply"
+          timeout: 30000
+
 # The drawer and Settings.
 - tapOn: "Open menu"
 - tapOn: "Settings"

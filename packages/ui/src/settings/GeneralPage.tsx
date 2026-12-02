@@ -1,6 +1,6 @@
 // Settings › General: appearance and typing, where the bots run (issue 161), the one system option that needs a
 // restart, and the app's version.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AppSettings, ThemeSetting } from "../../../contracts/src/settings.ts";
 import { ServerChoice } from "../onboarding/ServerChoice.tsx";
 import { platform } from "../platform.ts";
@@ -28,6 +28,19 @@ export function GeneralPage({
   const [changing, setChanging] = useState(false);
   const [whereError, setWhereError] = useState<string>();
   const local = settings.gateway.mode === "local";
+  const [push, setPush] = useState<"on" | "no-distributor" | "off">();
+  useEffect(() => {
+    let live = true;
+    platform()
+      .push?.status()
+      .then(
+        (s) => live && setPush(s),
+        (err: unknown) => console.warn("Couldn't read the push status", err),
+      );
+    return () => {
+      live = false;
+    };
+  }, []);
   if (where && changing) {
     return (
       <div className="settings-where">
@@ -75,6 +88,22 @@ export function GeneralPage({
           />
         </Row>
       </Section>
+      {push && (
+        <Section title="Notifications">
+          <Row
+            label="Notifications"
+            description={
+              push === "on"
+                ? "Your bots tell you when they need you or have finished."
+                : push === "no-distributor"
+                  ? "Install a UnifiedPush app, such as ntfy, then reopen SmartyPrompts to get notifications."
+                  : "This server can't send notifications to this device yet."
+            }
+          >
+            <span className="settings-value">{push === "on" ? "On" : "Off"}</span>
+          </Row>
+        </Section>
+      )}
       {where && (
         <Section title="Bots">
           <Row

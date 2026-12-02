@@ -10,3 +10,6 @@ project(':capacitor-mlkit-barcode-scanning').projectDir = new File('../../node_m
 
 include ':capacitor-app'
 project(':capacitor-app').projectDir = new File('../../node_modules/@capacitor/app/android')
+
+include ':capacitor-push-notifications'
+project(':capacitor-push-notifications').projectDir = new File('../../node_modules/@capacitor/push-notifications/android')

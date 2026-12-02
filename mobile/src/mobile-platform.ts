@@ -37,6 +37,8 @@ export function mobilePlatform(opts: {
   storage: Storage | undefined;
   onSignedOut(): void;
   scanCode?: () => Promise<string | undefined>;
+  onOpenChat?: Platform["onOpenChat"];
+  push?: Platform["push"];
   fetch?: typeof fetch;
 }): Platform {
   const web = webPlatform({
@@ -68,5 +70,7 @@ export function mobilePlatform(opts: {
           : web.gateway.call(name, ...args),
     },
     ...(opts.scanCode ? { scanCode: opts.scanCode } : {}),
+    ...(opts.onOpenChat ? { onOpenChat: opts.onOpenChat } : {}),
+    ...(opts.push ? { push: opts.push } : {}),
   };
 }

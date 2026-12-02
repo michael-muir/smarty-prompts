@@ -31,9 +31,11 @@ jobs:
     env:
       PORT: "8788"
       GATEWAY_TOKEN: maestro-launch-token
-      # The emulator sees this machine as 10.0.2.2.
-      GATEWAY_PUBLIC_URL: http://10.0.2.2:8788
       MAESTRO_VERSION: 2.12.1
+      # The push distributor for the flows (issue 177): the ntfy app and server, pinned and checked.
+      NTFY_APP_VERSION: 1.25.2
+      NTFY_APP_SHA256: 8a1075c0963caa1e0dc404996531bc641cb2b982f92a4bc692d4999f9eb53f39
+      NTFY_SERVER_VERSION: 2.38.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,6 +61,14 @@ jobs:
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: ntfy (the push distributor's server and app)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o ntfy.apk "https://github.com/binwiederhier/ntfy-android/releases/download/v$NTFY_APP_VERSION/ntfy-$NTFY_APP_VERSION-fdroid-release.apk"
+          echo "$NTFY_APP_SHA256  ntfy.apk" | sha256sum -c -
+          curl -fsSL -o ntfy.tar.gz "https://github.com/binwiederhier/ntfy/releases/download/v$NTFY_SERVER_VERSION/ntfy_${NTFY_SERVER_VERSION}_linux_amd64.tar.gz"
+          tar -xzf ntfy.tar.gz
+          nohup "./ntfy_${NTFY_SERVER_VERSION}_linux_amd64/ntfy" serve --listen-http 127.0.0.1:2586 --base-url http://127.0.0.1:2586 > ntfy.log 2>&1 &
       - name: Gateway
         run: |
           nohup node mobile/maestro/gateway.ts > gateway.log 2>&1 &
@@ -75,9 +85,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: |
-            adb install mobile/android/app/build/outputs/apk/debug/app-debug.apk
-            maestro test --debug-output maestro-debug -e GATEWAY=http://10.0.2.2:8788 -e CODE=${{ env.CODE }} mobile/maestro/flows.yaml
+          script: bash mobile/maestro/android-run.sh
       - name: Keep the gateway's log
         if: failure()
         uses: actions/upload-artifact@v4
@@ -85,6 +93,9 @@ jobs:
           name: android-gateway-log
           path: |
             gateway.log
+            ntfy.log
+            logcat.txt
+            devices.json
             maestro-debug
           include-hidden-files: true
           retention-days: 7
