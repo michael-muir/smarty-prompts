@@ -69,7 +69,7 @@ async function start() {
         paired,
         version: VERSION,
         storage: storage(),
-        scanCode: scan,
+        ...(Capacitor.getPlatform() === "android" ? { scanCode: scan } : {}),
         // This phone was removed from the gateway: pair again.
         onSignedOut: () => void forgetPaired(secure).finally(() => location.reload()),
       }),
@@ -80,7 +80,7 @@ async function start() {
   if (!root) throw new Error("index.html has no #root element");
   createRoot(root).render(
     <StrictMode>
-      <Pair scan={Capacitor.isNativePlatform() ? scan : undefined} onPair={pairWith} />
+      <Pair scan={Capacitor.getPlatform() === "android" ? scan : undefined} onPair={pairWith} />
     </StrictMode>,
   );
 }

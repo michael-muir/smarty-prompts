@@ -8,8 +8,10 @@ appId: com.smartyprompts.app
     visible: "Pair with your bots"
     timeout: 30000
 - tapOn: "Server address"
+- waitForAnimationToEnd
 - inputText: ${GATEWAY}
 - tapOn: "Code"
+- waitForAnimationToEnd
 - inputText: ${CODE}
 # Out of the field, so the keyboard goes (hideKeyboard isn't reliable on iOS).
 - tapOn: "Pair with your bots"
@@ -23,6 +25,7 @@ appId: com.smartyprompts.app
 # The message box (a WebView field has no text Maestro can match): the bottom of the screen.
 - tapOn:
     point: "50%,94%"
+- waitForAnimationToEnd
 - inputText: "hello from the phone"
 - pressKey: Enter
 - extendedWaitUntil:
@@ -33,6 +36,7 @@ appId: com.smartyprompts.app
 # The message box (a WebView field has no text Maestro can match): the bottom of the screen.
 - tapOn:
     point: "50%,94%"
+- waitForAnimationToEnd
 - inputText: "/tool"
 - pressKey: Enter
 - tapOn:
