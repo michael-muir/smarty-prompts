@@ -2,7 +2,7 @@
 // Undefined while unknown or not available, so the + button stays hidden, as voice does.
 import { useEffect, useState } from "react";
 import type { TeachInfo } from "../../../contracts/src/index.ts";
-import { call } from "../gateway.ts";
+import { call, GatewayCallError } from "../gateway.ts";
 import { platform } from "../platform.ts";
 
 /** A teachInfo answer, checked: an older gateway (or none) answers something else. */
@@ -27,8 +27,12 @@ export function useTeachAvailable(botId: string): boolean {
     let live = true;
     teachInfo(botId).then(
       () => live && setAvailable(true),
-      // A gateway without teaching: the + button stays hidden.
-      () => undefined,
+      // A gateway without teaching: the + button stays hidden. Anything else is worth a line in the log.
+      (err: unknown) => {
+        if (!(err instanceof GatewayCallError && err.status === 404)) {
+          console.warn(`Teach a task isn't available for ${botId}:`, err);
+        }
+      },
     );
     return () => {
       live = false;

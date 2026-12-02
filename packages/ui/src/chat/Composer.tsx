@@ -3,6 +3,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type RefObject,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -295,8 +296,31 @@ export function Composer({
   const openPlus = () => {
     const box = teach?.button.current?.getBoundingClientRect();
     if (!box) return;
-    setPlusAt(plusAt ? undefined : { x: box.left, y: box.top - PLUS_MENU_HEIGHT });
+    // Opened at the button's top, then lifted by its own height once it's drawn (below).
+    setPlusAt(plusAt ? undefined : { x: box.left, y: box.top });
   };
+  const plusMenuOpen = plusAt !== undefined;
+  useLayoutEffect(() => {
+    if (!plusMenuOpen) return;
+    const top = teach?.button.current?.getBoundingClientRect().top;
+    const menu = document.querySelector<HTMLElement>(".composer-plus-menu");
+    if (top === undefined || !menu) return;
+    const lifted = top - menu.getBoundingClientRect().height - gapOf(menu);
+    setPlusAt((at) => (at && at.y !== lifted ? { ...at, y: lifted } : at));
+  }, [plusMenuOpen, teach]);
+  const onTeachOpen = teach?.onOpen;
+  const choosePlus = useCallback(() => {
+    setPlusAt(undefined);
+    onTeachOpen?.();
+  }, [onTeachOpen]);
+  const teachButton = teach?.button;
+  const closePlus = useCallback(
+    (restoreFocus: boolean) => {
+      setPlusAt(undefined);
+      if (restoreFocus) teachButton?.current?.focus();
+    },
+    [teachButton],
+  );
 
   const optionId = (id: string) => `${listId}-${id}`;
   return (
@@ -323,14 +347,9 @@ export function Composer({
           ]}
           at={plusAt}
           opener={teach.button}
-          onSelect={() => {
-            setPlusAt(undefined);
-            teach.onOpen();
-          }}
-          onClose={(restoreFocus) => {
-            setPlusAt(undefined);
-            if (restoreFocus) teach.button.current?.focus();
-          }}
+          className="composer-plus-menu"
+          onSelect={choosePlus}
+          onClose={closePlus}
         />
       )}
       {offered.length > 0 && (
@@ -421,8 +440,8 @@ export function Composer({
   );
 }
 
-/** The + menu's height with its one item, so it opens just above the button. */
-const PLUS_MENU_HEIGHT = 56;
+/** The gap between the + button and its menu: the menu's --space-1-5. */
+const gapOf = (el: HTMLElement) => Number.parseFloat(getComputedStyle(el).getPropertyValue("--space-1-5")) || 0;
 
 function PlusIcon() {
   return (

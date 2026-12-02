@@ -8,6 +8,7 @@ import { platform } from "../platform.ts";
 import { canSave, elapsed, type ReviewFields, reviewedDraft, stepsText, type TeachStep } from "./teach-state.ts";
 import "./teach.css";
 
+const FOCUSABLE = "input:not(:disabled), textarea:not(:disabled), button:not(:disabled)";
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function TeachDialog({
@@ -36,6 +37,14 @@ export function TeachDialog({
   stepRef.current = step;
   const dialog = useRef<HTMLDivElement>(null);
   const id = useId();
+  // Closed: answers that arrive after (a recording starting, a draft) are dropped, and a recording deleted.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   // Whichever way the dialog goes, the recording's files go with it.
   const discard = useCallback(() => {
@@ -47,6 +56,7 @@ export function TeachDialog({
   useEffect(() => discard, [discard]);
 
   const close = useCallback(() => {
+    closed.current = true;
     discard();
     onClose();
   }, [discard, onClose]);
@@ -65,10 +75,8 @@ export function TeachDialog({
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
-    const first =
-      el.querySelector<HTMLElement>("[data-autofocus]") ??
-      el.querySelector<HTMLElement>("input, textarea, button:not(:disabled)");
-    first?.focus();
+    const first = el.querySelector<HTMLElement>("[data-autofocus]") ?? el.querySelector<HTMLElement>(FOCUSABLE);
+    (first ?? el).focus();
   }, [step]);
 
   const draft = useCallback(async () => {
@@ -78,10 +86,12 @@ export function TeachDialog({
     setError(undefined);
     try {
       const r = await call("teachDraft", botId, f.frames, f.mimeType, f.seconds, note.trim() || undefined);
+      if (closed.current) return;
       setModel(r.model);
       setFields({ name: r.draft.name, description: r.draft.description, steps: stepsText(r.draft.steps) });
       setStep("review");
     } catch (err) {
+      if (closed.current) return;
       setError(message(err));
       setStep("failed");
     }
@@ -90,6 +100,8 @@ export function TeachDialog({
   const stop = useCallback(async () => {
     const r = recording.current;
     if (!r || stepRef.current !== "recording") return;
+    // At once, not on the next render: the pill's Stop and the bar's can come in the same tick.
+    stepRef.current = "drafting";
     setStep("drafting");
     try {
       const f = await r.stop();
@@ -109,13 +121,20 @@ export function TeachDialog({
     if (!record) return;
     setError(undefined);
     setCutShort(undefined);
+    setStep("starting");
     try {
       const r = await record();
+      if (closed.current) {
+        r.discard().catch((err: unknown) => console.error("Couldn't delete the recording:", err));
+        return;
+      }
       recording.current = r;
       setStep("recording");
       r.onStopped(() => void stop());
     } catch (err) {
+      if (closed.current) return;
       setError(message(err));
+      setStep("start");
     }
   };
 
@@ -137,14 +156,13 @@ export function TeachDialog({
     if (e.key === "Escape") {
       e.preventDefault();
       // While saving the answer is on its way; while recording, Stop is the way out.
-      if (step !== "saving" && step !== "recording") close();
+      if (step !== "saving" && step !== "recording" && step !== "starting") close();
     } else if (e.key === "Tab") {
       // Focus stays in the dialog.
-      const controls = [
-        ...(dialog.current?.querySelectorAll<HTMLElement>("input, textarea, button:not(:disabled)") ?? []),
-      ];
+      const controls = [...(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
       const at = controls.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();
+      if (!controls.length) return;
       controls[(at + (e.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
     }
   };
@@ -163,19 +181,20 @@ export function TeachDialog({
     );
   }
 
-  const busy = step === "drafting" || step === "saving";
+  const busy = step === "drafting" || step === "saving" || step === "starting";
   return (
     <div className="dialog-scrim">
       <div
         ref={dialog}
         className="confirm-dialog teach-dialog"
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-busy={busy || undefined}
         onKeyDown={onKeyDown}
       >
-        {step === "start" && (
+        {(step === "start" || step === "starting") && (
           <>
             <h2 id={`${id}-title`} className="confirm-title">
               Teach {botName} a task
@@ -206,16 +225,16 @@ export function TeachDialog({
               </p>
             )}
             <div className="confirm-actions">
-              <button type="button" className="button secondary" onClick={close}>
+              <button type="button" className="button secondary" disabled={busy} onClick={close}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="button primary"
-                disabled={info.model === null}
+                disabled={info.model === null || busy}
                 onClick={() => void start()}
               >
-                Start recording
+                {step === "starting" ? "Starting…" : "Start recording"}
               </button>
             </div>
           </>
@@ -229,6 +248,12 @@ export function TeachDialog({
             <p className="confirm-text" role="status">
               {model ? `${model} is looking at your recording.` : "Looking at your recording."}
             </p>
+            <div className="confirm-actions">
+              {/* The gateway's model call finishes on its own; its answer is dropped. */}
+              <button type="button" className="button secondary" data-autofocus onClick={close}>
+                Cancel
+              </button>
+            </div>
           </>
         )}
 
@@ -257,8 +282,8 @@ export function TeachDialog({
               Review the skill
             </h2>
             <p className="confirm-text">
-              Check the steps {model ? `${model} wrote` : ""} and fix anything it got wrong. Saved skills can be used by
-              all your bots.
+              {`Check the steps${model ? ` ${model} wrote` : ""} and fix anything it got wrong.`} Saved skills can be
+              used by all your bots.
             </p>
             {cutShort && (
               <p className="confirm-error" role="alert">

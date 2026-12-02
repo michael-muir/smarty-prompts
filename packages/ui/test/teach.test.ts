@@ -19,9 +19,15 @@ test("reviewedDraft: edited steps keep their words, lose numbers and blank lines
   const d = reviewedDraft({
     name: "x",
     description: "y",
-    steps: "1) Open it\n\n  2.   Check the 3 totals\nSend it\n10. Close 2.5 windows",
+    steps: "1) Open it\n\n  2.   Check the 3 totals\nSend it\n10. Close 2.5 windows\n3.5 hours go in column D",
   });
-  assert.deepEqual(d.steps, ["Open it", "Check the 3 totals", "Send it", "Close 2.5 windows"]);
+  assert.deepEqual(d.steps, [
+    "Open it",
+    "Check the 3 totals",
+    "Send it",
+    "Close 2.5 windows",
+    "3.5 hours go in column D",
+  ]);
 });
 
 test("canSave needs a name, a description and a step", () => {

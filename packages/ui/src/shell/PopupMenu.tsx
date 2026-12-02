@@ -93,6 +93,7 @@ function useMenuKeys(
 
 export function PopupMenu<K extends string>({
   label,
+  className,
   items,
   at,
   opener,
@@ -101,6 +102,8 @@ export function PopupMenu<K extends string>({
 }: {
   /** Names the menu for screen readers. */
   label: string;
+  /** Added to bot-menu, to find or place this menu. */
+  className?: string;
   items: readonly MenuItem<K>[];
   at: { x: number; y: number };
   /** The button that opened it, which toggles it: a click there isn't a click elsewhere. */
@@ -119,7 +122,13 @@ export function PopupMenu<K extends string>({
   // In a portal: inside the chat, an ancestor's transform (the virtualized list) would make "fixed" mean relative
   // to it, not to the window.
   return createPortal(
-    <div ref={menu} className="bot-menu" role="menu" aria-label={label} onKeyDown={onKeyDown}>
+    <div
+      ref={menu}
+      className={className ? `bot-menu ${className}` : "bot-menu"}
+      role="menu"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
       {items.map((item, i) => (
         <div key={item.key} role="none">
           {i > 0 && item.startsGroup && <hr className="bot-menu-separator" />}

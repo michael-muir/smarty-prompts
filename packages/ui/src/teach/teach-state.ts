@@ -2,7 +2,7 @@
 import type { SkillDraft } from "../../../contracts/src/index.ts";
 
 /** Where the dialog is: about to record, recording, writing the steps, failed to, reviewing, saving, saved. */
-export type TeachStep = "start" | "recording" | "drafting" | "failed" | "review" | "saving" | "saved";
+export type TeachStep = "start" | "starting" | "recording" | "drafting" | "failed" | "review" | "saving" | "saved";
 
 export interface ReviewFields {
   name: string;
@@ -23,7 +23,7 @@ export function reviewedDraft(fields: ReviewFields): SkillDraft {
     description: fields.description.trim(),
     steps: fields.steps
       .split("\n")
-      .map((line) => line.replace(/^\s*\d+\s*[.)]\s*/, "").trim())
+      .map((line) => line.replace(/^\s*\d+[.)](\s+|$)/, "").trim())
       .filter(Boolean),
   };
 }
