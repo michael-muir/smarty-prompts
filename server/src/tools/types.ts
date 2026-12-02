@@ -8,6 +8,7 @@ import type {
   LocalAction,
   LocalMachine,
   LocalResult,
+  MemoryAccess,
   PeerAccess,
   RoutineAccess,
   RunCallbacks,
@@ -44,6 +45,8 @@ export interface ToolContext {
   routines?: { access: RoutineAccess; requestApproval: RunCallbacks["requestApproval"] };
   /** The bot's Library (#258). */
   library?: LibraryAccess;
+  /** The bot's memory (#256), when it's on. */
+  memory?: MemoryAccess;
 }
 
 /** What a tool may depend on in a run: the user's app (card kinds) and where commands run. */
@@ -62,6 +65,8 @@ export interface RunShape {
   routines?: boolean;
   /** The run can save to the bot's Library (#258). */
   library?: boolean;
+  /** The bot's memory is on (#256). */
+  memory?: boolean;
 }
 
 export interface ToolImage {

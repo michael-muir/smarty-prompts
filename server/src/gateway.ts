@@ -11,6 +11,7 @@ import type { ConnectorHub } from "./connectors/hub.ts";
 import { clearSignins } from "./container/signin.ts";
 import type { LibraryStore } from "./library/store.ts";
 import type { LocalGate } from "./local/gate.ts";
+import type { MemoryStore } from "./memory/store.ts";
 import { modelLabel } from "./model-label.ts";
 import { chatText, findBot, replyText, stateFromTranscript, statusList, unknownBot } from "./peers/text.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
@@ -204,6 +205,7 @@ export class Gateway {
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
   private library: LibraryStore | undefined;
+  private memory: MemoryStore | undefined;
   private modelRoles: RolesStore | undefined;
   private computerTools:
     | ((botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined)
@@ -303,6 +305,18 @@ export class Gateway {
   /** The Library (#258): bots get the tools for theirs, and a deleted bot's goes with it. */
   useLibrary(store: LibraryStore): void {
     this.library = store;
+  }
+
+  /** Memory (#256): bots with memory on remember across chats, and a deleted bot's memories go with it. */
+  useMemory(store: MemoryStore): void {
+    this.memory = store;
+  }
+
+  private memoryFor(botId: string, runId: string): Pick<RunRequest, "memory"> {
+    const memory = this.memory?.access(botId, runId, () =>
+      this.secrets.all(botId, this.bots.get(botId)?.secretNames ?? []),
+    );
+    return memory ? { memory } : {};
   }
 
   private routinesFor(botId: string): { routines?: RoutineAccess } {
@@ -1013,6 +1027,11 @@ export class Gateway {
       } catch (err) {
         console.warn(`Couldn't remove ${bot.name}'s Library:`, err instanceof Error ? err.message : err);
       }
+      try {
+        this.memory?.removeBot(botId);
+      } catch (err) {
+        console.warn(`Couldn't remove ${bot.name}'s memories:`, err instanceof Error ? err.message : err);
+      }
       // It leaves its group chats (#37); a room it led passes the lead on.
       try {
         this.rooms?.removeBot(botId);
@@ -1491,6 +1510,7 @@ export class Gateway {
           ...(this.tasks ? { tasks: this.tasks.access(bot.id) } : {}),
           ...this.routinesFor(bot.id),
           ...(this.library ? { library: this.library.access(bot.id) } : {}),
+          ...this.memoryFor(bot.id, runId),
           ...(prepared.access ? { connectors: prepared.access } : {}),
           ...(vault ? { vault } : {}),
           ...(room ? { room: room.access } : {}),

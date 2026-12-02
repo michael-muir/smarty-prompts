@@ -110,7 +110,7 @@ export class LoopProvider implements AgentProvider {
     };
     const offered = offeredTools(this.tools.values(), req, cb);
     const shape = runShape(req);
-    const system = systemPrompt(req.instructions, offered, shape);
+    const system = systemPrompt(runInstructions(req), offered, shape);
     const specs = offered.map((t) => t.specFor?.(shape) ?? t.spec);
     // The model turn in progress, kept so an interrupt mid-stream still saves what the model said.
     let partial: { blockId: string; text: string; calls: ToolCall[]; meta?: Record<string, unknown> } | undefined;
@@ -278,6 +278,7 @@ export async function runToolCall(
       ...(req.subagents ? { subagents: req.subagents } : {}),
       ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
       ...(req.library ? { library: req.library } : {}),
+      ...(req.memory ? { memory: req.memory } : {}),
     });
     cb.emit({ type: "tool_end", toolUseId: call.id, ok: r.ok });
     return { ...result(r.output, !r.ok), ...(r.image ? { image: r.image } : {}) };
@@ -304,7 +305,19 @@ export const runShape = (req: RunRequest): RunShape => ({
   ...(req.subagents ? { subagents: true } : {}),
   ...(req.routines ? { routines: true } : {}),
   ...(req.library ? { library: true } : {}),
+  ...(req.memory ? { memory: true } : {}),
 });
+
+/** The run's instructions with its context blocks (#256): what the bot remembers that bears on the prompt. */
+export function runInstructions(req: RunRequest): string {
+  let memory = "";
+  try {
+    memory = req.memory?.context(req.prompt) ?? "";
+  } catch (err) {
+    console.warn("Couldn't read the bot's memory for this run", err instanceof Error ? err.message : err);
+  }
+  return [req.instructions, memory].filter(Boolean).join("\n\n");
+}
 
 export function systemPrompt(instructions: string, tools: Tool[], shape: RunShape): string {
   const host = { win32: "Windows", darwin: "macOS", linux: "Linux" }[platform() as string] ?? platform();

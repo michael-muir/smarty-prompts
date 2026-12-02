@@ -5,6 +5,7 @@ import { editFileTool, listFilesTool, readFileTool, searchFilesTool, writeFileTo
 import { peerTools } from "./hand_off.ts";
 import { libraryTools } from "./library.ts";
 import { localTools } from "./local.ts";
+import { memoryTools } from "./memory.ts";
 import { routineTools } from "./routines.ts";
 import { requestSecretTool } from "./secrets.ts";
 import { shellTool } from "./shell.ts";
@@ -18,6 +19,7 @@ export * from "./files.ts";
 export * from "./hand_off.ts";
 export * from "./library.ts";
 export * from "./local.ts";
+export * from "./memory.ts";
 export * from "./routines.ts";
 export * from "./secrets.ts";
 export * from "./shell.ts";
@@ -32,6 +34,7 @@ export function defaultTools(): Tool[] {
     ...taskTools,
     ...routineTools,
     ...libraryTools,
+    ...memoryTools,
     readFileTool,
     listFilesTool,
     searchFilesTool,

@@ -361,6 +361,8 @@ export interface RunRequest {
   peers?: PeerAccess;
   /** This bot's own routines (#33): listing, creating, changing and deleting them, each change after a card. */
   routines?: RoutineAccess;
+  /** This bot's memory (#256), when it's on: the memory tools and the context block. */
+  memory?: MemoryAccess;
   /** The user's connected apps (#34) this bot may use: their tools, each call through the user's permissions. */
   connectors?: ConnectorAccess;
   /** The user's vault (#35): listing it, and using an item after the user approves. Loop and Claude runs only. */
@@ -683,6 +685,29 @@ export interface RoutineChange {
 export interface RoutineToolOpts {
   signal: AbortSignal;
   requestApproval: RunCallbacks["requestApproval"];
+}
+
+/** Something a bot remembers (#256), its own or shared with every bot. */
+export interface Memory {
+  id: string;
+  botId: string;
+  text: string;
+  /** The run that saved it, or "settings" for an edit by the person. */
+  source?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** The bot id of a memory every bot sees. */
+export const SHARED_MEMORY = "shared";
+
+/** A run's view of its bot's memory (#256). `remember` throws MemoryError with a reason the model can read. */
+export interface MemoryAccess {
+  remember(text: string, shared: boolean): Memory;
+  recall(query: string, limit: number): Memory[];
+  forget(id: string): boolean;
+  /** The context block for a prompt, or "" when there is nothing to add. */
+  context(prompt: string): string;
 }
 
 /** A run's view of its own bot's routines (#33). Answers are text for the model; none throws for a mistake. */

@@ -11,7 +11,14 @@ import {
   type UserMessage,
 } from "@mariozechner/pi-ai";
 import { parseConnection, toPiModel } from "../agent/connections.ts";
-import { DEFAULT_MAX_STEPS, offeredTools, runShape, runToolCall, systemPrompt } from "../agent/loop.ts";
+import {
+  DEFAULT_MAX_STEPS,
+  offeredTools,
+  runInstructions,
+  runShape,
+  runToolCall,
+  systemPrompt,
+} from "../agent/loop.ts";
 import { fallbackStream, modelJudge, type ReadyModel } from "../agent/roles.ts";
 import type { SessionStore } from "../agent/sessions.ts";
 import { defaultTools, type Tool } from "../tools/index.ts";
@@ -354,7 +361,7 @@ export class PiProvider implements AgentProvider {
     try {
       added = await runAgentLoop(
         [prompt],
-        { systemPrompt: systemPrompt(req.instructions, offered, shape), messages: history, tools },
+        { systemPrompt: systemPrompt(runInstructions(req), offered, shape), messages: history, tools },
         {
           model,
           convertToLlm: (messages) => messages.filter((m): m is Message => "role" in m),

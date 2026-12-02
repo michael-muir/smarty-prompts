@@ -23,6 +23,7 @@ import { Credentials, KeychainKeyStore } from "./keys.ts";
 import { LibraryStore } from "./library/store.ts";
 import { LocalExecutor } from "./local/executor.ts";
 import { LocalGate } from "./local/gate.ts";
+import { MemoryStore } from "./memory/store.ts";
 import { ModelLists } from "./model-lists.ts";
 import { providerSetup } from "./providers/index.ts";
 import { endAllNow } from "./providers/stdio-rpc.ts";
@@ -163,7 +164,8 @@ console.log(
 const { providers, directory: modelDirectory } = providerSetup(dataDir, credentials);
 const modelLists = new ModelLists(providers);
 const secretStore = secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore();
-const gateway = new Gateway(bots, store, providers, computers, new BotSecrets(secretStore));
+const botSecrets = new BotSecrets(secretStore);
+const gateway = new Gateway(bots, store, providers, computers, botSecrets);
 if (movesToConfirm.size > 0) {
   gateway.subscribeActivity((activity) => {
     for (const a of activity) {
@@ -183,6 +185,9 @@ gateway.useLibrary(library);
 // Tasks and to-dos (#259).
 const tasks = new TaskStore(dataDir);
 gateway.useTasks(tasks);
+// Memory (#256): what bots remember across chats.
+const memory = new MemoryStore(dataDir);
+gateway.useMemory(memory);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
 gateway.usePush(
   new PushNotifier(auth, [
@@ -322,6 +327,10 @@ const server = createHttpServer({
   tasks,
   routines,
   library,
+  memory: {
+    store: memory,
+    secrets: (botId: string) => botSecrets.all(botId, bots.get(botId)?.secretNames ?? []),
+  },
   connectors,
   integrations,
   vault,

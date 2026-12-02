@@ -59,6 +59,10 @@
 //   PATCH /bots/:id/tasks/:tid           {state: open|done|cancelled} -> the task
 //   DELETE /bots/:id/tasks/:tid          -> 204
 //   GET   /routines                      every bot's routines
+//   GET   /memory                        {memories, off} (#256)
+//   PATCH /memory/:id                    {text?, shared?: true} -> the memory; 400 for a secret
+//   DELETE /memory/:id                   -> {ok: true}
+//   PUT   /memory/bots/:botId            {enabled} -> {off}
 //   GET   /bots/:id/routines             one bot's routines
 //   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?} -> 201 with the routine; 400 with why not
 //   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?, roles?}
@@ -141,6 +145,8 @@ import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from
 import { botLibraryRoute, type LibraryResponse, servedItem, ViewTokens } from "./library/routes.ts";
 import type { LibraryStore } from "./library/store.ts";
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
+import { memoryRoute } from "./memory/routes.ts";
+import type { MemoryStore } from "./memory/store.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { parseApnsCredentials } from "./push/apns.ts";
@@ -256,6 +262,8 @@ export interface HttpDeps {
   routines?: RoutineStore;
   /** Each bot's Library (#258). */
   library?: LibraryStore;
+  /** Memory (#256), and each bot's secret values so an edit can't save one. */
+  memory?: { store: MemoryStore; secrets(botId: string): Readonly<Record<string, string>> };
   webhookBase?: () => string | undefined;
   /** Connected apps (#34). */
   connectors?: { store: ConnectorStore; hub: ConnectorHub };
@@ -554,6 +562,20 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[0] === "rooms") {
     const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
     return handleRooms(req, res, d, parts.slice(1), method, since);
+  }
+  if (parts[0] === "memory") {
+    const memory = d.memory;
+    if (!memory) return send(res, 404, { error: "Memory isn't available here." });
+    const body = method === "PATCH" || method === "PUT" ? await readJson(req) : {};
+    const r = memoryRoute(
+      memory.store,
+      method,
+      parts.slice(1),
+      body,
+      (id) => d.bots.get(id) !== undefined,
+      memory.secrets,
+    );
+    return send(res, r.status, r.body);
   }
   if (parts[0] === "routines" && parts.length === 1 && method === "GET") {
     const routines = d.routines;
