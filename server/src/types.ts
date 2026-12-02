@@ -359,6 +359,8 @@ export interface RunRequest {
   vault?: VaultAccess;
   /** A turn in a group chat (#37): handing the conversation to another bot in the room. */
   room?: RoomAccess;
+  /** This bot's Library (#258): saving and listing its pages, documents, files and apps. */
+  library?: LibraryAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   /** The bot's screen and browser (#167, #169), when its computer has a desktop. */
@@ -1032,4 +1034,35 @@ export interface RunComputer {
       signal: AbortSignal,
     ): Promise<RunPage>;
   };
+}
+
+// ---------- library (#258) ----------
+
+export const LIBRARY_KINDS = ["page", "doc", "file", "app"] as const;
+export type LibraryKind = (typeof LIBRARY_KINDS)[number];
+
+/** Something a bot made, backed by a file in its workspace (`path`); the gateway keeps a copy to serve. */
+export interface LibraryItem {
+  id: string;
+  kind: LibraryKind;
+  title: string;
+  /** The file in the bot's workspace, relative to it. */
+  path: string;
+  pinned: boolean;
+  updatedAt: number;
+}
+
+export interface NewLibraryItem {
+  kind: LibraryKind;
+  title: string;
+  path: string;
+  content: string;
+}
+
+/** A run's view of its own bot's Library (#258). Throws `Error` with a message for the model on bad input. */
+export interface LibraryAccess {
+  /** The item as it would be saved (path cleaned), without saving it. */
+  check(input: NewLibraryItem): Pick<NewLibraryItem, "kind" | "title" | "path">;
+  save(input: NewLibraryItem): LibraryItem;
+  list(): LibraryItem[];
 }

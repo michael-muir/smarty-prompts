@@ -9,6 +9,7 @@ import { checkCardAnswer } from "./cards.ts";
 import type { BotComputer, ComputerManager } from "./computer.ts";
 import type { ConnectorHub } from "./connectors/hub.ts";
 import { clearSignins } from "./container/signin.ts";
+import type { LibraryStore } from "./library/store.ts";
 import type { LocalGate } from "./local/gate.ts";
 import { modelLabel } from "./model-label.ts";
 import { chatText, findBot, replyText, stateFromTranscript, statusList, unknownBot } from "./peers/text.ts";
@@ -200,6 +201,7 @@ export class Gateway {
   private readonly computers: ComputerManager;
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
+  private library: LibraryStore | undefined;
   private modelRoles: RolesStore | undefined;
   private computerTools:
     | ((botId: string, sandbox: SandboxRef, workspaceDir: string) => RunComputer | undefined)
@@ -288,6 +290,11 @@ export class Gateway {
   /** Routines (#33): bots get the tools for theirs, and a deleted bot's go with it. */
   useRoutines(store: RoutineStore): void {
     this.routines = store;
+  }
+
+  /** The Library (#258): bots get the tools for theirs, and a deleted bot's goes with it. */
+  useLibrary(store: LibraryStore): void {
+    this.library = store;
   }
 
   private routinesFor(botId: string): { routines?: RoutineAccess } {
@@ -988,6 +995,11 @@ export class Gateway {
       } catch (err) {
         console.warn(`Couldn't remove ${bot.name}'s routines:`, err instanceof Error ? err.message : err);
       }
+      try {
+        this.library?.removeBot(botId);
+      } catch (err) {
+        console.warn(`Couldn't remove ${bot.name}'s Library:`, err instanceof Error ? err.message : err);
+      }
       // It leaves its group chats (#37); a room it led passes the lead on.
       try {
         this.rooms?.removeBot(botId);
@@ -1463,6 +1475,7 @@ export class Gateway {
           ...this.localFor(bot.id),
           peers: this.peersFor(bot.id, hop, cardKinds),
           ...this.routinesFor(bot.id),
+          ...(this.library ? { library: this.library.access(bot.id) } : {}),
           ...(prepared.access ? { connectors: prepared.access } : {}),
           ...(vault ? { vault } : {}),
           ...(room ? { room: room.access } : {}),

@@ -14,6 +14,7 @@ tools; the person lists, pins, opens and shares them; pages are served so they c
 - Out: the Library tab and page viewer (#263). Public links (off by default; there is no switch to turn them on
   yet, so every link needs a signed-in session). Network access for approved apps (every page and app gets
   `connect-src 'none'` until the owner decides how an app is approved). Binary files (content is text).
+  The tools for agent CLIs (Claude, Codex, Cursor): they come with the gateway tool runner (loop and Pi) first.
 
 ## Design
 

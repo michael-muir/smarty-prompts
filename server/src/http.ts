@@ -60,6 +60,11 @@
 //   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?, roles?}
 //   DELETE /bots/:id/routines/:rid                      -> 204
 //   POST  /bots/:id/routines/:rid/run                   -> 202 {runId}; 409 while the bot is busy
+//   GET   /bots/:id/library                            the bot's Library items, pinned first (#258)
+//   PATCH /bots/:id/library/:item  {pinned}             -> the item
+//   DELETE /bots/:id/library/:item                      -> 204 (the workspace file stays)
+//   GET   /bots/:id/library/:item/share                 -> {url}
+//   GET   /library/:botId/:item                         the item's content, sandboxed by its CSP
 //
 // Connected apps (#34). Their sign-ins come back to /oauth/callback on the webhook listener.
 //   GET   /connectors                    every app with its status and tools (never a secret)
@@ -123,6 +128,8 @@ import {
 } from "./gateway.ts";
 import { type IntegrationRouteDeps, integrationRoute } from "./integrations/routes.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
+import { botLibraryRoute, type LibraryResponse, servedItem } from "./library/routes.ts";
+import type { LibraryStore } from "./library/store.ts";
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
@@ -229,6 +236,8 @@ export interface HttpDeps {
   local?: LocalExecutor;
   /** Routines (#33), and where their webhooks listen ("http://127.0.0.1:<port>") once they do. */
   routines?: RoutineStore;
+  /** Each bot's Library (#258). */
+  library?: LibraryStore;
   webhookBase?: () => string | undefined;
   /** Connected apps (#34). */
   connectors?: { store: ConnectorStore; hub: ConnectorHub };
@@ -453,6 +462,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     }
     return send(res, r.status, r.body);
   }
+  // A Library item (#258), sandboxed: this is the share link, open to anyone with access to this gateway.
+  if (parts[0] === "library" && parts.length === 3 && method === "GET") {
+    const [, botId, itemId] = parts;
+    if (!d.library || !botId || !itemId || !d.bots.get(botId)) return send(res, 404, { error: "Not found" });
+    return sendLibrary(res, servedItem(d.library, botId, itemId));
+  }
   if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
     const q = url.searchParams.get("q") ?? "";
@@ -608,6 +623,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 
   if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method);
+  if (parts[2] === "library") {
+    if (!d.library) return send(res, 404, { error: "There's no Library here." });
+    const r = await botLibraryRoute(d.library, bot.id, method, parts.slice(3), () => readJson(req), d.publicUrl);
+    return r ? sendLibrary(res, r) : send(res, 404, { error: "Not found" });
+  }
 
   switch (`${method} ${parts.slice(2).join("/") || ""}`) {
     case "POST computer/touch":
@@ -1324,6 +1344,19 @@ async function handleAuth(
     if (err instanceof AuthError) return send(res, err.status, { error: err.message });
     throw err;
   }
+}
+
+function sendLibrary(res: ServerResponse, r: LibraryResponse): void {
+  if ("page" in r) {
+    res.writeHead(200, r.headers);
+    res.end(r.page);
+    return;
+  }
+  if (r.status === 204) {
+    res.writeHead(204).end();
+    return;
+  }
+  send(res, r.status, r.body);
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
