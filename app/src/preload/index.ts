@@ -55,6 +55,7 @@ const api: DesktopApi = {
       return () => ipcRenderer.removeListener(CHANNELS.updatesStatus, relay);
     },
   },
+  chooseWhere: (choice) => ipcRenderer.invoke(CHANNELS.whereChoose, choice),
   onFullScreen(listener) {
     const relay = (_event: IpcRendererEvent, fullScreen: unknown) => listener(fullScreen === true);
     ipcRenderer.on(CHANNELS.fullScreen, relay);

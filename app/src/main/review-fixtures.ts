@@ -401,6 +401,17 @@ export const SCENES: readonly ReviewScene[] = [
     until: "h1.onboarding-wordmark",
   },
   {
+    id: "choose-server",
+    title: "Where bots run",
+    reference: null,
+    note: "Onboarding asks where the bots run (issue 161), as reference/screens/mobile/12-choose-server.png.",
+    onboarded: false,
+    entries: [],
+    steps: [{ kind: "click", text: "Get started" }],
+    start: "h1.onboarding-wordmark",
+    until: ".server-choice",
+  },
+  {
     id: "onboarding-model",
     title: "Onboarding model",
     reference: "04-onb2.png",
@@ -409,6 +420,8 @@ export const SCENES: readonly ReviewScene[] = [
     entries: [],
     steps: [
       { kind: "click", text: "Get started" },
+      // Where bots run (issue 161): this computer, then the model step as before.
+      { kind: "press", selector: ".server-choice .choice" },
       { kind: "wait", selector: "form.onboarding-form" },
     ],
     start: "h1.onboarding-wordmark",
@@ -423,6 +436,8 @@ export const SCENES: readonly ReviewScene[] = [
     entries: [],
     steps: [
       { kind: "click", text: "Get started" },
+      // Where bots run (issue 161): this computer, then the model step as before.
+      { kind: "press", selector: ".server-choice .choice" },
       { kind: "wait", selector: "form.onboarding-form" },
       { kind: "click", text: "Connect" },
       { kind: "click", text: "Continue" },

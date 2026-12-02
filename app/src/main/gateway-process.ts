@@ -1,11 +1,14 @@
-// Finds the gateway the app talks to: attaches to GATEWAY_URL when set, otherwise starts the repo's gateway on a
-// free port with a fresh token. No Electron imports, so it's testable with plain Node.
+// Finds the gateway the app talks to: attaches to GATEWAY_URL when set, connects to a server this device signed in
+// to, adopts a background gateway left running, or starts the repo's gateway on a free port with a fresh token.
+// No Electron imports, so it's testable with plain Node.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { GatewayClient } from "../../../packages/client/src/gateway-client.ts";
+import { isAlive, readLock, removeLock } from "../../../server/src/gateway-lock.ts";
 
 export interface StartGatewayOptions {
   /** The gateway's package directory (`server/`). */
@@ -19,6 +22,13 @@ export interface StartGatewayOptions {
   /** Gives up on starting (and stops the process) when it fires. */
   signal?: AbortSignal;
   log?: (line: string) => void;
+  /** A gateway on a server this device signed in to (issue 161): nothing is started. */
+  server?: { url: string; token: string };
+  /**
+   * Start a gateway that outlives the app (issue 161), or adopt the one a previous start left running. It writes
+   * `lockFile` once it listens; its output goes to `logFile`.
+   */
+  background?: { lockFile: string; logFile: string; version: string };
 }
 
 export interface GatewayHandle {
@@ -27,6 +37,8 @@ export interface GatewayHandle {
   token: string | undefined;
   /** True when this app started the gateway (and so stops it). */
   spawned: boolean;
+  /** Runs apart from the app: it keeps running after quitting unless stopped (issue 161). Adopted ones too. */
+  detached: boolean;
   /** Settles when a gateway this app started has exited, for whatever reason. */
   exited: Promise<void>;
   stop(): Promise<void>;
@@ -46,8 +58,24 @@ export async function startGateway(opts: StartGatewayOptions): Promise<GatewayHa
     const client = new GatewayClient({ baseUrl: env.GATEWAY_URL, token: env.GATEWAY_TOKEN || undefined });
     await waitUntilHealthy(client, timeoutMs, opts.signal, () => undefined);
     const token = env.GATEWAY_TOKEN || undefined;
-    return { client, token, spawned: false, exited: new Promise(() => {}), stop: async () => {} };
+    return { client, token, spawned: false, detached: false, exited: new Promise(() => {}), stop: async () => {} };
   }
+
+  if (opts.server) {
+    const client = new GatewayClient({ baseUrl: opts.server.url, token: opts.server.token });
+    await waitUntilHealthy(client, timeoutMs, opts.signal, () => undefined);
+    // Not this app's gateway: there's no token for the local helper, and nothing to stop.
+    return {
+      client,
+      token: undefined,
+      spawned: false,
+      detached: false,
+      exited: new Promise(() => {}),
+      stop: async () => {},
+    };
+  }
+
+  if (opts.background) return startBackground(opts, opts.background, env, timeoutMs, log);
 
   // The port is free when picked but could be taken before the gateway binds it; a fresh port fixes that.
   for (let attempt = 1; ; attempt++) {
@@ -138,7 +166,7 @@ async function spawnGateway(
     if (recentErrors.some((line) => line.includes("EADDRINUSE"))) throw new PortTakenError(port);
     throw err;
   }
-  return { client, token, spawned: true, exited, stop: () => stop(true) };
+  return { client, token, spawned: true, detached: false, exited, stop: () => stop(true) };
 }
 
 /**
@@ -199,5 +227,144 @@ async function settlesWithin(p: Promise<void>, ms: number): Promise<boolean> {
     return await Promise.race([p.then(() => true as const), timeout]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** How long an adopted gateway gets to answer before it's taken for stale. */
+const ADOPT_TIMEOUT_MS = 3000;
+
+/** A background gateway: the one a previous start left running, or a new one that outlives the app. */
+async function startBackground(
+  opts: StartGatewayOptions,
+  bg: { lockFile: string; logFile: string; version: string },
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  log: (line: string) => void,
+): Promise<GatewayHandle> {
+  const lock = readLock(bg.lockFile);
+  if (lock && isAlive(lock.pid)) {
+    const client = new GatewayClient({ baseUrl: `http://127.0.0.1:${lock.port}`, token: lock.token });
+    const healthy = await waitUntilHealthy(client, ADOPT_TIMEOUT_MS, opts.signal, () => undefined).then(
+      () => true,
+      () => false,
+    );
+    if (healthy && lock.version === bg.version) {
+      log(`[gateway] adopted the background gateway on port ${lock.port} (pid ${lock.pid})`);
+      return detachedHandle(client, lock.token, lock.pid, false, log);
+    }
+    if (healthy) {
+      // The app was updated: the old gateway makes way, its runs recorded as interrupted as on any quit.
+      log(`[gateway] the background gateway is version ${lock.version}; restarting it as ${bg.version}`);
+      await detachedHandle(client, lock.token, lock.pid, false, log).stop();
+    } else {
+      log(`[gateway] the background gateway (pid ${lock.pid}) isn't answering; starting a new one`);
+    }
+  }
+  if (lock) removeLock(bg.lockFile, lock.pid);
+
+  const port = await freePort();
+  const token = randomBytes(32).toString("hex");
+  mkdirSync(dirname(bg.logFile), { recursive: true });
+  const out = openSync(bg.logFile, "a");
+  let child: ReturnType<typeof spawn>;
+  try {
+    child = spawn(opts.node ?? "node", ["--env-file-if-exists=.env", opts.entry ?? join("src", "main.ts")], {
+      cwd: opts.serverDir,
+      env: {
+        ...env,
+        PORT: String(port),
+        GATEWAY_TOKEN: token,
+        GATEWAY_LOCK: bg.lockFile,
+        GATEWAY_VERSION: bg.version,
+      },
+      // Its own process group and no IPC channel: it keeps running when the app quits.
+      detached: true,
+      stdio: ["ignore", out, out],
+      windowsHide: true,
+    });
+  } finally {
+    closeSync(out);
+  }
+  let failure: string | undefined;
+  child.once("exit", (code, signal) => {
+    failure ??= `The gateway exited (${signal ?? `code ${code}`}) before it was ready. Its log: ${bg.logFile}`;
+  });
+  child.once("error", (err) => {
+    failure ??= `Couldn't start the gateway: ${err.message}`;
+  });
+  child.unref();
+  const pid = child.pid;
+  const client = new GatewayClient({ baseUrl: `http://127.0.0.1:${port}`, token });
+  try {
+    await waitUntilHealthy(client, timeoutMs, opts.signal, () =>
+      failure ? `${failure}\n${lastLines(bg.logFile)}` : undefined,
+    );
+  } catch (err) {
+    if (pid) killQuietly(pid);
+    throw err;
+  }
+  if (!pid) throw new Error("The gateway started without a process id.");
+  log(`[gateway] started in the background on port ${port} (pid ${pid}); its log: ${bg.logFile}`);
+  return detachedHandle(client, token, pid, true, log);
+}
+
+/** A gateway that isn't this app's child: asked to stop over HTTP, watched by its process id. */
+function detachedHandle(
+  client: GatewayClient,
+  token: string,
+  pid: number,
+  spawned: boolean,
+  log: (line: string) => void,
+): GatewayHandle {
+  const exited = new Promise<void>((resolve) => {
+    const timer = setInterval(() => {
+      if (isAlive(pid)) return;
+      clearInterval(timer);
+      resolve();
+    }, 2000);
+    timer.unref();
+  });
+  const gone = async (ms: number) => {
+    const deadline = Date.now() + ms;
+    while (isAlive(pid)) {
+      if (Date.now() > deadline) return false;
+      await sleep(100);
+    }
+    return true;
+  };
+  const stop = async () => {
+    if (!isAlive(pid)) return;
+    try {
+      const res = await fetch(`${client.baseUrl}/api/v1/gateway/shutdown`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(KILL_WAIT_MS),
+      });
+      if (!res.ok) log(`[gateway] asked to stop, it said ${res.status}`);
+    } catch (err) {
+      log(`[gateway] couldn't ask it to stop: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (await gone(STOP_GRACE_MS)) return;
+    log("[gateway] didn't stop when asked; killing it");
+    killQuietly(pid);
+    await gone(KILL_WAIT_MS);
+  };
+  return { client, token, spawned, detached: true, exited, stop };
+}
+
+function killQuietly(pid: number): void {
+  try {
+    process.kill(pid);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") console.warn(`Couldn't stop process ${pid}`, err);
+  }
+}
+
+/** The end of a log, for an error message. */
+function lastLines(file: string): string {
+  try {
+    return readFileSync(file, "utf8").trimEnd().split("\n").slice(-3).join("\n");
+  } catch {
+    return "";
   }
 }

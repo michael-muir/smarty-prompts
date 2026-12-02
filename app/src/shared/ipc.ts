@@ -9,6 +9,7 @@ import {
   isLocalCard,
   type StreamEvent,
 } from "../../../packages/contracts/src/gateway-calls.ts";
+import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import type { AppSettings } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type { ApprovalMode, ModelRoles } from "../../../server/src/types.ts";
@@ -48,6 +49,21 @@ export type {
 export { isLocalCard } from "../../../packages/contracts/src/gateway-calls.ts";
 export type { AppSettings } from "../../../packages/contracts/src/settings.ts";
 
+/** A where-bots-run choice from the renderer, checked; undefined when it isn't one. */
+export function checkWhereChoice(v: unknown): WhereChoice | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const c = v as Record<string, unknown>;
+  const text = (x: unknown, max: number) => typeof x === "string" && x.length > 0 && x.length <= max;
+  if (c.kind === "local") return { kind: "local" };
+  if (c.kind === "sign-in" && text(c.url, 2000) && text(c.name, 200) && text(c.password, 1024)) {
+    return { kind: "sign-in", url: String(c.url), name: String(c.name), password: String(c.password) };
+  }
+  if (c.kind === "code" && text(c.url, 2000) && text(c.code, 64)) {
+    return { kind: "code", url: String(c.url), code: String(c.code) };
+  }
+  return undefined;
+}
+
 export const CHANNELS = {
   call: "gateway:call",
   connection: "gateway:connection",
@@ -71,6 +87,8 @@ export const CHANNELS = {
   updatesStatus: "updates:status",
   /** main → renderer: the window went into full screen (true) or out of it. */
   fullScreen: "window:full-screen",
+  /** Where the bots run (issue 161): this computer, or a server signed in to; the app restarts after. */
+  whereChoose: "where:choose",
 } as const;
 
 /** One checked call, with the name and arguments tied together. */
@@ -115,6 +133,8 @@ export interface DesktopApi {
   };
   /** The window going into full screen or out of it. Returns a function that stops listening. */
   onFullScreen(listener: (fullScreen: boolean) => void): () => void;
+  /** Chooses where the bots run; on success the app restarts with it. */
+  chooseWhere(choice: WhereChoice): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 const isString = (v: unknown): v is string => typeof v === "string";

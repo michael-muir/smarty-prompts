@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import { modelOptions as labelled, listedModels } from "../../../../server/src/model-label.ts";
 import type { ProviderId, ProviderSummary, PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
+import { platform } from "../platform.ts";
 import { Select } from "../settings/controls.tsx";
 import { checkServerAddress, takesServerAddress } from "../settings/settings-state.ts";
 import {
@@ -17,11 +18,12 @@ import {
   showKeyField,
   usableProviders,
 } from "./onboarding-state.ts";
+import { ServerChoice } from "./ServerChoice.tsx";
 import "./onboarding.css";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-type Step = "welcome" | "model" | "name";
+type Step = "welcome" | "where" | "model" | "name";
 type Test = { state: "idle" | "testing" } | { state: "ok"; models: string[] } | { state: "error"; error: string };
 
 export function Onboarding({
@@ -35,6 +37,8 @@ export function Onboarding({
   onSkip(): void;
 }) {
   const [step, setStep] = useState<Step>("welcome");
+  // Shells that can run bots themselves (the desktop) ask where they run first (issue 161).
+  const where = platform().where;
   const [providers, setProviders] = useState<ProviderSummary[]>();
   const [providerError, setProviderError] = useState<string>();
   const [provider, setProvider] = useState<ProviderId>();
@@ -122,7 +126,10 @@ export function Onboarding({
   return (
     <main className="onboarding" aria-labelledby="onboarding-title">
       <div className="onboarding-step" key={step}>
-        {step === "welcome" && <Welcome onStart={() => setStep("model")} />}
+        {step === "welcome" && <Welcome onStart={() => setStep(where ? "where" : "model")} />}
+        {step === "where" && where && (
+          <ServerChoice where={where} onThisComputer={() => setStep("model")} onBack={() => setStep("welcome")} />
+        )}
         {step === "model" && (
           <ModelStep
             providers={providers}
@@ -141,7 +148,7 @@ export function Onboarding({
             onConnect={() => void connect()}
             onRetryProviders={() => void startProviders()}
             onModel={setModel}
-            onBack={() => setStep("welcome")}
+            onBack={() => setStep(where ? "where" : "welcome")}
             onNext={() => setStep("name")}
           />
         )}

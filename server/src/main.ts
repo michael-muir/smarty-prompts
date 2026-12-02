@@ -12,6 +12,7 @@ import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts"
 import { ContainerCli } from "./container/runtime.ts";
 import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
 import { BotBusyError, Gateway } from "./gateway.ts";
+import { removeLock, writeLock } from "./gateway-lock.ts";
 import { createHttpServer, createWebhookServer, listenForWebhooks } from "./http.ts";
 import { ApiSourceStore } from "./integrations/api-sources.ts";
 import { CatalogConnectionStore } from "./integrations/catalog-store.ts";
@@ -56,6 +57,8 @@ const host = process.env.GATEWAY_HOST || "127.0.0.1";
 const token = process.env.GATEWAY_TOKEN || undefined;
 const webDir = process.env.WEB_DIR ? resolve(process.env.WEB_DIR) : undefined;
 const publicUrl = process.env.GATEWAY_PUBLIC_URL || undefined;
+/** Set by the app for a gateway that outlives its window (issue 161). */
+const lockFile = process.env.GATEWAY_LOCK ? resolve(process.env.GATEWAY_LOCK) : undefined;
 if (publicUrl && !/^https?:\/\/[^/]+/.test(publicUrl)) {
   console.error(`GATEWAY_PUBLIC_URL must be an http(s) address, like https://bots.example.com (got "${publicUrl}").`);
   process.exit(1);
@@ -246,6 +249,8 @@ const server = createHttpServer({
   auth,
   pushSecrets: secretStore,
   ...(publicUrl ? { publicUrl } : {}),
+  // A background gateway has no IPC channel: the app asks over HTTP, with its launch token (issue 161).
+  onShutdown: () => shutdown("asked by the app over HTTP"),
   allowedOrigins,
 });
 
@@ -259,6 +264,20 @@ if (!credentials.key("claude")) {
 server.listen(port, host, () => {
   const web = webDir ? `, web app: ${webDir}` : "";
   console.log(`SmartyPrompts gateway on http://${host}:${port} (data: ${dataDir}${web})`);
+  // Started to outlive the app window (issue 161): say where this gateway is, so the next app start adopts it.
+  if (lockFile && token) {
+    try {
+      writeLock(lockFile, {
+        pid: process.pid,
+        port,
+        token,
+        startedAt: new Date().toISOString(),
+        version: process.env.GATEWAY_VERSION ?? process.env.npm_package_version ?? "",
+      });
+    } catch (err) {
+      console.error(`Couldn't write the gateway lock ${lockFile}; the app won't find this gateway again.`, err);
+    }
+  }
   // The CLI providers take seconds to list their models; have the lists ready before the picker opens.
   modelLists.warm(["codex", "cursor"]);
   sleep?.start();
@@ -309,6 +328,10 @@ function shutdown(reason: string) {
     process.exit(0);
   });
 }
+// However it ends, a lock this gateway wrote goes with it (removeLock leaves a newer gateway's alone).
+process.on("exit", () => {
+  if (lockFile) removeLock(lockFile);
+});
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("message", (message: unknown) => {

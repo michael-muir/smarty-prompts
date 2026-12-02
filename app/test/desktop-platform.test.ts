@@ -47,6 +47,10 @@ function fakeApi(log: unknown[][]): DesktopApi {
       install: async () => true,
       onStatus: () => stop,
     },
+    chooseWhere: async (choice) => {
+      log.push(["where", choice.kind]);
+      return { ok: true };
+    },
     onFullScreen: (listener) => {
       listener(true);
       return stop;
@@ -97,5 +101,7 @@ test("desktop platform: version, ready, settings, updates and the window are the
     full = f;
   });
   assert.equal(full, true);
-  assert.deepEqual(log, [["ready", 3], ["check"]]);
+  assert.ok(p.where, "the desktop chooses where bots run");
+  assert.deepEqual(await p.where.choose({ kind: "local" }), { ok: true });
+  assert.deepEqual(log, [["ready", 3], ["check"], ["where", "local"]]);
 });

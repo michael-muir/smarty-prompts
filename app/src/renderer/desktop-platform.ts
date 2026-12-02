@@ -17,5 +17,6 @@ export function desktopPlatform(api: DesktopApi): Platform {
     settings: api.settings,
     updates: api.updates,
     window: { onFullScreen: (listener) => api.onFullScreen(listener) },
+    where: { choose: (choice) => api.chooseWhere(choice) },
   };
 }

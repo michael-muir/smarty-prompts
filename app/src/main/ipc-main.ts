@@ -3,6 +3,7 @@
 import { type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type WebContents } from "electron";
 import { type GatewayClient, GatewayError } from "../../../packages/client/src/gateway-client.ts";
 import type { StreamState } from "../../../packages/client/src/subscribe.ts";
+import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import { type AppSettings, checkSettingsPatch } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type { GrantStore } from "../../../server/src/local/grants.ts";
@@ -16,6 +17,7 @@ import {
   type ConnectionInfo,
   checkCall,
   checkStreamOpen,
+  checkWhereChoice,
   isSignInUrl,
   type StreamEvent,
 } from "../shared/ipc.ts";
@@ -157,6 +159,10 @@ export interface IpcDeps {
     /** Saves an already-checked change, applies it, tells every window; returns the full settings. */
     set(patch: Partial<AppSettings>): AppSettings;
   };
+  /** Where the bots run (issue 161): signs in or switches, then restarts the app. */
+  where: {
+    choose(choice: WhereChoice): Promise<{ ok: true } | { ok: false; error: string }>;
+  };
   /** This computer's side of the local executor (#31): its rules, and passing approvals to its helper. */
   local: {
     grants: GrantStore;
@@ -289,6 +295,13 @@ export function registerIpc(deps: IpcDeps): void {
   ipcMain.handle(CHANNELS.settingsGet, (event) => {
     if (!trusted(event)) throw new Error("Refused: not the app's page");
     return deps.settings.get();
+  });
+
+  ipcMain.handle(CHANNELS.whereChoose, async (event, raw: unknown) => {
+    if (!trusted(event)) return { ok: false, error: "Refused: not the app's page" };
+    const choice = checkWhereChoice(raw);
+    if (!choice) return { ok: false, error: "That isn't a choice the app knows." };
+    return deps.where.choose(choice);
   });
 
   ipcMain.handle(CHANNELS.settingsSet, (event, raw: unknown) => {

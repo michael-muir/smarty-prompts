@@ -230,6 +230,8 @@ export interface HttpDeps {
   auth?: AuthStore;
   /** Where people reach this gateway from other devices ("https://…"): its host is accepted, and pairing links use it. */
   publicUrl?: string;
+  /** Stops the gateway: POST /gateway/shutdown, for the app that launched it (issue 161). */
+  onShutdown?: () => void;
   /** Sign-in attempts; one is made when not given. */
   signInLimiter?: SignInLimiter;
 }
@@ -324,6 +326,14 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (!access.allowed) return send(res, access.status, { error: access.error });
   const who = access.who;
   if (who.kind === "session") d.open.track(who.session.id, res);
+  if (method === "POST" && url.pathname === "/gateway/shutdown") {
+    // Only the app that launched this gateway (its launch token): an account or a device can't stop it.
+    if (who.kind !== "launch" || !d.onShutdown)
+      return send(res, 403, { error: "Only the app that started the gateway can stop it." });
+    send(res, 202, { ok: true });
+    d.onShutdown();
+    return;
+  }
   if (parts[0] === "auth" || parts[0] === "devices" || parts[0] === "pairing") {
     return handleAuth(req, res, d, who, parts, method);
   }

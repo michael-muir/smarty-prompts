@@ -30,8 +30,8 @@ or use a gateway on a server. First run asks which.
 
 ### Background gateway
 
-- `app/src/main/gateway-lock.ts` (pure parts tested): the lock file `DATA_DIR/gateway.lock`, JSON
-  `{pid, port, token, startedAt, version}`, written by the gateway's launcher with mode 0600 (owner only; it
+- `server/src/gateway-lock.ts` (shared with the app): the lock file `DATA_DIR/gateway.lock`, JSON
+  `{pid, port, token, startedAt, version}`, written by the gateway itself once it listens (`GATEWAY_LOCK`), mode 0600 (owner only; it
   holds the launch token, which is no more than the data folder already gives that user).
 - Start: read the lock; if the pid is alive and `GET /api/v1/health` with its token answers, adopt it
   (`spawned: false`, but `owned: true` so "Quit and stop bots" can stop it). A stale lock (dead pid, wrong
@@ -39,7 +39,10 @@ or use a gateway on a server. First run asks which.
 - Detached start: `spawn(..., {detached: true, stdio: ["ignore", logFd, logFd]})` with output to
   `DATA_DIR/logs/gateway.log`, then `unref()`. The gateway itself removes the lock on a clean exit
   (`server/src/main.ts`, only when the lock's pid is its own).
-- A version change (the app updated) restarts an adopted gateway from an older version once its runs are idle.
+- A version change (the app updated) restarts the old gateway at the next app start; runs in progress are
+  recorded as interrupted, as on any quit. A detached gateway is stopped over HTTP
+  (`POST /api/v1/gateway/shutdown`, launch token only), since it has no IPC channel.
+- Changing where bots run restarts the app with the new choice.
 - Quit: background off → stop as today. On → leave it running; "Quit and stop bots" (menu) stops it, waiting
   for runs as `stop()` does today.
 
@@ -83,7 +86,7 @@ or use a gateway on a server. First run asks which.
 
 ## Risks and open questions
 
-- Adopting a gateway from an older app version: restarted once idle (above); if a run never idles, the old one
-  keeps serving until "Quit and stop bots".
+- Adopting a gateway from an older app version: restarted at once (above), so a run in progress is cut off like on
+  any quit.
 - The local helper in server mode is left off; the owner decides later whether a server's bots may act on this
   computer.

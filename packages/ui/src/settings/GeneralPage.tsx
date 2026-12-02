@@ -1,5 +1,9 @@
-// Settings › General: appearance and typing, the one system option that needs a restart, and the app's version.
+// Settings › General: appearance and typing, where the bots run (issue 161), the one system option that needs a
+// restart, and the app's version.
+import { useState } from "react";
 import type { AppSettings, ThemeSetting } from "../../../contracts/src/settings.ts";
+import { ServerChoice } from "../onboarding/ServerChoice.tsx";
+import { platform } from "../platform.ts";
 import { Row, Section, Select, Switch } from "./controls.tsx";
 import { versionText } from "./settings-state.ts";
 
@@ -20,6 +24,27 @@ export function GeneralPage({
   onChange(patch: Partial<AppSettings>): void;
 }) {
   const sendKey = navigator.platform.startsWith("Mac") ? "⌘+Enter" : "Ctrl+Enter";
+  const where = platform().where;
+  const [changing, setChanging] = useState(false);
+  const [whereError, setWhereError] = useState<string>();
+  const local = settings.gateway.mode === "local";
+  if (where && changing) {
+    return (
+      <div className="settings-where">
+        <ServerChoice
+          where={where}
+          onBack={() => setChanging(false)}
+          onThisComputer={() => {
+            if (local) return setChanging(false);
+            void where.choose({ kind: "local" }).then((r) => {
+              if (!r.ok) setWhereError(r.error);
+              setChanging(false);
+            });
+          }}
+        />
+      </div>
+    );
+  }
   return (
     <>
       <Section title="Appearance">
@@ -50,6 +75,33 @@ export function GeneralPage({
           />
         </Row>
       </Section>
+      {where && (
+        <Section title="Bots">
+          <Row
+            label="Where bots run"
+            description={
+              whereError ?? (local ? "This computer" : settings.gateway.mode === "server" ? settings.gateway.url : "")
+            }
+          >
+            <button type="button" className="button secondary small" onClick={() => setChanging(true)}>
+              Change
+            </button>
+          </Row>
+          {local && (
+            <Row
+              label="Keep bots running after closing the app"
+              description="Routines keep going. Quit and Stop Bots in the app menu stops them. From the next start."
+              htmlFor="setting-keep-running"
+            >
+              <Switch
+                id="setting-keep-running"
+                checked={settings.keepRunning}
+                onChange={(keepRunning) => onChange({ keepRunning })}
+              />
+            </Row>
+          )}
+        </Section>
+      )}
       <Section title="System">
         <Row label="Use hardware acceleration" description="Applies after restarting the app." htmlFor="setting-gpu">
           <Switch
