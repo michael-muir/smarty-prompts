@@ -9,6 +9,7 @@ import type {
   AvatarColor,
   AvatarShape,
   BotComputerStatus,
+  BotVoice,
   CardAnswerIn,
   CardKind,
   CatalogEntry,
@@ -55,11 +56,49 @@ export interface SandboxList {
   providers: SandboxOptionView[];
 }
 
+export interface VoiceOption {
+  id: string;
+  name: string;
+  language?: string;
+  description?: string;
+}
+export interface VoiceList {
+  provider: string;
+  voices: VoiceOption[];
+}
+export interface VoiceLanguage {
+  code: string;
+  name: string;
+}
+export interface VoiceTurnResult {
+  text: string;
+  entryId: string;
+}
+/** The account's voice settings (#36); `openai.configured` says whether its key is saved (never the key). */
+export interface VoiceSettingsView {
+  provider: "local" | "openai";
+  whisperUrl: string;
+  piperUrl: string;
+  openai: { configured: boolean };
+}
+export type EngineCheck = { ok: true } | { ok: false; error: string };
+export interface VoiceCheck {
+  whisper: EngineCheck;
+  piper: EngineCheck;
+}
+
+export interface SpokenAudio {
+  data: Uint8Array;
+  mimeType: string;
+}
+
 export type BotPatch = Partial<
   Pick<PublicBot, "name" | "provider" | "model" | "baseUrl" | "pinned" | "hidden"> & {
     avatar: { shape: AvatarShape; color: AvatarColor };
     /** Makes this bot the main one. */
     main: true;
+    /** How the bot sounds and listens (#36); null goes back to the defaults. */
+    voice: BotVoice | null;
     /** The bot's own model roles over the account's (#165); null goes back to the account's. */
     roles: Partial<ModelRoles> | null;
     /** The bot's own approval mode; null goes back to the account's. */
@@ -474,6 +513,77 @@ export class GatewayClient {
   /** Moves a bot's computer (and its files) to another provider; can take minutes. */
   async setBotSandbox(botId: string, provider: string): Promise<string> {
     return (await this.request<{ provider: string }>("PUT", `/bots/${enc(botId)}/sandbox`, { provider })).provider;
+  }
+
+  voiceSettings(): Promise<VoiceSettingsView> {
+    return this.request("GET", "/voice/settings");
+  }
+
+  /** Saves a change; answers with the settings now (without `openai`, which the next read gives). */
+  setVoiceSettings(change: {
+    provider?: "local" | "openai";
+    whisperUrl?: string;
+    piperUrl?: string;
+  }): Promise<unknown> {
+    return this.request("PUT", "/voice/settings", change);
+  }
+
+  /** Whether each local engine answers at these addresses (or the saved ones). */
+  checkVoice(addresses: { whisperUrl?: string; piperUrl?: string }): Promise<VoiceCheck> {
+    return this.request("POST", "/voice/check", addresses);
+  }
+
+  async setVoiceKey(key: string): Promise<void> {
+    await this.request("PUT", "/voice/keys/openai", { key });
+  }
+
+  removeVoiceKey(): Promise<void> {
+    return this.request("DELETE", "/voice/keys/openai");
+  }
+
+  /** The current speech provider's voices (#36). */
+  voiceVoices(): Promise<VoiceList> {
+    return this.request("GET", "/voice/voices");
+  }
+
+  /** The languages to listen for, Auto-detect first (#36). */
+  async voiceLanguages(): Promise<VoiceLanguage[]> {
+    return (await this.request<{ languages: VoiceLanguage[] }>("GET", "/voice/languages")).languages;
+  }
+
+  /** Speech to text (#36). */
+  async transcribe(audio: Uint8Array, mimeType: string, language?: string): Promise<{ text: string }> {
+    const q = language ? `?language=${enc(language)}` : "";
+    return this.audioRequest(`/voice/transcribe${q}`, audio, mimeType);
+  }
+
+  /** A voice turn (#36): the audio is transcribed and sent as a normal message. */
+  async voiceTurn(botId: string, audio: Uint8Array, mimeType: string, language?: string): Promise<VoiceTurnResult> {
+    const q = language ? `?language=${enc(language)}` : "";
+    return this.audioRequest(`/bots/${enc(botId)}/voice${q}`, audio, mimeType);
+  }
+
+  /** Text to speech (#36), the whole audio once it has arrived. */
+  async speak(text: string, botId?: string, voice?: string, speed?: number): Promise<SpokenAudio> {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    const body = { text, ...(botId ? { botId } : {}), ...(voice ? { voice } : {}), ...(speed ? { speed } : {}) };
+    const res = await this.fetchFn(`${this.baseUrl}/voice/speak`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new GatewayError(res.status, errorMessage(res.status, await res.text()));
+    return { data: new Uint8Array(await res.arrayBuffer()), mimeType: res.headers.get("content-type") ?? "audio/wav" };
+  }
+
+  private async audioRequest<T>(path: string, audio: Uint8Array, mimeType: string): Promise<T> {
+    const headers: Record<string, string> = { "content-type": mimeType };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    const res = await this.fetchFn(`${this.baseUrl}${path}`, { method: "POST", headers, body: new Uint8Array(audio) });
+    const text = await res.text();
+    if (!res.ok) throw new GatewayError(res.status, errorMessage(res.status, text));
+    return JSON.parse(text) as T;
   }
 
   /** The account's model roles and approval mode (#165). */

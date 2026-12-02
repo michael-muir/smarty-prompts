@@ -12,6 +12,7 @@ export type SettingsPage =
   | "apps"
   | "vault"
   | "routines"
+  | "voice"
   | "usage"
   | "updates";
 
@@ -112,6 +113,20 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
     ),
   },
   {
+    id: "voice",
+    label: "Voice",
+    icon: (
+      <path
+        d="M5.5 2.5h5v6a2.5 2.5 0 01-5 0zM3.5 8a4.5 4.5 0 009 0M8 12.5v1.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
     id: "usage",
     label: "Usage",
     icon: (
@@ -138,7 +153,10 @@ export function SettingsDialog({
   onPage,
   onClose,
   children,
+  voice = false,
 }: {
+  /** Voice chat is on here (#36): only then is there a Voice page. */
+  voice?: boolean;
   page: SettingsPage;
   onPage(page: SettingsPage): void;
   onClose(): void;
@@ -197,7 +215,7 @@ export function SettingsDialog({
         onKeyDown={onKeyDown}
       >
         <nav className="settings-nav" aria-label="Settings pages">
-          {PAGES.map((p) => (
+          {PAGES.filter((p) => voice || p.id !== "voice").map((p) => (
             <button
               key={p.id}
               type="button"

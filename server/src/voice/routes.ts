@@ -64,6 +64,23 @@ export async function voiceRoute(
     }
   }
 
+  // Whether each local engine answers, at the given address or the saved one.
+  if (method === "POST" && first === "check" && rest.length === 1) {
+    const body = await io.json();
+    const saved = d.settings.get();
+    const url = (v: unknown, fallback: string) => (typeof v === "string" && v ? v : fallback);
+    const whisperUrl = url(body.whisperUrl, saved.whisperUrl);
+    const piperUrl = url(body.piperUrl, saved.piperUrl);
+    for (const u of [whisperUrl, piperUrl]) {
+      if (!/^https?:\/\/\S+$/.test(u) || u.length > 500) return bad("Addresses must be http(s) URLs.");
+    }
+    const [whisper, piper] = await Promise.all([
+      checkEngine(whisperUrl, "", false, signal),
+      checkEngine(piperUrl, "/voices", true, signal),
+    ]);
+    return { status: 200, body: { whisper, piper } };
+  }
+
   if (first === "keys" && second === "openai" && rest.length === 2) {
     if (method === "DELETE") {
       d.secrets.delete(OPENAI_VOICE_SECRET);
@@ -148,4 +165,27 @@ export async function voiceRoute(
   }
 
   return undefined;
+}
+
+/** Whether an engine answers at `base` (#36): any HTTP answer, or JSON from `path` when `json` is set. */
+async function checkEngine(
+  base: string,
+  path: string,
+  json: boolean,
+  signal: AbortSignal,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const url = `${base.replace(/\/+$/, "")}${path || "/"}`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
+    if (!json) {
+      await res.body?.cancel();
+      return { ok: true };
+    }
+    if (!res.ok) return { ok: false, error: `It answered HTTP ${res.status}.` };
+    await res.json();
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof SyntaxError) return { ok: false, error: "It answered, but not like Piper's server." };
+    return { ok: false, error: "Nothing answers there. Start it, or check the address." };
+  }
 }

@@ -53,6 +53,21 @@ export interface WindowControls {
   onFullScreen(listener: (fullScreen: boolean) => void): () => void;
 }
 
+/** A recording under way (#36). */
+export interface AudioRecording {
+  /** Ends it and gives the audio, ready for the gateway (WAV). */
+  stop(): Promise<{ data: Uint8Array; mimeType: string }>;
+  /** Ends it and drops the audio. */
+  cancel(): void;
+}
+
+/** The device's microphone and speakers, for voice chat (#36). */
+export interface AudioControls {
+  /** Starts recording from the microphone; rejects when the person (or the device) says no. */
+  record(): Promise<AudioRecording>;
+  play(data: Uint8Array, mimeType: string): { done: Promise<void>; stop(): void };
+}
+
 export interface Platform {
   readonly kind: "desktop" | "web" | "mobile";
   readonly gateway: GatewayPort;
@@ -64,6 +79,8 @@ export interface Platform {
   readonly updates?: UpdateControls;
   readonly window?: WindowControls;
   readonly where?: WhereControls;
+  /** Mic and playback for voice chat, where the shell has them (#36). */
+  readonly audio?: AudioControls;
   /** Reads a QR code with the camera (mobile, for pairing); undefined when the person cancels. */
   scanCode?(): Promise<string | undefined>;
 }

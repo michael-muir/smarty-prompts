@@ -1,6 +1,11 @@
 // The message composer: a growing text field and one round button that sends, or stops the running reply.
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { AudioRecording } from "../../../contracts/src/platform.ts";
+import { call } from "../gateway.ts";
+import { platform } from "../platform.ts";
 import { applyMention, mentionQuery, suggestions } from "../rooms/room-view.ts";
+import { composerAction } from "../voice/voice-state.ts";
+import "../voice/voice.css";
 import { draftFor, primaryButton, saveDraft, shouldSend } from "./composer-state.ts";
 import { browse, browsingFor, historyFor, onEdge, remember, setBrowsing } from "./prompt-history.ts";
 
@@ -16,6 +21,7 @@ export function Composer({
   sendWithCtrlEnter = false,
   spellcheck = true,
   mentions,
+  voice,
 }: {
   /** Whose unsent text this is: a bot's chat, or one of its threads. */
   draftKey: string;
@@ -36,6 +42,11 @@ export function Composer({
   /** Rejects when the send fails; the draft is kept so nothing typed is lost. */
   onSend(text: string): Promise<void>;
   onStop(): Promise<void>;
+  /**
+   * Voice chat (#36), when this device and the gateway have it: the mic dictates into the draft (in `language`),
+   * and with `turn`, the round button records a voice turn while the draft is empty.
+   */
+  voice?: { language?: string; turn?(audio: { data: Uint8Array; mimeType: string }): Promise<void> };
 }) {
   const [draft, setDraft] = useState(() => draftFor(draftKey));
   // A ref as well as state: a second Enter in the same tick must already see the first send.
@@ -109,6 +120,54 @@ export function Composer({
   }, [fill, draftKey, onFilled]);
 
   const button = primaryButton({ draft, busy, sending, stopping });
+  const kind = composerAction({ draft, busy, voice: voice?.turn !== undefined });
+
+  // A recording under way (#36): dictation into the draft, or a voice turn.
+  const [recording, setRecording] = useState<"dictate" | "turn">();
+  const [listening, setListening] = useState(false);
+  const recorder = useRef<AudioRecording>(undefined);
+  useEffect(() => () => recorder.current?.cancel(), []);
+  const toggleRecording = async (mode: "dictate" | "turn") => {
+    const audio = platform().audio;
+    if (!audio || !voice) return;
+    if (!recording) {
+      try {
+        recorder.current = await audio.record();
+        setRecording(mode);
+      } catch (err) {
+        console.warn("Couldn't start the microphone:", err);
+      }
+      return;
+    }
+    const r = recorder.current;
+    const was = recording;
+    recorder.current = undefined;
+    setRecording(undefined);
+    if (!r || was !== mode) {
+      r?.cancel();
+      return;
+    }
+    setListening(true);
+    try {
+      const clip = await r.stop();
+      if (mode === "turn") await voice.turn?.(clip);
+      else {
+        const { text } = await call("transcribe", clip.data, clip.mimeType, voice.language);
+        if (text.trim()) {
+          setDraft((current) => {
+            const next = current.trim() ? `${current.trimEnd()} ${text.trim()}` : text.trim();
+            saveDraft(draftKey, next);
+            return next;
+          });
+        }
+      }
+    } catch (err) {
+      console.warn("Voice didn't go through:", err);
+    } finally {
+      setListening(false);
+      field.current?.focus();
+    }
+  };
 
   const update = (text: string) => {
     setDraft(text);
@@ -152,6 +211,7 @@ export function Composer({
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (button.kind === "stop") void stop();
+    else if (kind === "voice") void toggleRecording("turn");
     else void send();
   };
 
@@ -265,16 +325,44 @@ export function Composer({
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onKeyDown={onKeyDown}
       />
-      <button
-        type="submit"
-        className="composer-action"
-        data-kind={button.kind}
-        aria-label={button.label}
-        title={button.label}
-        disabled={!button.enabled}
-      >
-        {button.kind === "stop" ? <StopIcon /> : <SendIcon />}
-      </button>
+      {voice && (
+        <button
+          type="button"
+          className="composer-voice"
+          aria-label={recording === "dictate" ? "Stop dictating" : "Dictate"}
+          title={recording === "dictate" ? "Stop dictating" : "Dictate"}
+          aria-pressed={recording === "dictate"}
+          disabled={listening || recording === "turn"}
+          onClick={() => void toggleRecording("dictate")}
+        >
+          <MicIcon />
+        </button>
+      )}
+      {kind === "voice" ? (
+        <button
+          type="button"
+          className="composer-action"
+          data-kind="voice"
+          aria-label={recording === "turn" ? "Send what you said" : "Talk to the bot"}
+          title={recording === "turn" ? "Send what you said" : "Talk to the bot"}
+          aria-pressed={recording === "turn"}
+          disabled={listening || recording === "dictate"}
+          onClick={() => void toggleRecording("turn")}
+        >
+          <WaveIcon />
+        </button>
+      ) : (
+        <button
+          type="submit"
+          className="composer-action"
+          data-kind={button.kind}
+          aria-label={button.label}
+          title={button.label}
+          disabled={!button.enabled}
+        >
+          {button.kind === "stop" ? <StopIcon /> : <SendIcon />}
+        </button>
+      )}
     </form>
   );
 }
@@ -298,6 +386,35 @@ function StopIcon() {
   return (
     <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
       <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="5.5" y="2" width="5" height="8" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path
+        d="M3.5 7.5a4.5 4.5 0 009 0M8 12v2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function WaveIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M2.5 7v2M5 5v6M7.5 3v10M10 5.5v5M12.5 7v2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

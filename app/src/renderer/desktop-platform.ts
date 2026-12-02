@@ -1,5 +1,6 @@
 // The desktop Platform: the UI's gateway, settings, updates and window, all through the preload's window.desktop.
 import type { Platform } from "../../../packages/contracts/src/platform.ts";
+import { browserAudio } from "../../../packages/ui/src/voice/audio.ts";
 import type { DesktopApi } from "../shared/ipc.ts";
 
 export function desktopPlatform(api: DesktopApi): Platform {
@@ -18,5 +19,7 @@ export function desktopPlatform(api: DesktopApi): Platform {
     updates: api.updates,
     window: { onFullScreen: (listener) => api.onFullScreen(listener) },
     where: { choose: (choice) => api.chooseWhere(choice) },
+    // Mic and playback for voice chat (#36), in the page itself; the main process allows the mic for this page only.
+    audio: browserAudio(),
   };
 }

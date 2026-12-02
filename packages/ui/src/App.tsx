@@ -48,6 +48,7 @@ import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx
 import { UpdatesPage } from "./settings/UpdatesPage.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
 import { VaultPage } from "./settings/VaultPage.tsx";
+import { VoicePage } from "./settings/VoicePage.tsx";
 import { Avatar } from "./shell/Avatar.tsx";
 import { ConfirmDialog, DeleteBotDialog } from "./shell/BotMenu.tsx";
 import { BotPanel, PANEL_ID } from "./shell/BotPanel.tsx";
@@ -61,6 +62,8 @@ import { matchShortcut } from "./shell/shortcuts.ts";
 import { afterDelete, freeColor, type MenuAction, nextUnread, sidebarLayout } from "./shell/sidebar-state.ts";
 import { UpdatePill } from "./shell/UpdatePill.tsx";
 import { useLayout } from "./theme/breakpoints.ts";
+import { useSpokenReply } from "./voice/use-spoken-reply.ts";
+import { useVoice } from "./voice/use-voice.ts";
 import "./shell/shell.css";
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -127,6 +130,8 @@ export function App() {
   const [settingsError, setSettingsError] = useState<string>();
   /** Open Settings: which page, and for Models & keys, which bot. */
   const [settingsOpen, setSettingsOpen] = useState<{ page: SettingsPage; botId?: string }>();
+  // Settings › Voice is there only when voice chat works here (#36).
+  const voiceOn = useVoice() !== undefined;
   const pill = useRef<HTMLButtonElement>(null);
   // The latest values, for the activity listener, which outlives renders.
   const selectedNow = useRef(selected);
@@ -708,6 +713,7 @@ export function App() {
       {settingsOpen && (
         <SettingsDialog
           page={settingsOpen.page}
+          voice={voiceOn}
           onPage={(page) => setSettingsOpen((open) => ({ ...open, page }))}
           onClose={() => {
             setSettingsOpen(undefined);
@@ -731,6 +737,8 @@ export function App() {
             <VaultPage bots={bots} />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
+          ) : settingsOpen.page === "voice" ? (
+            <VoicePage />
           ) : settingsOpen.page === "usage" ? (
             <UsagePage bots={bots} />
           ) : settingsOpen.page === "updates" ? (
@@ -968,6 +976,18 @@ function Chat({
     [bot.id, report, thread],
   );
 
+  // Voice chat (#36): on when this device and the gateway have it; a voice turn's reply is spoken when it's done.
+  const voiceLanguages = useVoice();
+  const spoken = useSpokenReply(bot.id, entries);
+  const voiceTurn = useCallback(
+    async (clip: { data: Uint8Array; mimeType: string }) => {
+      await report(async () => {
+        const r = await call("voiceTurn", bot.id, clip.data, clip.mimeType, bot.voice?.language);
+        spoken.awaitReply(r.entryId);
+      });
+    },
+    [bot.id, bot.voice?.language, report, spoken],
+  );
   const backToChat = useCallback(() => setThread(undefined), []);
   const consumeFill = useCallback(() => setFill(undefined), []);
 
@@ -1034,9 +1054,24 @@ function Chat({
         draftKey={thread === undefined ? bot.id : `${bot.id}#${thread}`}
         placeholder={thread === undefined ? `Message ${bot.name}` : "Reply in thread"}
         busy={busy}
-        onSend={send}
-        onStop={() => report(() => call("interrupt", bot.id))}
+        onSend={(text) => {
+          spoken.stop();
+          return send(text);
+        }}
+        onStop={() => {
+          spoken.stop();
+          return report(() => call("interrupt", bot.id));
+        }}
         onEscape={thread === undefined ? undefined : backToChat}
+        voice={
+          voiceLanguages
+            ? {
+                ...(bot.voice?.language ? { language: bot.voice.language } : {}),
+                // A voice turn goes to the main chat, like the gateway's voice route.
+                ...(thread === undefined ? { turn: voiceTurn } : {}),
+              }
+            : undefined
+        }
         fill={fill}
         onFilled={consumeFill}
         sendWithCtrlEnter={settings.sendWithCtrlEnter}
