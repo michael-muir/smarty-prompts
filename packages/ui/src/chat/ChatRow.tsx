@@ -230,6 +230,21 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
       return <ChoiceCard body={b} answer={(value) => context.answerChoice(entry, value)} />;
     case "card":
       return <Card body={b} answer={(a) => context.answerCard(entry, a)} />;
+    case "subagent_result":
+      // A helper the bot started (issue 260): its goal over its summary, like a message from another bot.
+      return (
+        <div className="peer-message">
+          <p className="peer-from">
+            <span>
+              Helper · {b.goal.length > 80 ? `${b.goal.slice(0, 79)}…` : b.goal}
+              {b.state === "interrupted" ? " · Stopped" : b.state === "failed" ? " · Failed" : ""}
+            </span>
+          </p>
+          <div className="bubble" data-side="bot" data-group={group}>
+            {b.state === "failed" ? <p className="plain">{b.summary}</p> : <Markdown text={b.summary} />}
+          </div>
+        </div>
+      );
     case "notice":
       return <p className="notice">{b.text}</p>;
     case "error":

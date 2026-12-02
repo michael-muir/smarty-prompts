@@ -22,6 +22,7 @@ import type { RoutineStore } from "./routines/store.ts";
 import { isLatestCutOff } from "./runs.ts";
 import { BotSecrets, MAX_SECRET_LENGTH, MemorySecretStore, SecretStoreUnavailableError } from "./secrets.ts";
 import type { TaskStore } from "./tasks/store.ts";
+import { withSubagents } from "./tasks/subagents.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type AgentProvider,
@@ -1464,7 +1465,8 @@ export class Gateway {
               ...(provider.id === "claude" ? { via: "run_command" } : {}),
             })
           : undefined;
-      outcome = await provider.run(
+      outcome = await withSubagents(
+        provider,
         {
           botId: bot.id,
           botName: bot.name,
@@ -1578,6 +1580,10 @@ export class Gateway {
             );
             return got;
           },
+        },
+        // A helper's result (#260) is one entry in the parent's chat.
+        (goal, tools, r) => {
+          append({ kind: "subagent_result", goal, tools: [...tools], state: r.state, summary: r.summary });
         },
       );
     } catch (err) {

@@ -194,7 +194,7 @@ export class LoopProvider implements AgentProvider {
  */
 export function offeredTools(own: Iterable<Tool>, req: RunRequest, cb: RunCallbacks): Tool[] {
   const shape = runShape(req);
-  return [
+  const all = [
     ...[...own].filter((t) => t.available?.(shape) ?? true),
     ...(req.connectors ? connectorTools(req.connectors, cb.requestApproval) : []),
     ...(req.vault ? vaultTools(req.vault, cb.requestApproval) : []),
@@ -203,6 +203,9 @@ export function offeredTools(own: Iterable<Tool>, req: RunRequest, cb: RunCallba
     ...(req.computer?.screen ? screenToolsFor(req.computer.screen) : []),
     ...(req.computer?.browser ? browserToolsFor(req.computer.browser) : []),
   ];
+  // A helper (#260) gets only the tools it was given.
+  const allowed = req.allowedTools;
+  return allowed ? all.filter((t) => allowed.includes(t.spec.name)) : all;
 }
 
 /** A tool's result for the loop; `image` is for models that read images and is never saved in a session. */
@@ -272,6 +275,7 @@ export async function runToolCall(
       ...(req.local ? { local: bindLocal(req.local, req.signal, cb.requestApproval) } : {}),
       ...(req.peers ? { peers: req.peers } : {}),
       ...(req.tasks ? { tasks: req.tasks } : {}),
+      ...(req.subagents ? { subagents: req.subagents } : {}),
       ...(req.routines ? { routines: { access: req.routines, requestApproval: cb.requestApproval } } : {}),
       ...(req.library ? { library: req.library } : {}),
     });
@@ -297,6 +301,7 @@ export const runShape = (req: RunRequest): RunShape => ({
   ...(req.local ? { local: req.local.machine } : {}),
   ...(req.peers ? { peers: true } : {}),
   ...(req.tasks ? { tasks: true } : {}),
+  ...(req.subagents ? { subagents: true } : {}),
   ...(req.routines ? { routines: true } : {}),
   ...(req.library ? { library: true } : {}),
 });

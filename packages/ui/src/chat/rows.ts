@@ -131,6 +131,7 @@ function sideOf(entry: TranscriptEntry): Side | null {
     case "approval":
     case "choice":
     case "card":
+    case "subagent_result":
       return "bot";
     case "notice":
     case "error":
