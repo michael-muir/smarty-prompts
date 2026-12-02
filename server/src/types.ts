@@ -1130,6 +1130,23 @@ export interface LibraryItem {
   path: string;
   pinned: boolean;
   updatedAt: number;
+  /** Set while the person lets this item use the internet (#274). */
+  network?: LibraryGrant;
+  /** Set while the item has a public link (#274); the link itself is shown once and stored hashed. */
+  publicLink?: LibraryGrant;
+}
+
+/** A new public link (#274): `reachable` is whether the gateway has a public address others can reach. */
+export interface LibraryPublicLink {
+  url: string;
+  reachable: boolean;
+  item: LibraryItem;
+}
+
+/** Who turned a Library switch on (an account or device id, or "this computer"), and when. */
+export interface LibraryGrant {
+  by: string;
+  at: number;
 }
 
 export interface NewLibraryItem {
