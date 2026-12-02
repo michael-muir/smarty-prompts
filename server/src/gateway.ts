@@ -21,6 +21,7 @@ import { routineAccess } from "./routines/access.ts";
 import type { RoutineStore } from "./routines/store.ts";
 import { isLatestCutOff } from "./runs.ts";
 import { BotSecrets, MAX_SECRET_LENGTH, MemorySecretStore, SecretStoreUnavailableError } from "./secrets.ts";
+import type { TaskStore } from "./tasks/store.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type AgentProvider,
@@ -233,6 +234,7 @@ export class Gateway {
   private readonly activityListeners = new Set<(bots: BotActivity[]) => void>();
   /** Shutting down: runs stopped now were cut off by the app. */
   private stopping = false;
+  private tasks: TaskStore | undefined;
   /** How each bot's last run ended, for activity snapshots. */
   private readonly lastRuns = new Map<string, RunOutcome["status"]>();
 
@@ -285,6 +287,11 @@ export class Gateway {
       ...(Object.keys(roles).length ? { roles } : {}),
       ...(approvals ? { approvals } : {}),
     };
+  }
+
+  /** Tasks and to-dos (#259): bots get the tools for theirs, and a deleted bot's go with it. */
+  useTasks(store: TaskStore): void {
+    this.tasks = store;
   }
 
   /** Routines (#33): bots get the tools for theirs, and a deleted bot's go with it. */
@@ -989,6 +996,11 @@ export class Gateway {
           console.warn(`Couldn't remove ${bot.name}'s secret ${name}:`, err instanceof Error ? err.message : err);
         }
       }
+      try {
+        this.tasks?.removeBot(botId);
+      } catch (err) {
+        console.warn(`Couldn't remove ${bot.name}'s tasks:`, err instanceof Error ? err.message : err);
+      }
       // Its routines go too, webhook tokens and all; one that can't be removed is logged, as with secrets.
       try {
         this.routines?.removeBot(botId);
@@ -1474,6 +1486,7 @@ export class Gateway {
           ...(place?.remote ? { remote: place.remote } : {}),
           ...this.localFor(bot.id),
           peers: this.peersFor(bot.id, hop, cardKinds),
+          ...(this.tasks ? { tasks: this.tasks.access(bot.id) } : {}),
           ...this.routinesFor(bot.id),
           ...(this.library ? { library: this.library.access(bot.id) } : {}),
           ...(prepared.access ? { connectors: prepared.access } : {}),

@@ -361,6 +361,8 @@ export interface RunRequest {
   room?: RoomAccess;
   /** This bot's Library (#258): saving and listing its pages, documents, files and apps. */
   library?: LibraryAccess;
+  /** This bot's tasks and to-dos (#259). */
+  tasks?: TaskAccess;
   /** Persona and product instructions appended to the provider's own system prompt. */
   instructions: string;
   /** The bot's screen and browser (#167, #169), when its computer has a desktop. */
@@ -1077,3 +1079,47 @@ export interface SkillDraft {
 
 /** Which model would see a recording's frames (#261), or why none can. */
 export type TeachInfo = { model: string } | { model: null; reason: string };
+// ---------- tasks and to-dos (#259) ----------
+
+export const TASK_STATES = ["open", "done", "cancelled"] as const;
+export type TaskState = (typeof TASK_STATES)[number];
+/** A task is a piece of work; a to-do is a smaller step or a reminder. */
+export const TASK_KINDS = ["task", "todo"] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
+export interface BotTask {
+  id: string;
+  kind: TaskKind;
+  title: string;
+  state: TaskState;
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NewTask {
+  title: string;
+  kind?: TaskKind;
+  note?: string;
+}
+
+export interface TaskChange {
+  title?: string;
+  note?: string;
+  state?: TaskState;
+}
+
+/** What every client hears when a task changes. */
+export interface TaskChanged {
+  botId: string;
+  task: BotTask;
+  removed?: true;
+}
+
+/** A run's view of its own bot's tasks (#259). Throws `Error` with a message for the model on bad input. */
+export interface TaskAccess {
+  add(input: NewTask): BotTask;
+  /** `ref` is the task's id or its exact title (any case). */
+  update(ref: string, change: TaskChange): BotTask;
+  list(): BotTask[];
+}
