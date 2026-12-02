@@ -13,7 +13,13 @@ import type {
   PipedreamKeys,
   ProviderTest,
   SandboxList,
+  SpokenAudio,
   UsageReport,
+  VoiceCheck,
+  VoiceLanguage,
+  VoiceList,
+  VoiceSettingsView,
+  VoiceTurnResult,
 } from "../../client/src/gateway-client.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
 import type {
@@ -149,6 +155,21 @@ export interface Calls {
   removeSandboxKey: { args: [vendor: string]; result: undefined };
   botSandbox: { args: [botId: string]; result: string };
   setBotSandbox: { args: [botId: string, provider: string]; result: string };
+  /** Voice (#36): the current speech provider's voices, the languages, and speech in both directions. */
+  voiceSettings: { args: []; result: VoiceSettingsView };
+  setVoiceSettings: {
+    args: [change: { provider?: "local" | "openai"; whisperUrl?: string; piperUrl?: string }];
+    result: undefined;
+  };
+  checkVoice: { args: [addresses: { whisperUrl?: string; piperUrl?: string }]; result: VoiceCheck };
+  setVoiceKey: { args: [key: string]; result: undefined };
+  removeVoiceKey: { args: []; result: undefined };
+  voiceVoices: { args: []; result: VoiceList };
+  voiceLanguages: { args: []; result: VoiceLanguage[] };
+  transcribe: { args: [audio: Uint8Array, mimeType: string, language?: string]; result: { text: string } };
+  speak: { args: [text: string, botId?: string, voice?: string, speed?: number]; result: SpokenAudio };
+  /** The audio is transcribed and sent as a normal message; its entry id comes back. */
+  voiceTurn: { args: [botId: string, audio: Uint8Array, mimeType: string, language?: string]; result: VoiceTurnResult };
   modelRoles: { args: []; result: AccountRoles };
   setModelRoles: {
     args: [change: { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }];

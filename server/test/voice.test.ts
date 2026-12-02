@@ -251,3 +251,25 @@ test("voice emulator drift: whisper.cpp, Piper and OpenAI audio", async () => {
   const voices = await (await fetch(`${piperUrl}/voices`)).json();
   assert.deepEqual(voices, RECORDED.piper.voices);
 });
+
+test("voice: the check says which engine answers", async () => {
+  const { server, base } = await setup();
+  const check = async (body: unknown) =>
+    (await (
+      await fetch(`${base}/voice/check`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      })
+    ).json()) as { whisper: { ok: boolean; error?: string }; piper: { ok: boolean; error?: string } };
+  try {
+    assert.deepEqual(await check({}), { whisper: { ok: true }, piper: { ok: true } }, "the saved addresses");
+    const down = await check({ whisperUrl: "http://127.0.0.1:1", piperUrl: "http://127.0.0.1:1" });
+    assert.equal(down.whisper.ok, false);
+    assert.match(down.piper.error ?? "", /Nothing answers there/);
+    const notPiper = await check({ piperUrl: whisperUrl });
+    assert.equal(notPiper.piper.ok, false, "whisper.cpp at Piper's address isn't Piper");
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

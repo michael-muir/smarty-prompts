@@ -12,6 +12,8 @@ import { labelOf } from "../computer/sandbox-choice.ts";
 import { call } from "../gateway.ts";
 import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
+import { useVoice } from "../voice/use-voice.ts";
+import { VoiceCard } from "../voice/VoiceCard.tsx";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
 
@@ -89,6 +91,8 @@ export function BotPanel({
       live = false;
     };
   }, [bot.id]);
+  // Voice chat (#36): shown only when this device and the gateway both have it.
+  const voiceLanguages = useVoice();
   const [computer, setComputer] = useState<BotComputerStatus>();
   const [viewing, setViewing] = useState(false);
   // The live view dials the desktop on this computer, so it's offered only when the gateway is here too.
@@ -275,6 +279,12 @@ export function BotPanel({
           <span className="row-value">{bot.roles || bot.approvals ? "Its own" : "The account's"}</span>
         </div>
       </PanelSection>
+
+      {voiceLanguages && (
+        <PanelSection title="Voice chat">
+          <VoiceCard bot={bot} languages={voiceLanguages} />
+        </PanelSection>
+      )}
 
       <BotRoutines key={bot.id} botId={bot.id} botName={bot.name} running={running} />
     </aside>
