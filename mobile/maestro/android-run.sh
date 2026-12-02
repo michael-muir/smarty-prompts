@@ -27,6 +27,9 @@ adb shell chmod 771 "$prefs"
 adb shell chmod 660 "$prefs/MainPreferences.xml"
 adb shell restorecon -R "/data/data/$pkg" || true
 adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS || true
+# Its subscriber runs as a foreground service, which Android only lets start from the background for apps left out of
+# battery optimization (as a person is asked to do in the ntfy app).
+adb shell dumpsys deviceidle whitelist +"$pkg"
 # A newly installed app gets no broadcasts until it has been opened once.
 adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
 sleep 5
