@@ -11,6 +11,7 @@ import {
 } from "../../../packages/contracts/src/gateway-calls.ts";
 import type { AppSettings } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
+import type { ApprovalMode, ModelRoles } from "../../../server/src/types.ts";
 import {
   type ApprovalDecision,
   type CardAnswerIn,
@@ -294,7 +295,18 @@ function isNewBot(v: unknown): v is NewBot {
 
 function isPatch(v: unknown): v is BotPatch {
   if (!isRecord(v)) return false;
-  const known = new Set(["name", "provider", "model", "baseUrl", "pinned", "hidden", "avatar", "main"]);
+  const known = new Set([
+    "name",
+    "provider",
+    "model",
+    "baseUrl",
+    "pinned",
+    "hidden",
+    "avatar",
+    "main",
+    "roles",
+    "approvals",
+  ]);
   return (
     Object.keys(v).every((k) => known.has(k)) &&
     optional(isAvatar)(v.avatar) &&
@@ -304,7 +316,38 @@ function isPatch(v: unknown): v is BotPatch {
     optional(isString)(v.model) &&
     optional(isString)(v.baseUrl) &&
     optional(isBoolean)(v.pinned) &&
-    optional(isBoolean)(v.hidden)
+    optional(isBoolean)(v.hidden) &&
+    (v.roles === undefined || v.roles === null || isRoles(v.roles)) &&
+    (v.approvals === undefined || v.approvals === null || isApprovalMode(v.approvals))
+  );
+}
+
+const isApprovalMode = (v: unknown): v is ApprovalMode => v === "ask" || v === "automatic";
+const THINKING = ["off", "low", "medium", "high"];
+const isRef = (v: unknown) =>
+  isRecord(v) &&
+  isProviderId(v.provider) &&
+  isString(v.model) &&
+  v.model.length <= 200 &&
+  (v.thinking === undefined || THINKING.includes(v.thinking as string));
+const isRefs = (v: unknown) => Array.isArray(v) && v.length <= 10 && v.every(isRef);
+/** Model roles' shape (#165); the gateway checks the rest. */
+function isRoles(v: unknown): boolean {
+  if (!isRecord(v) || !Object.keys(v).every((k) => k === "main" || k === "approval" || k === "computerUse"))
+    return false;
+  return (
+    (v.main === undefined || v.main === null || isRefs(v.main)) &&
+    (v.approval === undefined || v.approval === null || isRef(v.approval)) &&
+    (v.computerUse === undefined || v.computerUse === null || isRefs(v.computerUse))
+  );
+}
+
+/** A change to the account's roles (#165): the gateway checks the models; here the shape. */
+function isRolesChange(v: unknown): v is { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode } {
+  if (!isRecord(v) || !Object.keys(v).every((k) => k === "roles" || k === "approvals")) return false;
+  return (
+    (v.roles === undefined || v.roles === null || isRoles(v.roles)) &&
+    (v.approvals === undefined || isApprovalMode(v.approvals))
   );
 }
 
@@ -405,6 +448,9 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
+  modelRoles: (a): a is [] => a.length === 0,
+  setModelRoles: (a): a is [{ roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }] =>
+    a.length === 1 && isRolesChange(a[0]),
   localStatus: (a): a is [] => a.length === 0,
   localGrants: (a): a is [] => a.length === 0,
   setLocalExecution: (a): a is [LocalExecution] => a.length === 1 && (a[0] === "ask" || a[0] === "off"),

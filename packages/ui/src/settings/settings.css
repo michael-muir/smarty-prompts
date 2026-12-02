@@ -415,3 +415,24 @@
     flex: none;
   }
 }
+
+/* ---------- Model roles (#165 UI) ---------- */
+.settings-roles {
+  margin-top: var(--space-8);
+}
+
+.settings-roles-title {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.roles-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.roles-row .settings-input {
+  width: calc(var(--size-control) * 4);
+}

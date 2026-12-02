@@ -24,6 +24,8 @@ export type ReviewStep =
   | { kind: "menu"; selector: string }
   /** A finger held on the element (issue 174): a touch pointerdown, then the long-press wait. */
   | { kind: "longpress"; selector: string }
+  /** Scrolls the element into view, at the top of its scroller. */
+  | { kind: "scroll"; selector: string }
   | { kind: "settings" };
 
 /** Phone and tablet captures (issue 174), beside reference/screens/mobile and narrow. */
@@ -52,6 +54,18 @@ export interface ReviewScene {
 }
 
 const at = 1_700_000_000_000;
+
+/** The account's model roles (issue 165): a local main model with a hosted fallback, a model for approvals. */
+export const REVIEW_ROLES = {
+  roles: {
+    main: [
+      { provider: "ollama", model: "llama3.2" },
+      { provider: "openai", model: "gpt-5.4-mini", thinking: "low" },
+    ],
+    approval: { provider: "openai", model: "gpt-5.4-mini" },
+  },
+  approvals: "automatic",
+} as const;
 
 export const REVIEW_BOTS: readonly PublicBot[] = [
   {
@@ -563,6 +577,23 @@ export const SCENES: readonly ReviewScene[] = [
     start: chatStart,
     // The dialog is already open on General. The Refresh button exists only on Models & keys.
     until: "button.secondary.small",
+  },
+  {
+    id: "settings-model-roles",
+    title: "Settings, model roles",
+    reference: null,
+    note: "Main model and fallbacks, the approval model, the computer-use model (issue 165).",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Models & keys" },
+      { kind: "wait", selector: "#model-roles" },
+      { kind: "scroll", selector: "#model-roles" },
+    ],
+    start: chatStart,
+    until: "#roles-auto",
   },
   {
     id: "settings-computer",

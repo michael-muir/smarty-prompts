@@ -5,6 +5,7 @@ import type { SearchResult } from "../../../server/src/search.ts";
 import type { UsageSummary } from "../../../server/src/usage.ts";
 import type {
   ApprovalDecision,
+  ApprovalMode,
   AvatarColor,
   AvatarShape,
   BotComputerStatus,
@@ -16,6 +17,7 @@ import type {
   ConnectorChange,
   Feedback,
   LocalStatus,
+  ModelRoles,
   NewBot,
   NewConnector,
   NewRoom,
@@ -46,8 +48,18 @@ export type BotPatch = Partial<
     avatar: { shape: AvatarShape; color: AvatarColor };
     /** Makes this bot the main one. */
     main: true;
+    /** The bot's own model roles over the account's (#165); null goes back to the account's. */
+    roles: Partial<ModelRoles> | null;
+    /** The bot's own approval mode; null goes back to the account's. */
+    approvals: ApprovalMode | null;
   }
 >;
+
+/** The account's model roles and approval mode (#165). */
+export interface AccountRoles {
+  roles: Partial<ModelRoles>;
+  approvals: ApprovalMode;
+}
 
 /** GET /usage. */
 export type UsageReport = UsageSummary;
@@ -327,6 +339,16 @@ export class GatewayClient {
   /** Whether the user's own computer is connected to this gateway, and which (#30). */
   localStatus(): Promise<LocalStatus> {
     return this.request("GET", "/local/status");
+  }
+
+  /** The account's model roles and approval mode (#165). */
+  modelRoles(): Promise<AccountRoles> {
+    return this.request("GET", "/models/roles");
+  }
+
+  /** Changes them; roles null clears them. Returns what's saved. */
+  setModelRoles(change: { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }): Promise<AccountRoles> {
+    return this.request("PUT", "/models/roles", change);
   }
 
   /** How long an idle computer waits before it sleeps (#29). */
