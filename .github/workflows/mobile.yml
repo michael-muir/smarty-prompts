@@ -86,6 +86,7 @@ jobs:
           path: |
             gateway.log
             maestro-debug
+          include-hidden-files: true
           retention-days: 7
 
   ios:
@@ -97,7 +98,7 @@ jobs:
       GATEWAY_TOKEN: maestro-launch-token
       MAESTRO_VERSION: 2.12.1
       # A cold CI simulator takes a while to start the XCTest driver.
-      MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "600000"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -143,4 +144,5 @@ jobs:
           path: |
             gateway.log
             maestro-debug
+          include-hidden-files: true
           retention-days: 7

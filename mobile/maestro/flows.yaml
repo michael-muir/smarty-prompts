@@ -19,7 +19,9 @@ appId: com.smartyprompts.app
     timeout: 30000
 
 # Chat with the fake bot.
-- tapOn: "Message Nova"
+# The message box (a WebView field has no text Maestro can match): the bottom of the screen.
+- tapOn:
+    point: "50%,94%"
 - inputText: "hello from the phone"
 - pressKey: Enter
 - extendedWaitUntil:
@@ -27,7 +29,9 @@ appId: com.smartyprompts.app
     timeout: 20000
 
 # An approval card, answered on the phone.
-- tapOn: "Message Nova"
+# The message box (a WebView field has no text Maestro can match): the bottom of the screen.
+- tapOn:
+    point: "50%,94%"
 - inputText: "/tool"
 - pressKey: Enter
 - tapOn:
