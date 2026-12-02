@@ -67,6 +67,24 @@ export const REVIEW_ROLES = {
   approvals: "automatic",
 } as const;
 
+/** Connected apps from more sources (issues 171-173): an OpenAPI source, a Composio app, Composio's key saved. */
+export const REVIEW_INTEGRATION_SOURCES = {
+  sources: ["builtin", "mcp", "openapi", "graphql", "composio"],
+  composio: { configured: true },
+  pipedream: { configured: false },
+} as const;
+export const REVIEW_INTEGRATION_CONNECTIONS = [
+  {
+    id: "billing",
+    provider: "openapi",
+    name: "Billing API",
+    url: "https://api.example.com/openapi.json",
+    tools: 12,
+    bots: null,
+  },
+  { id: "gh-work", provider: "composio", name: "GitHub (work)", app: "github", bots: ["smarty"] },
+] as const;
+
 export const REVIEW_BOTS: readonly PublicBot[] = [
   {
     id: "smarty",
@@ -609,6 +627,23 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: "#roles-auto",
+  },
+  {
+    id: "settings-integrations",
+    title: "Settings, more connected apps",
+    reference: null,
+    note: "APIs, the Composio and Pipedream catalogs, and which bots may use each connection (issues 171-173).",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Connected apps" },
+      { kind: "wait", selector: "#integrations" },
+      { kind: "scroll", selector: "#integrations" },
+    ],
+    start: chatStart,
+    until: "#integrations",
   },
   {
     id: "settings-computer",

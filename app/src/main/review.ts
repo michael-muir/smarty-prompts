@@ -15,6 +15,8 @@ import {
   REVIEW_BOTS,
   REVIEW_CATALOG,
   REVIEW_CONNECTORS,
+  REVIEW_INTEGRATION_CONNECTIONS,
+  REVIEW_INTEGRATION_SOURCES,
   REVIEW_MODELS,
   REVIEW_PROVIDERS,
   REVIEW_ROLES,
@@ -72,6 +74,10 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "botComputer") return { kind: "folder" };
   if (name === "listConnectors") return REVIEW_CONNECTORS;
   if (name === "modelRoles") return REVIEW_ROLES;
+  // Only the integrations scene shows them: elsewhere the section stays empty, so earlier captures don't change.
+  if (name === "integrationSources")
+    return scene.id === "settings-integrations" ? REVIEW_INTEGRATION_SOURCES : undefined;
+  if (name === "integrationConnections") return REVIEW_INTEGRATION_CONNECTIONS;
   if (name === "connectorCatalog") return REVIEW_CATALOG;
   if (name === "listVault") return REVIEW_VAULT;
   if (name === "listRooms") return REVIEW_ROOMS;

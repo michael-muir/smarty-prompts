@@ -1,6 +1,11 @@
 // The contract between the renderer and the main process: call names with their argument and result types,
 // stream events, and the checks main runs on everything the renderer sends.
-import type { BotPatch } from "../../../packages/client/src/gateway-client.ts";
+import type {
+  BotPatch,
+  IntegrationApp,
+  IntegrationSource,
+  PipedreamKeys,
+} from "../../../packages/client/src/gateway-client.ts";
 import {
   type CallName,
   type CallResult,
@@ -362,6 +367,40 @@ function isRoles(v: unknown): boolean {
   );
 }
 
+const INTEGRATION_SOURCES = ["builtin", "mcp", "openapi", "graphql", "composio", "pipedream"];
+const isIntegrationSource = (v: unknown): v is IntegrationSource => INTEGRATION_SOURCES.includes(v as string);
+const isHttpText = (v: unknown, max: number) => isString(v) && v.length <= max && /^https?:\/\//.test(v);
+
+/** An app to connect (#171-#173): the gateway checks it in full; here the shape and size. */
+function isIntegrationApp(v: unknown): v is IntegrationApp {
+  if (!isRecord(v)) return false;
+  if (v.provider === "composio" || v.provider === "pipedream") {
+    return isString(v.appId) && /^[A-Za-z0-9_.-]{1,100}$/.test(v.appId);
+  }
+  if (v.provider !== "openapi" && v.provider !== "graphql") return false;
+  const auth = v.auth;
+  return (
+    isHttpText(v.url, 2000) &&
+    (v.baseUrl === undefined || (v.provider === "openapi" && isHttpText(v.baseUrl, 2000))) &&
+    (v.secret === undefined || (isString(v.secret) && v.secret.length <= 4000)) &&
+    (auth === undefined ||
+      (isRecord(auth) &&
+        ["none", "bearer", "header", "query"].includes(auth.scheme as string) &&
+        (auth.name === undefined || (isString(auth.name) && /^[A-Za-z0-9_-]{1,64}$/.test(auth.name)))))
+  );
+}
+
+function isPipedreamKeys(v: unknown): v is PipedreamKeys {
+  if (!isRecord(v)) return false;
+  const text = (x: unknown) => isString(x) && x.trim() !== "" && x.length <= 500;
+  return (
+    text(v.clientId) &&
+    text(v.clientSecret) &&
+    text(v.projectId) &&
+    (v.environment === "development" || v.environment === "production")
+  );
+}
+
 /** A change to the account's roles (#165): the gateway checks the models; here the shape. */
 function isRolesChange(v: unknown): v is { roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode } {
   if (!isRecord(v) || !Object.keys(v).every((k) => k === "roles" || k === "approvals")) return false;
@@ -469,6 +508,21 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
   modelRoles: (a): a is [] => a.length === 0,
+  integrationSources: (a): a is [] => a.length === 0,
+  integrationCatalog: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,
+  integrationConnections: (a): a is [] => a.length === 0,
+  connectIntegration: (a): a is [IntegrationApp, string] =>
+    a.length === 2 && isIntegrationApp(a[0]) && isString(a[1]) && a[1].trim() !== "" && a[1].length <= 80,
+  removeIntegration: (a): a is [IntegrationSource, string] => a.length === 2 && isIntegrationSource(a[0]) && isId(a[1]),
+  setIntegrationBots: (a): a is [IntegrationSource, string, string[] | null] =>
+    a.length === 3 &&
+    isIntegrationSource(a[0]) &&
+    isId(a[1]) &&
+    (a[2] === null || (Array.isArray(a[2]) && a[2].length <= 200 && a[2].every(isId))),
+  setComposioKey: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].trim() !== "" && a[0].length <= 500,
+  setPipedreamKeys: (a): a is [PipedreamKeys] => a.length === 1 && isPipedreamKeys(a[0]),
+  removeIntegrationKey: (a): a is ["composio" | "pipedream"] =>
+    a.length === 1 && (a[0] === "composio" || a[0] === "pipedream"),
   setModelRoles: (a): a is [{ roles?: Partial<ModelRoles> | null; approvals?: ApprovalMode }] =>
     a.length === 1 && isRolesChange(a[0]),
   localStatus: (a): a is [] => a.length === 0,
