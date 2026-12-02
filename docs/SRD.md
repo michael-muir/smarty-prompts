@@ -142,3 +142,18 @@ External systems are all optional except the person's own devices.
 | P-IND-1…3 | FR-IND-1…3 |
 | P-QA-1…3 | VR-1…8 |
 | P-CARRY-1 | FR-GW-8, FR-AG-6 |
+
+## 7. Phase 8 requirements
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-MEM-1 | A memory store keeps `{id, botId \| "shared", text, source entry, createdAt, updatedAt}`; tools `remember`, `recall` (search), `forget`; relevant memories are added to a run's context within a size budget. | P-MEM-1 | T |
+| FR-MEM-2 | Routes to list, edit, delete, share and turn memory off per bot; every change is visible in Settings › Memory. | P-MEM-2 | T, C |
+| FR-MEM-3 | `remember` refuses text that matches the secret patterns used for redaction; memories never enter logs. | P-MEM-3, NFR-SEC-1 | T |
+| FR-LIB-1 | A library store per bot holds items `{id, kind: page\|doc\|file\|app, title, path, pinned, updatedAt}` backed by files in the bot's workspace; tools to create, update and list items. | P-LIB-1 | T |
+| FR-LIB-2 | Pages render in a sandboxed frame (no access to the app, strict CSP, no network unless the page is an approved app); share links need a signed-in session on the same gateway; public links are off unless enabled. | P-LIB-2, NFR-SEC-4 | T, C |
+| FR-SKL-1 | Skills live in `DATA_DIR/skills/<slug>/SKILL.md` (plus optional files); tools `list_skills`, `read_skill`, `save_skill`; skill names and summaries are offered to every run; the person can edit and delete them. | P-SKL-1 | T |
+| FR-TSK-1 | Tasks and to-dos are entries with state (open, done, cancelled) per bot; tools to add, update and finish them; `task-changed` events reach every client. | P-TSK-1 | T |
+| FR-TSK-2 | A subagent is a child run with its own goal, a subset of the parent's tools and the same approval policy; it reports a summary back as a transcript entry; Stop on the parent stops its children. | P-TSK-2, FR-AG-8 | T |
+| FR-TCH-1 | Desktop recording captures the screen (and optionally the person's narration) with a visible indicator; frames are sampled and described by the computer-use (vision) model into steps; the draft skill is shown for review before `save_skill`. | P-TCH-1 | T, C |
+| FR-TCH-2 | Recordings are stored only in a temp folder and deleted after save or cancel; nothing is uploaded except frames sent to the chosen model, which the person is told about before recording. | P-TCH-2, P-IND-1 | T |
