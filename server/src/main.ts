@@ -49,6 +49,10 @@ import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { ComputerStatus } from "./types.ts";
 import { VaultStore } from "./vault/store.ts";
+import { localSpeech } from "./voice/local.ts";
+import { openAISpeech } from "./voice/openai.ts";
+import { VoiceSettingsStore } from "./voice/settings.ts";
+import { OPENAI_VOICE_SECRET, type SpeechProvider, type SpeechProviderId } from "./voice/types.ts";
 
 // An installed app runs the gateway on its own Node (#46); nothing the gateway starts should inherit that switch.
 delete process.env.ELECTRON_RUN_AS_NODE;
@@ -218,6 +222,19 @@ const allowedOrigins = (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
   .map((o) => o.trim())
   .filter(Boolean);
 // The screen gateway (#167): live views and Take control go through it, by capability, to the containers' desktops.
+// Voice (#36): local speech engines by default; the hosted one only once its key is saved.
+const voiceSettings = new VoiceSettingsStore(dataDir);
+const voice = {
+  settings: voiceSettings,
+  secrets: secretStore,
+  providers: new Map<SpeechProviderId, SpeechProvider>([
+    [
+      "local",
+      localSpeech({ whisperUrl: () => voiceSettings.get().whisperUrl, piperUrl: () => voiceSettings.get().piperUrl }),
+    ],
+    ["openai", openAISpeech({ key: () => secretStore.get(OPENAI_VOICE_SECRET) })],
+  ]),
+};
 const leases = new ControlLeases();
 // A container bot's runs get its screen and browser (#167, #169); Take control pauses the bot's actions.
 if (containers) {
@@ -269,6 +286,7 @@ const server = createHttpServer({
   ...(webDir ? { webDir } : {}),
   auth,
   pushSecrets: secretStore,
+  voice,
   ...(publicUrl ? { publicUrl } : {}),
   // A background gateway has no IPC channel: the app asks over HTTP, with its launch token (issue 161).
   onShutdown: () => shutdown("asked by the app over HTTP"),

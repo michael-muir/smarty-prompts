@@ -165,6 +165,9 @@ import {
 } from "./types.ts";
 import { summarizeUsage, USAGE_PERIODS } from "./usage.ts";
 import { VaultError, type VaultStore } from "./vault/store.ts";
+import { type VoiceRouteDeps, voiceRoute } from "./voice/routes.ts";
+import { parseBotVoice } from "./voice/settings.ts";
+import { MAX_AUDIO_BYTES } from "./voice/types.ts";
 import { apiPath, serveWeb } from "./web-static.ts";
 
 const MAX_BODY = 1_000_000;
@@ -209,6 +212,8 @@ export interface HttpDeps {
   screen?: { gateway: ScreenGateway; leases: ControlLeases };
   /** Where APNs and FCM credentials are kept (#177). */
   pushSecrets?: SecretStore;
+  /** Voice (#36): settings, speech providers and the secret store for the hosted key. */
+  voice?: Omit<VoiceRouteDeps, "bot" | "send">;
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
   /** Account-level model roles and approval mode (#165). */
@@ -386,6 +391,47 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     return send(res, r.status, r.body);
   }
   if (parts[0] === "push") return handlePushSettings(req, res, parts, method, d);
+  // Voice (#36): /voice/…, and a voice turn at /bots/:id/voice.
+  const voiceTurn = parts[0] === "bots" && parts[2] === "voice" && parts.length === 3 && parts[1];
+  if (parts[0] === "voice" || voiceTurn) {
+    if (!d.voice) return send(res, 404, { error: "Voice isn't available here." });
+    const r = await voiceRoute(
+      {
+        ...d.voice,
+        bot: (id) => d.bots.get(id),
+        send: async (botId, text) => {
+          const { entry, done } = await d.gateway.sendMessage(botId, text);
+          done.catch((err: unknown) => console.error(`${botId}'s voice turn failed:`, err));
+          return { entryId: entry.id };
+        },
+      },
+      method,
+      voiceTurn ? ["turn", voiceTurn] : parts.slice(1),
+      url.searchParams,
+      { json: () => readJson(req), audio: () => readAudio(req) },
+      AbortSignal.timeout(120_000),
+    ).catch((err: unknown) => {
+      if (err instanceof BotBusyError) return { status: 409, body: { error: err.message } };
+      if (err instanceof AudioError) return { status: err.status, body: { error: err.message } };
+      throw err;
+    });
+    if (!r) return send(res, 404, { error: "Not found" });
+    if ("stream" in r) {
+      res.writeHead(200, { "content-type": r.contentType, "cache-control": "no-store" });
+      // Streamed through as it comes, so playback can start before the engine finishes.
+      for await (const chunk of r.stream) {
+        if (res.destroyed) break;
+        res.write(chunk);
+      }
+      res.end();
+      return;
+    }
+    if (r.status === 204) {
+      res.writeHead(204).end();
+      return;
+    }
+    return send(res, r.status, r.body);
+  }
   if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
     const q = url.searchParams.get("q") ?? "";
@@ -497,6 +543,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       const roles = body.roles === null ? {} : parseRoles(body.roles);
       if (typeof roles === "string") return send(res, 400, { error: roles });
       patch.roles = Object.keys(roles).length ? roles : undefined;
+    }
+    if (body.voice !== undefined) {
+      const voice = parseBotVoice(body.voice);
+      if (typeof voice === "string") return send(res, 400, { error: voice });
+      patch.voice = voice && Object.keys(voice).length ? voice : undefined;
     }
     if (body.approvals !== undefined) {
       if (body.approvals !== null && !isApprovalMode(body.approvals)) {
@@ -905,7 +956,13 @@ export function refuseForeignRequest(
     method === "PUT" &&
     /^\/local\/files\//.test(apiPath(new URL(req.url ?? "/", "http://localhost").pathname)) &&
     type === "application/octet-stream";
-  if (MUTATING.has(method) && hasBody && !type.startsWith("application/json") && !fileUpload) {
+  // Recorded speech (#36): like an upload, audio/* isn't a type a web page can send without asking first.
+  const route = apiPath(new URL(req.url ?? "/", "http://localhost").pathname);
+  const audioUpload =
+    method === "POST" &&
+    /^audio\//.test(type) &&
+    (route === "/voice/transcribe" || /^\/bots\/[^/]+\/voice$/.test(route));
+  if (MUTATING.has(method) && hasBody && !type.startsWith("application/json") && !fileUpload && !audioUpload) {
     return "Send JSON (content-type: application/json)";
   }
   return undefined;
@@ -1815,4 +1872,30 @@ async function handlePushSettings(
     }
   }
   return send(res, 404, { error: "Not found" });
+}
+
+class AudioError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** A request body of audio (#36): its type from the header, at most MAX_AUDIO_BYTES. */
+async function readAudio(req: IncomingMessage): Promise<{ data: Uint8Array; mimeType: string }> {
+  const mimeType =
+    String(req.headers["content-type"] ?? "")
+      .split(";")[0]
+      ?.trim() ?? "";
+  if (!/^audio\/[\w.+-]+$/.test(mimeType)) throw new AudioError("Send the audio with an audio/... content type.", 415);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > MAX_AUDIO_BYTES) throw new AudioError("The audio is too long.", 413);
+    chunks.push(c as Buffer);
+  }
+  if (!size) throw new AudioError("There's no audio in the request.", 400);
+  return { data: new Uint8Array(Buffer.concat(chunks)), mimeType };
 }
