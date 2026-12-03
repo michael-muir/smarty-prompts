@@ -1,0 +1,85 @@
+# The server image (#287) on pull requests that change what goes into it: built natively on amd64 and arm64 (never
+# pushed), started through the Compose file that install.sh sets up, and checked for a healthy /api/v1 answer.
+# install.sh is checked by ShellCheck. release.yml publishes the image on a tag.
+name: gateway-image
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/gateway-image.yml"
+      - ".dockerignore"
+      - "infra/**"
+      - "server/Dockerfile"
+      - "server/package.json"
+      - "server/package-lock.json"
+      - "server/src/main.ts"
+      - "server/src/http.ts"
+      - "server/src/web-static.ts"
+      - "web/**"
+      - "packages/**"
+      - "package.json"
+      - "package-lock.json"
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck --shell=sh infra/compose/install.sh
+
+  image:
+    name: Image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, machine: x86_64, runner: ubuntu-latest }
+          - { arch: arm64, machine: aarch64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -f server/Dockerfile -t ghcr.io/michael-muir/smarty-prompts:ci .
+      - name: Install with install.sh (files only), twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/smarty"
+          export SMARTY_DIR="$dir" SMARTY_VERSION=ci SMARTY_NO_START=1
+          export SMARTY_COMPOSE_FILE="$PWD/infra/compose/compose.yaml"
+          sh infra/compose/install.sh
+          grep -Eq '^GATEWAY_TOKEN=[0-9a-f]{64}$' "$dir/.env"
+          [ "$(stat -c %a "$dir/.env")" = "600" ]
+          before=$(sha256sum "$dir/.env")
+          sh infra/compose/install.sh
+          [ "$before" = "$(sha256sum "$dir/.env")" ] || { echo "install.sh changed an existing .env"; exit 1; }
+      - name: Start and check health
+        shell: bash
+        working-directory: ${{ runner.temp }}/smarty
+        run: |
+          set -euo pipefail
+          docker compose up -d --pull never --wait --wait-timeout 90
+          token=$(sed -n 's/^GATEWAY_TOKEN=//p' .env)
+          curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8787/api/v1/health | grep -q '"ok":true'
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/v1/bots)
+          [ "$code" = "401" ] || { echo "Expected 401 without a token, got $code"; exit 1; }
+          curl -fsS http://127.0.0.1:8787/ | grep -qi '<html'
+          [ "$(docker compose exec -T gateway id -u)" != "0" ] || { echo "The gateway runs as root"; exit 1; }
+          [ "$(docker compose exec -T gateway uname -m)" = "${{ matrix.machine }}" ]
+      - name: Logs
+        if: always()
+        working-directory: ${{ runner.temp }}/smarty
+        run: docker compose logs || true
