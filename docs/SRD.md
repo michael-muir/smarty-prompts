@@ -157,3 +157,21 @@ External systems are all optional except the person's own devices.
 | FR-TSK-2 | A subagent is a child run with its own goal, a subset of the parent's tools and the same approval policy; it reports a summary back as a transcript entry; Stop on the parent stops its children. | P-TSK-2, FR-AG-8 | T |
 | FR-TCH-1 | Desktop recording captures the screen (and optionally the person's narration) with a visible indicator; frames are sampled and described by the computer-use (vision) model into steps; the draft skill is shown for review before `save_skill`. | P-TCH-1 | T, C |
 | FR-TCH-2 | Recordings are stored only in a temp folder and deleted after save or cancel; nothing is uploaded except frames sent to the chosen model, which the person is told about before recording. | P-TCH-2, P-IND-1 | T |
+
+## 8. Phase 9 requirements
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-EML-1 | A mailbox store keeps `{id, ownerId, kind: imap\|gmail\|outlook, address, secretRef}`; IMAP uses TLS only; Gmail and Outlook use the connector OAuth tokens. Adding a mailbox checks the sign-in. | P-EML-1, P-EML-3 | T |
+| FR-EML-2 | `RoutineTrigger` gains `"email"`. A routine's email trigger holds `{mailboxId, from[], subjectContains?}`; `from` is required (no trigger fires for any sender). The watcher uses IMAP IDLE where offered, else polls every 2 minutes, and takes an `AbortSignal`. | P-EML-1 | T |
+| FR-EML-3 | Each email fires once: dedupe by `Message-ID` per routine, kept 30 days. A mailbox fires at most 20 runs an hour; the rest are skipped and shown in the routine's history. Mail missed while the app was closed fires once on open, as with schedules. | P-EML-2 | T |
+| FR-EML-4 | The run gets the email as a fenced, labelled untrusted block (sender, subject, date, text body cut to 20 kB, attachment names and sizes). Attachments are saved to the workspace only when the trigger says so. | P-EML-2, NFR-SEC-2 | T |
+| FR-EML-5 | Mailbox passwords and tokens are stored in the vault/keychain, redacted from logs and errors, and never passed to the model. | P-EML-3, NFR-SEC-1 | T |
+| FR-TEAM-1 | Accounts gain `role: owner\|admin\|member`. Invites are single-use links (256-bit token stored hashed, 7-day expiry, revocable) that create an account. Owners and admins invite and remove people; only the owner changes roles. | P-TEAM-1 | T |
+| FR-TEAM-2 | Bots, bot computers, routines and library items have `ownerId` and `visibility: private\|team`. Every route and event stream checks access in one place (`server/src/auth/access.ts`); a person never receives entries of a bot they can't see. Existing data migrates to the first owner. | P-TEAM-2 | T |
+| FR-TEAM-3 | Transcript user entries carry `authorId`; approval cards go to the person who started the run (admins can answer for shared bots). Group chats list members and show names. | P-TEAM-3 | T, C |
+| FR-TEAM-4 | Memory, vault entries, connector accounts and mailboxes are keyed by person. A run uses the memory and secrets of the person who started it; a routine uses its owner's. | P-TEAM-4, NFR-SEC-1 | T |
+| FR-HOST-1 | Release builds push `ghcr.io/michael-muir/smarty-prompts` for `linux/amd64` and `linux/arm64`, tagged with the version and `latest`; `infra/compose/compose.yaml` and `install.sh` create `.env` with random secrets, keep an existing one, and start the gateway with web clients. | P-HOST-1 | T, C |
+| FR-HOST-2 | `docs/self-host.md`: requirements, install, update, HTTPS with Caddy, backups of `DATA_DIR`, connecting apps. | P-HOST-2 | C |
+| FR-INT-1 | Google and Microsoft connectors use OAuth 2.0 with PKCE and the person's own client ID; tokens in the vault; tools for mail (search, read, draft, send with approval), calendar (list, create with approval) and files (search, read). Tests use emulators. | P-INT-1 | T |
+| FR-INT-2 | The catalog merges hosted MCP, Composio and Pipedream entries into one searchable list with filters and dedupes by app. | P-INT-2 | T, C |
