@@ -3,7 +3,7 @@
 import type { PushKind, PushPayload, PushSender } from "./types.ts";
 
 export interface PushRegistrations {
-  pushTargets(): { deviceId: string; kind: PushKind; target: string }[];
+  pushTargets(): { deviceId: string; kind: PushKind; target: string; accountId?: string | undefined }[];
   clearPush(deviceId: string): void;
 }
 
@@ -11,10 +11,17 @@ export class PushNotifier {
   private readonly senders: Map<PushKind, PushSender>;
   private readonly registrations: PushRegistrations;
   private readonly inFlight = new Set<Promise<void>>();
+  /** On a team (#285), whether a device's person may hear about a bot; everyone in local mode. */
+  private readonly reaches: (accountId: string | undefined, botId: string) => boolean;
 
-  constructor(registrations: PushRegistrations, senders: readonly PushSender[]) {
+  constructor(
+    registrations: PushRegistrations,
+    senders: readonly PushSender[],
+    reaches: (accountId: string | undefined, botId: string) => boolean = () => true,
+  ) {
     this.registrations = registrations;
     this.senders = new Map(senders.map((s) => [s.kind, s]));
+    this.reaches = reaches;
   }
 
   /** Starts sending; returns at once. */
@@ -40,19 +47,21 @@ export class PushNotifier {
       return;
     }
     await Promise.all(
-      targets.map(async (t) => {
-        const sender = this.senders.get(t.kind);
-        try {
-          if (!sender?.enabled()) return;
-          const r = await sender.send(t.target, payload, AbortSignal.timeout(15_000));
-          if (r.ok) return;
-          // The target itself is never logged: it's an address for this person's device.
-          if (r.gone) this.registrations.clearPush(t.deviceId);
-          else console.warn(`push via ${t.kind} failed: ${r.error}`);
-        } catch (err) {
-          console.warn(`push via ${t.kind} failed`, err instanceof Error ? err.message : err);
-        }
-      }),
+      targets
+        .filter((t) => this.reaches(t.accountId, payload.botId))
+        .map(async (t) => {
+          const sender = this.senders.get(t.kind);
+          try {
+            if (!sender?.enabled()) return;
+            const r = await sender.send(t.target, payload, AbortSignal.timeout(15_000));
+            if (r.ok) return;
+            // The target itself is never logged: it's an address for this person's device.
+            if (r.gone) this.registrations.clearPush(t.deviceId);
+            else console.warn(`push via ${t.kind} failed: ${r.error}`);
+          } catch (err) {
+            console.warn(`push via ${t.kind} failed`, err instanceof Error ? err.message : err);
+          }
+        }),
     );
   }
 }

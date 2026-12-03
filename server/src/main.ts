@@ -70,6 +70,8 @@ import { SkillStore } from "./skills/store.ts";
 import { TaskStore } from "./tasks/store.ts";
 import { teachModel } from "./teach/model.ts";
 import { storeSkillSaver } from "./teach/saver.ts";
+import { teamInfo } from "./teams/info.ts";
+import { dataOwner, mailboxKey, owns } from "./teams/owner.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { Bot, ComputerStatus } from "./types.ts";
 import { VaultStore } from "./vault/store.ts";
@@ -207,11 +209,16 @@ const skills = new SkillStore(dataDir);
 gateway.useSkills(skills);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
 gateway.usePush(
-  new PushNotifier(auth, [
-    ntfySender,
-    apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
-    fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
-  ]),
+  new PushNotifier(
+    auth,
+    [
+      ntfySender,
+      apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
+      fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
+    ],
+    // A device is told only about bots its person can see (#285). A device with no account is local mode.
+    (accountId, botId) => accountId === undefined || teamInfo(auth).seesBot(accountId, botId),
+  ),
 );
 // Account-level model roles and approval mode (#165).
 const modelRoles = new RolesStore(dataDir);
@@ -303,20 +310,30 @@ const mail: MailDeps = {
       throw new MailError("signin", "The Google account's sign-in has expired. Sign in again in Connected apps.");
     }
   },
-  hasConnector: (id) => googleMail(id) || connectorStore.get(id) !== undefined,
+  // A mailbox reads mail through its owner's own connection only (#285). Google connections are a gateway setting,
+  // so they're the team owner's (mailbox key "owner"); a connected app is its person's.
+  hasConnector: (id, ownerId) => {
+    const c = connectorStore.get(id);
+    if (ownerId === "owner")
+      return googleMail(id) || (c !== undefined && owns(dataOwner(undefined, auth.ownerId()), c.personId));
+    return c?.personId === ownerId;
+  },
   gmailBase: (process.env.GOOGLE_API_BASE ? googleUrlsAt(process.env.GOOGLE_API_BASE) : GOOGLE_URLS).api.replace(
     /\/+$/,
     "",
   ),
 };
-// Email triggers (#281): routines name the owner's mailboxes (one person until #285), and a watcher per mailbox in
-// use starts them.
-routines.useMailboxes((id) => mail.store.get("owner", id) !== undefined);
-gateway.useRoutines(routines, () => mail.store.list("owner"));
+// Email triggers (#281): a watcher per mailbox in use starts the routines that name it. On a team (#285) a routine
+// runs as its owner and reads only that person's mailboxes; the routes check a new trigger's mailbox is the caller's.
+const team = teamInfo(auth);
+const mailboxesOf = (personId: string | undefined) => mailboxKey(dataOwner(personId, auth.ownerId()));
+routines.useMailboxes((id) => mail.store.byId(id) !== undefined);
+gateway.useRoutines(routines, (personId) => mail.store.list(mailboxesOf(personId)));
 const emailWatcher = new EmailWatcher({
   routines,
   mail,
   log: new EmailLog(join(dataDir, "gateway.db")),
+  ownerKey: (routine) => mailboxesOf(team.routineOwner(routine.id, routine.botId)),
   run: (routine, opts) => {
     try {
       const { done } = gateway.runRoutine(routine, "email", opts);
@@ -328,6 +345,8 @@ const emailWatcher = new EmailWatcher({
     }
   },
 });
+// Teams (#285): whose memory, vault and apps a run uses, and who routines run as.
+gateway.useTeam(team);
 // Group chats (#37).
 gateway.useRooms(new RoomStore(dataDir));
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).

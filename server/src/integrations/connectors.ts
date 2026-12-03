@@ -3,6 +3,7 @@
 import type { ConnectorHub } from "../connectors/hub.ts";
 import { type ConnectorStore, permissionFor } from "../connectors/store.ts";
 import { CATALOG } from "../connectors/tools.ts";
+import type { DataOwner } from "../teams/owner.ts";
 import type { CatalogEntry, Connector } from "../types.ts";
 import type {
   AccountLabel,
@@ -32,7 +33,7 @@ export class ConnectorIntegrations implements IntegrationProvider {
   private readonly entries: readonly CatalogEntry[];
   readonly catalog?: (query: CatalogQuery, signal: AbortSignal) => Promise<CatalogApp[]>;
   /** The hub prepares builtin and MCP connectors together, so only builtin offers it: nothing appears twice. */
-  readonly prepare?: (botId: string, signal: AbortSignal) => Promise<RunPrepared>;
+  readonly prepare?: (botId: string, signal: AbortSignal, owner?: DataOwner) => Promise<RunPrepared>;
 
   constructor(id: "builtin" | "mcp", deps: Deps) {
     this.id = id;
@@ -41,7 +42,7 @@ export class ConnectorIntegrations implements IntegrationProvider {
     this.entries = deps.catalog ?? CATALOG;
     if (id === "builtin") {
       this.catalog = async (query, signal) => this.list(query, signal);
-      this.prepare = (botId, signal) => this.hub.prepare(botId, signal);
+      this.prepare = (botId, signal, owner) => this.hub.prepare(botId, signal, undefined, owner);
     }
   }
 

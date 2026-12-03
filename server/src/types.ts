@@ -28,7 +28,15 @@ export type EntryBody =
    * clientNonce: echoed from the sender, so a client can match its pending copy to this entry. `from`: sent by
    * another bot (#131), not the user. `routine`: started by one of the bot's routines (#33), not typed by the user.
    */
-  | { kind: "user_message"; text: string; clientNonce?: string; from?: MessageSender; routine?: RoutineMark }
+  | {
+      kind: "user_message";
+      text: string;
+      clientNonce?: string;
+      from?: MessageSender;
+      routine?: RoutineMark;
+      /** Who sent it, on a gateway with a team (#285): their account id. */
+      authorId?: string;
+    }
   | { kind: "assistant_text"; text: string; streaming: boolean }
   | { kind: "status"; label: string; tool: string; state: "running" | "done" | "failed" }
   | {
@@ -735,6 +743,8 @@ export interface RoutineToolOpts {
 export interface Memory {
   id: string;
   botId: string;
+  /** Whose memory it is on a team (#285); none: the team owner's (saved before teams) or local mode. */
+  personId?: string;
   text: string;
   /** The run that saved it, or "settings" for an edit by the person. */
   source?: string;
@@ -814,6 +824,8 @@ export type ConnectorTransport =
 
 export interface Connector {
   id: string;
+  /** Whose connected app it is on a team (#285); none: the team owner's (added before teams) or local mode. */
+  personId?: string;
   name: string;
   /** A catalog entry's id, when it was added from the catalog. */
   catalogId?: string;
@@ -915,6 +927,8 @@ export interface VaultAddress {
  */
 export interface VaultItem {
   id: string;
+  /** Whose item it is on a team (#285); none: the team owner's (saved before teams) or local mode. */
+  personId?: string;
   kind: VaultKind;
   title: string;
   createdAt: number;

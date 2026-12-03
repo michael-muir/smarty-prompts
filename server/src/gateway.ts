@@ -28,6 +28,7 @@ import { BotSecrets, MAX_SECRET_LENGTH, MemorySecretStore, SecretStoreUnavailabl
 import type { SkillStore } from "./skills/store.ts";
 import type { TaskStore } from "./tasks/store.ts";
 import { withSubagents } from "./tasks/subagents.ts";
+import { type DataOwner, dataOwner } from "./teams/owner.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type AgentProvider,
@@ -198,6 +199,18 @@ interface RoomRun {
   queue: { botId: string; ask: string }[];
   handoffs: number;
   current?: string;
+  /** Who sent the message the bots are answering (#285): its turns use their memory and secrets. */
+  personId?: string;
+}
+
+/** What the gateway asks about the team (#285); absent in local mode. */
+export interface TeamInfo {
+  /** The team owner's account id, once there are accounts. */
+  ownerId(): string | undefined;
+  /** Who a routine runs as: its owner. */
+  routineOwner(routineId: string, botId: string): string | undefined;
+  /** Whether the person (undefined: the team's owner) can see a bot. */
+  seesBot(personId: string | undefined, botId: string): boolean;
 }
 
 /** What a bot in a room is told about rooms, with its instructions. */
@@ -223,7 +236,7 @@ export class Gateway {
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
   /** The connected mailboxes, for email triggers set from chat (#281). */
-  private mailboxes: (() => readonly MailboxRef[]) | undefined;
+  private mailboxes: ((personId: string | undefined) => readonly MailboxRef[]) | undefined;
   private library: LibraryStore | undefined;
   private memory: MemoryStore | undefined;
   private skills: SkillStore | undefined;
@@ -240,6 +253,9 @@ export class Gateway {
   /** Every source of connected apps a run gets tools from (#171-#173), or just the connector hub. */
   private connectors: Pick<ConnectorHub, "prepare"> | undefined;
   private vault: VaultStore | undefined;
+  private team: TeamInfo | undefined;
+  /** Who started each run that is going (#285). */
+  private readonly starters = new Map<string, string | undefined>();
   private rooms: RoomStore | undefined;
   /** Rooms answering now (#37): one user message's queue of turns each. */
   private readonly roomRuns = new Map<string, RoomRun>();
@@ -273,6 +289,11 @@ export class Gateway {
   /** Connected apps (#34): each run gets the tools of the bot's apps that are ready. */
   useConnectors(hub: Pick<ConnectorHub, "prepare">): void {
     this.connectors = hub;
+  }
+
+  /** The team (#285): whose data a run uses, who routines run as, and which bots a run's peers tools show. */
+  useTeam(team: TeamInfo): void {
+    this.team = team;
   }
 
   /** The vault (#35): loop and Claude runs get its tools; a deleted bot loses its standing grants. */
@@ -319,7 +340,7 @@ export class Gateway {
   }
 
   /** Routines (#33): bots get the tools for theirs, and a deleted bot's go with it. */
-  useRoutines(store: RoutineStore, mailboxes?: () => readonly MailboxRef[]): void {
+  useRoutines(store: RoutineStore, mailboxes?: (personId: string | undefined) => readonly MailboxRef[]): void {
     this.routines = store;
     this.mailboxes = mailboxes;
   }
@@ -345,15 +366,21 @@ export class Gateway {
       : {};
   }
 
-  private memoryFor(botId: string, runId: string): Pick<RunRequest, "memory"> {
-    const memory = this.memory?.access(botId, runId, () =>
-      this.secrets.all(botId, this.bots.get(botId)?.secretNames ?? []),
+  private memoryFor(botId: string, runId: string, owner: DataOwner): Pick<RunRequest, "memory"> {
+    const memory = this.memory?.access(
+      botId,
+      runId,
+      () => this.secrets.all(botId, this.bots.get(botId)?.secretNames ?? []),
+      owner,
     );
     return memory ? { memory } : {};
   }
 
-  private routinesFor(botId: string): { routines?: RoutineAccess } {
-    return this.routines ? { routines: routineAccess(this.routines, botId, this.mailboxes) } : {};
+  /** A run's routine tools; the mailboxes they can name are the run's starter's (#285). */
+  private routinesFor(botId: string, personId: string | undefined): { routines?: RoutineAccess } {
+    const list = this.mailboxes;
+    const mailboxes = list ? () => list(personId) : undefined;
+    return this.routines ? { routines: routineAccess(this.routines, botId, mailboxes) } : {};
   }
 
   /**
@@ -387,6 +414,8 @@ export class Gateway {
     let text = data === undefined ? routine.prompt : `${routine.prompt}\n\nWebhook data:\n${fenced(data)}`;
     if (email) text = `${text}\n\nEmail:\n${email.block}`;
     const runId = randomUUID();
+    // A routine runs as its owner (#285), with their memory, vault and connected apps.
+    const personId = this.team?.routineOwner(routine.id, routine.botId);
     const done = this.launch(
       bot,
       provider,
@@ -400,6 +429,7 @@ export class Gateway {
         ...(routine.roles ? { roles: routine.roles } : {}),
         fromRoutine: true,
         ...(files?.length ? { files } : {}),
+        ...(personId ? { personId } : {}),
       },
       () => {
         this.store.append(
@@ -408,6 +438,7 @@ export class Gateway {
             kind: "user_message",
             text,
             routine: { id: routine.id, name: routine.name, trigger, ...(late ? { late } : {}) },
+            ...(personId ? { authorId: personId } : {}),
           },
           { runId },
         );
@@ -538,6 +569,8 @@ export class Gateway {
     clientNonce?: string,
     threadId?: string,
     cardKinds: readonly CardKind[] = [],
+    /** Who sent it on a team (#285): the run uses their memory, vault and connected apps. */
+    authorId?: string,
   ): Promise<{ entry: TranscriptEntry; done: Promise<void> }> {
     const bot = this.bots.get(botId);
     if (!bot) throw new BotNotFoundError(`Unknown bot ${botId}`);
@@ -554,13 +587,20 @@ export class Gateway {
 
     const runId = randomUUID();
     let entry: TranscriptEntry | undefined;
-    const done = this.launch(bot, provider, prompt, { runId, threadId, session, cardKinds: [...cardKinds] }, () => {
-      entry = this.store.append(
-        botId,
-        { kind: "user_message", text, ...(clientNonce ? { clientNonce } : {}) },
-        { runId, threadId },
-      );
-    });
+    const by = authorId ? { personId: authorId } : {};
+    const done = this.launch(
+      bot,
+      provider,
+      prompt,
+      { runId, threadId, session, cardKinds: [...cardKinds], ...by },
+      () => {
+        entry = this.store.append(
+          botId,
+          { kind: "user_message", text, ...(clientNonce ? { clientNonce } : {}), ...(authorId ? { authorId } : {}) },
+          { runId, threadId },
+        );
+      },
+    );
     if (!entry) throw new Error("The message wasn't recorded.");
     return { entry, done };
   }
@@ -632,6 +672,7 @@ export class Gateway {
     text: string,
     clientNonce?: string,
     cardKinds: readonly CardKind[] = [],
+    authorId?: string,
   ): { entry: TranscriptEntry; done: Promise<void> } {
     const store = this.roomStore();
     const room = store.get(roomId);
@@ -653,7 +694,12 @@ export class Gateway {
             "with hand_off."
           : "The user asked you by name. Answer their last message.",
     }));
-    const run: RoomRun = { controller: new AbortController(), queue, handoffs: 0 };
+    const run: RoomRun = {
+      controller: new AbortController(),
+      queue,
+      handoffs: 0,
+      ...(authorId ? { personId: authorId } : {}),
+    };
     this.roomRuns.set(roomId, run);
     let entry: TranscriptEntry;
     try {
@@ -661,6 +707,7 @@ export class Gateway {
         kind: "user_message",
         text,
         ...(clientNonce ? { clientNonce } : {}),
+        ...(authorId ? { authorId } : {}),
       });
     } catch (err) {
       this.roomRuns.delete(roomId);
@@ -741,6 +788,7 @@ export class Gateway {
             threadId: undefined,
             session: this.rooms?.session(roomId, bot.id) ?? {},
             cardKinds,
+            ...(run.personId ? { personId: run.personId } : {}),
             room: {
               roomId,
               access,
@@ -799,24 +847,30 @@ export class Gateway {
     return { ok: true, text: `${to.name} will answer after you. Finish your turn briefly.` };
   }
 
-  /** A run's view of the user's other bots (#131). */
-  private peersFor(selfId: string, hop: number, cardKinds: readonly CardKind[]): PeerAccess {
+  /** A run's view of the user's other bots (#131): on a team, only those its starter can see (#285). */
+  private peersFor(
+    selfId: string,
+    hop: number,
+    cardKinds: readonly CardKind[],
+    personId: string | undefined,
+  ): PeerAccess {
+    const visible = () => this.bots.list().filter((b) => this.team?.seesBot(personId, b.id) ?? true);
     return {
       list: () =>
         statusList(
-          this.bots.list(),
+          visible(),
           selfId,
           this.bots.mainId(),
           (b) => stateFromTranscript(this.store.list(b.id), this.active.has(b.id)),
           Date.now(),
         ),
       read: (ref, turns) => {
-        const bots = this.bots.list();
+        const bots = visible();
         const bot = findBot(bots, ref);
         if (!bot) return { ok: false, text: unknownBot(ref, bots) };
         return { ok: true, text: chatText(bot.name, this.store.list(bot.id), turns) };
       },
-      message: (ref, text, opts) => this.messageFromBot(selfId, ref, text, hop, cardKinds, opts),
+      message: (ref, text, opts) => this.messageFromBot(selfId, ref, text, hop, cardKinds, opts, personId),
     };
   }
 
@@ -832,8 +886,9 @@ export class Gateway {
     hop: number,
     cardKinds: readonly CardKind[],
     { wait, signal }: { wait: boolean; signal: AbortSignal },
+    personId?: string,
   ): Promise<{ ok: boolean; text: string }> {
-    const bots = this.bots.list();
+    const bots = this.bots.list().filter((b) => this.team?.seesBot(personId, b.id) ?? true);
     const to = findBot(bots, ref);
     if (!to) return { ok: false, text: unknownBot(ref, bots) };
     if (to.id === senderId) return { ok: false, text: "You can't message yourself." };
@@ -862,7 +917,14 @@ export class Gateway {
         to,
         provider,
         peerPrompt(sender.name, text),
-        { runId, threadId: undefined, session: mainSession(to), cardKinds: [...cardKinds], hop: hop + 1 },
+        {
+          runId,
+          threadId: undefined,
+          session: mainSession(to),
+          cardKinds: [...cardKinds],
+          hop: hop + 1,
+          ...(personId ? { personId } : {}),
+        },
         () => {
           this.store.append(
             to.id,
@@ -932,7 +994,15 @@ export class Gateway {
       bot,
       provider,
       prompt,
-      { runId: randomUUID(), threadId: cut.threadId, session, cardKinds: [...cardKinds], resumes: runId },
+      {
+        runId: randomUUID(),
+        threadId: cut.threadId,
+        session,
+        cardKinds: [...cardKinds],
+        resumes: runId,
+        // The resumed run is still the original sender's (#285).
+        ...(asked?.body.kind === "user_message" && asked.body.authorId ? { personId: asked.body.authorId } : {}),
+      },
       () => {},
     );
     return { done };
@@ -1379,6 +1449,7 @@ export class Gateway {
       roles: routineRoles,
       fromRoutine,
       files,
+      personId,
     }: {
       runId: string;
       threadId: string | undefined;
@@ -1395,9 +1466,58 @@ export class Gateway {
       fromRoutine?: true;
       /** Written to the workspace before the run starts (#281). */
       files?: readonly RunFile[];
+      /** Who started it on a team (#285): whose memory, vault and connected apps it uses, and who answers its cards. */
+      personId?: string;
     },
   ): Promise<void> {
     const logId = room ? roomLog(room.roomId) : bot.id;
+    const owner = dataOwner(personId, this.team?.ownerId());
+    this.starters.set(runId, personId);
+    try {
+      await this.executeAs(bot, provider, text, controller, logId, owner, {
+        runId,
+        threadId,
+        session,
+        cardKinds,
+        ...(resumes ? { resumes } : {}),
+        hop,
+        ...(room ? { room } : {}),
+        ...(routineRoles ? { roles: routineRoles } : {}),
+        ...(fromRoutine ? { fromRoutine } : {}),
+        ...(personId ? { personId } : {}),
+        ...(files ? { files } : {}),
+      });
+    } finally {
+      this.starters.delete(runId);
+    }
+  }
+
+  /** Who started a run that's still going (#285): undefined when nobody on a team did (local mode). */
+  runStarter(runId: string): string | undefined {
+    return this.starters.get(runId);
+  }
+
+  private async executeAs(
+    bot: Bot,
+    provider: AgentProvider,
+    text: string,
+    controller: AbortController,
+    logId: string,
+    owner: DataOwner,
+    {
+      runId,
+      threadId,
+      session,
+      cardKinds,
+      resumes,
+      hop = 0,
+      room,
+      roles: routineRoles,
+      fromRoutine,
+      personId,
+      files,
+    }: Parameters<Gateway["execute"]>[4],
+  ): Promise<void> {
     const speaker = room ? bot.id : undefined;
     // Everything written during this run carries its id (the run entry included) and its thread.
     const append = (body: EntryBody, id?: string) =>
@@ -1523,7 +1643,7 @@ export class Gateway {
       }
       // The bot's connected apps (#34): the ones that aren't ready are left out, and the chat says which and why.
       const prepared = this.connectors
-        ? await this.connectors.prepare(bot.id, controller.signal)
+        ? await this.connectors.prepare(bot.id, controller.signal, undefined, owner)
         : { access: undefined, missing: [] };
       const missing = new Set(prepared.missing.map((m) => m.name));
       for (const key of this.connectorNotes.keys()) {
@@ -1543,11 +1663,17 @@ export class Gateway {
       const granted: Record<string, string> = {};
       const vault =
         this.vault && !NO_VAULT.has(provider.id)
-          ? vaultAccess(this.vault, bot.id, (vars) => Object.assign(granted, vars), {
-              // In the bot's container commands run in bash; on the host, in this computer's shell.
-              powershell: !computer.sandbox && !place?.remote && defaultShell().name === "PowerShell",
-              ...(provider.id === "claude" ? { via: "run_command" } : {}),
-            })
+          ? vaultAccess(
+              this.vault,
+              bot.id,
+              (vars) => Object.assign(granted, vars),
+              {
+                // In the bot's container commands run in bash; on the host, in this computer's shell.
+                powershell: !computer.sandbox && !place?.remote && defaultShell().name === "PowerShell",
+                ...(provider.id === "claude" ? { via: "run_command" } : {}),
+              },
+              owner,
+            )
           : undefined;
       outcome = await withSubagents(
         provider,
@@ -1571,11 +1697,11 @@ export class Gateway {
             : this.runComputer(bot.id, computer.sandbox, computer.workspaceDir)),
           ...(place?.remote ? { remote: place.remote } : {}),
           ...this.localFor(bot.id),
-          peers: this.peersFor(bot.id, hop, cardKinds),
+          peers: this.peersFor(bot.id, hop, cardKinds, personId),
           ...(this.tasks ? { tasks: this.tasks.access(bot.id) } : {}),
-          ...this.routinesFor(bot.id),
+          ...this.routinesFor(bot.id, personId),
           ...(this.library ? { library: this.library.access(bot.id) } : {}),
-          ...this.memoryFor(bot.id, runId),
+          ...this.memoryFor(bot.id, runId, owner),
           ...this.skillsFor(bot.id),
           ...(prepared.access ? { connectors: prepared.access } : {}),
           ...(vault ? { vault } : {}),

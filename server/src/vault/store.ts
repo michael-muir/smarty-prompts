@@ -88,10 +88,17 @@ export class VaultStore {
     }
   }
 
-  create(input: VaultInput): VaultItem {
+  /** A new item; on a team it is `personId`'s alone (#285). */
+  create(input: VaultInput, personId?: string): VaultItem {
     const now = Date.now();
     const { item, secrets } = this.plan(input, undefined);
-    const full: VaultItem = { ...item, id: randomUUID(), createdAt: now, updatedAt: now };
+    const full: VaultItem = {
+      ...item,
+      id: randomUUID(),
+      ...(personId ? { personId } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
     this.commit(full, secrets);
     return full;
   }
@@ -101,7 +108,13 @@ export class VaultStore {
     if (!old) throw new VaultError("That item isn't in the vault any more.");
     if (input.kind !== old.kind) throw new VaultError("An item can't change its kind.");
     const { item, secrets } = this.plan(input, { item: old, secrets: this.secretsOf(id) });
-    const full: VaultItem = { ...item, id, createdAt: old.createdAt, updatedAt: Date.now() };
+    const full: VaultItem = {
+      ...item,
+      id,
+      ...(old.personId ? { personId: old.personId } : {}),
+      createdAt: old.createdAt,
+      updatedAt: Date.now(),
+    };
     this.commit(full, secrets);
     return full;
   }

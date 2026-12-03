@@ -1,4 +1,6 @@
 // The IntegrationProvider contract (#171, TRD §2.7): what every source of connected apps supplies.
+
+import type { DataOwner } from "../teams/owner.ts";
 import type { ConnectorAccess, NewConnector, RunCallbacks, ToolPermission } from "../types.ts";
 import type { ApiAuth } from "./api-sources.ts";
 import type { OwnAppGroup } from "./own-app/store.ts";
@@ -89,7 +91,8 @@ export interface RunPrepared {
 export interface IntegrationProvider {
   readonly id: IntegrationProviderId;
   /** The tools this source gives one bot's run, ready within `signal` (which also carries the run's time budget). */
-  prepare?(botId: string, signal: AbortSignal): Promise<RunPrepared>;
+  /** `owner`: whose connected apps the run gets (#285); undefined in local mode. */
+  prepare?(botId: string, signal: AbortSignal, owner?: DataOwner): Promise<RunPrepared>;
   catalog?(query: CatalogQuery, signal: AbortSignal): Promise<CatalogApp[]>;
   connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep>;
   tools(conn: ConnectionRef, signal: AbortSignal): Promise<ToolSpec[]>;

@@ -16,8 +16,11 @@ export interface MailDeps {
   store: MailboxStore;
   /** The Gmail and Outlook connectors' tokens (#289, #290). */
   tokens: MailTokens;
-  /** Whether a connector exists, so a mailbox can't name one that doesn't. */
-  hasConnector(id: string): boolean;
+  /**
+   * Whether a connector exists and belongs to the mailbox's owner (#285), so a mailbox can't name one that doesn't,
+   * or read someone else's mail through their connection.
+   */
+  hasConnector(id: string, ownerId: string): boolean;
   now?: () => number;
   /** For tests: the emulators. */
   imapTls?: Pick<ConnectionOptions, "ca">;
@@ -77,7 +80,7 @@ export async function addMailbox(
       throw new MailboxError("Give the mailbox's app password.");
     }
   } else {
-    if (typeof input.connectorId !== "string" || !d.hasConnector(input.connectorId)) {
+    if (typeof input.connectorId !== "string" || !d.hasConnector(input.connectorId, ownerId)) {
       throw new MailboxError(`Connect your ${input.kind === "gmail" ? "Google" : "Microsoft"} account first.`);
     }
     candidate = {

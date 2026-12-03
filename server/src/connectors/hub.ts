@@ -9,6 +9,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { childEnv } from "../child-env.ts";
 import { redact } from "../secrets.ts";
+import type { DataOwner } from "../teams/owner.ts";
 import type {
   Connector,
   ConnectorAccess,
@@ -363,8 +364,9 @@ export class ConnectorHub {
     botId: string,
     signal: AbortSignal,
     waitMs = PREPARE_MS,
+    owner?: DataOwner,
   ): Promise<{ access?: ConnectorAccess; missing: { name: string; why: string }[] }> {
-    const mine = this.deps.store.forBot(botId);
+    const mine = this.deps.store.forBot(botId, owner);
     if (mine.length === 0) return { missing: [] };
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([

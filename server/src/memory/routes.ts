@@ -1,4 +1,5 @@
 // The /memory routes (#256): what Settings › Memory lists, edits, shares, deletes and turns off.
+import { type DataOwner, owns } from "../teams/owner.ts";
 import type { MemoryStore } from "./store.ts";
 import { MemoryError } from "./store.ts";
 
@@ -18,9 +19,10 @@ export function memoryRoute(
   body: Record<string, unknown>,
   isBot: (id: string) => boolean,
   secrets: (botId: string) => Readonly<Record<string, string>>,
+  owner?: DataOwner,
 ): RouteAnswer {
   if (rest.length === 0 && method === "GET")
-    return { status: 200, body: { memories: store.all(), off: store.offBots() } };
+    return { status: 200, body: { memories: store.all(owner), off: store.offBots() } };
   if (rest.length === 2 && rest[0] === "bots" && method === "PUT") {
     const botId = rest[1] ?? "";
     if (!isBot(botId)) return { status: 404, body: { error: "Unknown bot" } };
@@ -29,7 +31,9 @@ export function memoryRoute(
     return { status: 200, body: { off: store.offBots() } };
   }
   const id = rest.length === 1 ? rest[0] : undefined;
-  const memory = id ? store.get(id) : undefined;
+  // Someone else's memory reads as no memory (#285).
+  const found = id ? store.get(id) : undefined;
+  const memory = found && owns(owner, found.personId) ? found : undefined;
   if (!id || (method !== "PATCH" && method !== "DELETE")) return { status: 404, body: { error: "Not found" } };
   if (!memory) return { status: 404, body: { error: "That memory doesn't exist." } };
   if (method === "DELETE") {

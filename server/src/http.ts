@@ -195,6 +195,7 @@ import type { SkillStore } from "./skills/store.ts";
 import { botTasksRoute, streamTaskChanges } from "./tasks/routes.ts";
 import type { TaskStore } from "./tasks/store.ts";
 import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
+import { type DataOwner, dataOwner, mailboxKey, owns } from "./teams/owner.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type Account,
@@ -485,11 +486,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (isGatewaySetting(parts, url.pathname, method) && !canChangeGateway(person)) {
     return send(res, 403, { error: "Only the team's owner and admins can change gateway settings." });
   }
-  // The computer the desktop app connects (#30) is its owner's, and people's own data waits for #285.
+  // The computer the desktop app connects (#30) is its owner's.
   if (parts[0] === "local" && person.kind === "person" && person.role !== "owner") return nope();
-  if (["memory", "vault", "connectors"].includes(parts[0] ?? "") && !canChangeGateway(person)) {
-    return send(res, 403, { error: "Ask the team's owner or an admin." });
-  }
+  // Whose memory, vault and connected apps this request sees (#285), and who a message is from.
+  const owner = dataOwner(person.kind === "person" ? person.id : undefined, d.auth?.ownerId());
+  const authorId = acl.ownerForNew() ?? undefined;
 
   if (parts[0] === "local") return handleLocal(req, res, d, url, parts, method);
   if (url.pathname === "/computer/settings" && (method === "GET" || method === "PUT")) {
@@ -548,7 +549,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
         ...d.voice,
         bot: (id) => (acl.bot(id) ? d.bots.get(id) : undefined),
         send: async (botId, text) => {
-          const { entry, done } = await d.gateway.sendMessage(botId, text);
+          const { entry, done } = await d.gateway.sendMessage(botId, text, undefined, undefined, [], authorId);
           done.catch((err: unknown) => console.error(`${botId}'s voice turn failed:`, err));
           return { entryId: entry.id };
         },
@@ -644,14 +645,15 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     );
     return send(res, 200, summary);
   }
-  if (parts[0] === "connectors") return handleConnectors(req, res, d, parts.slice(1), method);
-  if (parts[0] === "vault") return handleVault(req, res, d, parts.slice(1), method);
+  if (parts[0] === "connectors") return handleConnectors(req, res, d, parts.slice(1), method, owner, acl);
+  if (parts[0] === "vault") return handleVault(req, res, d, parts.slice(1), method, owner, acl);
   if (parts[0] === "mailboxes") {
     if (!d.mail) return send(res, 404, { error: "This gateway has no mailboxes." });
     const gone = new AbortController();
     res.on("close", () => gone.abort());
     const body = method === "POST" && parts.length === 1 ? await readJson(req) : {};
-    const r = await mailRoute(d.mail, mailOwner(who), method, parts.slice(1), body, gone.signal);
+    // Each person's mailboxes are theirs (#285); someone else's read as none.
+    const r = await mailRoute(d.mail, mailboxKey(owner), method, parts.slice(1), body, gone.signal);
     if (r.status === 204) {
       res.writeHead(204).end();
       return;
@@ -671,8 +673,10 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       method,
       parts.slice(1),
       body,
-      (id) => d.bots.get(id) !== undefined,
+      // Turning a bot's memory on or off is a setting of the bot.
+      (id) => d.bots.get(id) !== undefined && acl.bot(id, "edit"),
       memory.secrets,
+      owner,
     );
     return send(res, r.status, r.body);
   }
@@ -941,7 +945,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       try {
         // The card kinds the client can show; names this gateway doesn't know are dropped.
         const kinds = Array.isArray(body.cardKinds) ? [...new Set(body.cardKinds.filter(isCardKind))] : [];
-        const { entry } = await d.gateway.sendMessage(bot.id, body.text, nonce, threadId, kinds);
+        const { entry } = await d.gateway.sendMessage(bot.id, body.text, nonce, threadId, kinds, authorId);
         return send(res, 202, { entryId: entry.id });
       } catch (err) {
         if (err instanceof BotBusyError) return send(res, 409, { error: err.message });
@@ -977,7 +981,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
         ? send(res, 202, { ok: true })
         : send(res, 409, { error: "Nothing is running" });
 
-    default:
+    default: {
       if (method === "POST" && parts[2] === "entries" && parts[3] && parts.length === 5) {
         const body = await readJson(req);
         try {
@@ -1011,6 +1015,10 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
           throw err;
         }
       }
+      const answering = ["cards", "choices", "approvals"].includes(parts[2] ?? "") && parts.length === 4;
+      if (method === "POST" && answering && parts[3] && !mayAnswer(d, acl, bot.id, parts[3], bot.id)) {
+        return send(res, 403, { error: "This is for the person who asked the bot." });
+      }
       if (method === "POST" && parts[2] === "cards" && parts[3] && parts.length === 4) {
         const body = await readJson(req);
         const r = d.gateway.answerCard(bot.id, parts[3], body.answer);
@@ -1038,7 +1046,31 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
         return ok ? send(res, 200, { ok: true }) : send(res, 404, { error: "No pending approval with that id" });
       }
       return send(res, 404, { error: "Not found" });
+    }
   }
+}
+
+/**
+ * Whether this person may answer a card, choice or approval in a run (#285): the person who started the run; on a
+ * shared bot, also the team's owner and admins. Local mode and runs nobody on a team started: anyone who sees it.
+ */
+function mayAnswer(d: Deps, acl: TeamAccess, logId: string, entryId: string, botId: string): boolean {
+  const p = acl.person;
+  if (p.kind === "local") return true;
+  const runId = d.store.get(logId, entryId)?.runId;
+  const starter = runId ? d.gateway.runStarter(runId) : undefined;
+  if (starter === undefined || starter === p.id) return true;
+  return (p.role === "owner" || p.role === "admin") && botId !== "" && acl.sharing("bot", botId).visibility === "team";
+}
+
+/** The people in a group chat (#285): its owner, and everyone when it's shared with the team. Empty in local mode. */
+function roomMembers(d: Deps, acl: TeamAccess, roomId: string): { id: string; name: string }[] {
+  if (!d.auth) return [];
+  const sharing = acl.sharing("room", roomId);
+  return d.auth
+    .people()
+    .filter((p) => sharing.visibility === "team" || p.id === sharing.ownerId)
+    .map((p) => ({ id: p.id, name: p.name }));
 }
 
 /** Routes that change the whole gateway's settings, for the team's owner and admins only (#284). */
@@ -1109,7 +1141,11 @@ async function handleRooms(
   acl: TeamAccess,
 ): Promise<void> {
   const g = d.gateway;
-  const withSharing = (r: PublicRoom) => ({ ...r, sharing: acl.sharing("room", r.id) });
+  const withSharing = (r: PublicRoom) => ({
+    ...r,
+    sharing: acl.sharing("room", r.id),
+    members: roomMembers(d, acl, r.id),
+  });
   // A person puts in a group chat only bots they can see.
   const hiddenBot = (botIds: readonly string[] | undefined) => botIds?.find((b) => !acl.bot(b));
   try {
@@ -1168,14 +1204,19 @@ async function handleRooms(
         return send(res, 400, { error: "clientNonce must be a string of 1 to 100 characters" });
       }
       const kinds = Array.isArray(body.cardKinds) ? [...new Set(body.cardKinds.filter(isCardKind))] : [];
-      const { entry } = g.sendRoomMessage(id, body.text, nonce, kinds);
+      const { entry } = g.sendRoomMessage(id, body.text, nonce, kinds, acl.ownerForNew() ?? undefined);
       return send(res, 202, { entryId: entry.id });
     }
     if (route === "POST interrupt") {
       return g.interruptRoom(id) ? send(res, 202, { ok: true }) : send(res, 409, { error: "Nothing is running" });
     }
+    if (route === "GET members") return send(res, 200, roomMembers(d, acl, id));
     const entryId = rest[2];
     if (method === "POST" && rest.length === 3 && entryId) {
+      const speaker = d.store.get(logId, entryId)?.speaker ?? "";
+      if (!mayAnswer(d, acl, logId, entryId, speaker)) {
+        return send(res, 403, { error: "This is for the person who asked the bot." });
+      }
       const body = await readJson(req);
       if (rest[1] === "approvals") {
         if (typeof body.allow !== "boolean") return send(res, 400, { error: "allow must be true or false" });
@@ -1868,6 +1909,9 @@ async function handleRoutines(
       }
       const email = b.email === undefined ? undefined : readEmailTrigger(b.email);
       if (typeof email === "string") return send(res, 400, { error: email });
+      if (email && !ownsMailbox(d, acl.ownerForNew(), email.mailboxId)) {
+        return send(res, 400, { error: NOT_YOUR_MAILBOX });
+      }
       const created = routines.create(bot.id, {
         name: typeof b.name === "string" ? b.name : "",
         prompt: typeof b.prompt === "string" ? b.prompt : "",
@@ -1883,6 +1927,11 @@ async function handleRoutines(
     if (rest.length === 1 && method === "PATCH") {
       const change = readRoutineChange(await readJson(req));
       if (typeof change === "string") return send(res, 400, { error: change });
+      // A routine reads its owner's mailboxes only (#285), whoever edits it.
+      const ownerId = acl.sharing("routine", routine.id, bot.id).ownerId;
+      if (change.email && !ownsMailbox(d, ownerId, change.email.mailboxId)) {
+        return send(res, 400, { error: NOT_YOUR_MAILBOX });
+      }
       return send(res, 200, routines.view(routines.update(routine.id, change), base));
     }
     if (rest.length === 1 && method === "DELETE") {
@@ -1937,6 +1986,15 @@ function readRoutineChange(b: Record<string, unknown>): RoutineChange | string {
   return change;
 }
 
+const NOT_YOUR_MAILBOX = "That mailbox isn't connected. Add it in Settings › Mailboxes first.";
+
+/** Whether a mailbox is stored for the person `ownerId` (null: no team), so a routine of theirs may read it (#285). */
+function ownsMailbox(d: Deps, ownerId: string | null, mailboxId: string): boolean {
+  if (!d.mail) return true; // the routine store says the mailbox isn't connected
+  const key = mailboxKey(dataOwner(ownerId ?? undefined, d.auth?.ownerId()));
+  return d.mail.store.get(key, mailboxId) !== undefined;
+}
+
 /** A posted email trigger's shape (#281), or what's wrong with it; the store checks the values. */
 function readEmailTrigger(v: unknown): EmailTrigger | string {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return "email must be an object";
@@ -1964,22 +2022,35 @@ async function handleVault(
   d: Deps,
   rest: string[],
   method: string,
+  owner: DataOwner,
+  acl: TeamAccess,
 ): Promise<void> {
   const vault = d.vault;
   if (!vault) return send(res, 404, { error: "This gateway has no vault." });
+  // Each person's vault is theirs alone (#285); standing grants only to bots they can see.
+  const hiddenGrant = (input: VaultInput) => (input.grants ?? []).find((b) => !acl.bot(b));
   try {
-    if (rest.length === 0 && method === "GET") return send(res, 200, vault.list());
+    if (rest.length === 0 && method === "GET") {
+      return send(
+        res,
+        200,
+        vault.list().filter((i) => owns(owner, i.personId)),
+      );
+    }
     if (rest.length === 0 && method === "POST") {
       const input = readVaultInput(await readJson(req));
       if (typeof input === "string") return send(res, 400, { error: input });
-      return send(res, 201, vault.create(input));
+      if (hiddenGrant(input)) return send(res, 400, { error: "There's no such bot." });
+      return send(res, 201, vault.create(input, owner?.id));
     }
-    const found = rest.length === 1 && rest[0] ? vault.get(rest[0]) : undefined;
+    const item = rest.length === 1 && rest[0] ? vault.get(rest[0]) : undefined;
+    const found = item && owns(owner, item.personId) ? item : undefined;
     if (!found) return send(res, 404, { error: "That item isn't in the vault." });
     if (method === "GET") return send(res, 200, { item: found, details: vault.details(found.id) });
     if (method === "PUT") {
       const input = readVaultInput(await readJson(req));
       if (typeof input === "string") return send(res, 400, { error: input });
+      if (hiddenGrant(input)) return send(res, 400, { error: "There's no such bot." });
       return send(res, 200, vault.update(found.id, input));
     }
     if (method === "DELETE") {
@@ -2035,28 +2106,43 @@ async function handleConnectors(
   d: Deps,
   rest: string[],
   method: string,
+  owner: DataOwner,
+  acl: TeamAccess,
 ): Promise<void> {
   const c = d.connectors;
   if (!c) return send(res, 404, { error: "This gateway doesn't connect apps." });
   const { store, hub } = c;
+  // Each person's connected apps are theirs (#285), for bots they can see. An app started by a command runs on
+  // the gateway's computer, so only the team's owner and admins add those.
+  const hiddenBot = (bots: "all" | string[] | undefined) =>
+    Array.isArray(bots) ? bots.find((b) => !acl.bot(b)) : undefined;
   try {
     if (rest.length === 0 && method === "GET")
       return send(
         res,
         200,
-        store.list().map((x) => hub.view(x)),
+        store
+          .list()
+          .filter((x) => owns(owner, x.personId))
+          .map((x) => hub.view(x)),
       );
     if (rest.length === 1 && rest[0] === "catalog" && method === "GET") return send(res, 200, CATALOG);
     if (rest.length === 0 && method === "POST") {
       const input = readNewConnector(await readJson(req));
       if (typeof input === "string") return send(res, 400, { error: input });
-      return send(res, 201, hub.view(store.create(input)));
+      if (input.transport.kind === "command" && !canChangeGateway(acl.person)) {
+        return send(res, 403, { error: "Only the team's owner and admins can add apps that run on this computer." });
+      }
+      if (hiddenBot(input.bots)) return send(res, 400, { error: "There's no such bot." });
+      return send(res, 201, hub.view(store.create(input, owner?.id)));
     }
-    const found = rest[0] ? store.get(rest[0]) : undefined;
+    const mine = rest[0] ? store.get(rest[0]) : undefined;
+    const found = mine && owns(owner, mine.personId) ? mine : undefined;
     if (!found) return send(res, 404, { error: "Unknown app" });
     if (rest.length === 1 && method === "PATCH") {
       const change = readConnectorChange(await readJson(req));
       if (typeof change === "string") return send(res, 400, { error: change });
+      if (hiddenBot(change.bots)) return send(res, 400, { error: "There's no such bot." });
       const updated = store.update(found.id, change);
       // A new environment, headers or turning off: the running connection goes; the next use starts afresh.
       if (change.env !== undefined || change.headers !== undefined || change.enabled === false)
@@ -2518,14 +2604,6 @@ async function readAudio(req: IncomingMessage): Promise<{ data: Uint8Array; mime
   }
   if (!size) throw new AudioError("There's no audio in the request.", 400);
   return { data: new Uint8Array(Buffer.concat(chunks)), mimeType };
-}
-
-/**
- * The person a request is for, for per-person stores (#280). One person until teams give each account its own (#285):
- * the app, a paired device and a signed-in account all act for the gateway's owner.
- */
-function mailOwner(_who: Who): string {
-  return "owner";
 }
 
 /** Who turned a Library switch on (#274), for the item's index: an account or device id, or the launching app. */

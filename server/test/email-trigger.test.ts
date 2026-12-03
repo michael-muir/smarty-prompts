@@ -66,7 +66,7 @@ interface Setup {
   mailboxId: string;
   runs: { routine: Routine; opts: Parameters<RunEmailRoutine>[1] }[];
   busy: { value: boolean };
-  watcher(): EmailWatcher;
+  watcher(ownerKey?: (r: Routine) => string): EmailWatcher;
   tick: () => void;
   close(): Promise<void>;
 }
@@ -104,11 +104,12 @@ async function setup(opts: { idle?: boolean; createdAt?: number; logFile?: strin
     mailboxId: box.id,
     runs,
     busy,
-    watcher() {
+    watcher(ownerKey) {
       const w = new EmailWatcher({
         routines,
         mail,
         log,
+        ...(ownerKey ? { ownerKey } : {}),
         run: (routine, o) => {
           if (busy.value) return "busy";
           runs.push({ routine, opts: o });
@@ -218,6 +219,34 @@ test("a new email starts a matching routine (IDLE); others don't", async () => {
     assert.match(run?.opts.email.block ?? "", /Total: \$120/);
     assert.equal(run?.opts.late, undefined);
     assert.deepEqual(w.watching(), [t.mailboxId]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("teams (#285): a routine reads only its owner's mailboxes", async () => {
+  const t = await setup();
+  try {
+    // The mailbox is the team owner's ("owner"); Bo owns one routine that names it anyway.
+    const bos = emailRoutine(t, {}, "Bo's");
+    const owners = new Map([[bos.id, "bo"]]);
+    const key = (r: Routine) => owners.get(r.id) ?? "owner";
+    const w = t.watcher(key);
+    w.start();
+    t.tick();
+    await new Promise((r) => setTimeout(r, 150));
+    // Only Bo's routine names it: the mailbox isn't even opened.
+    assert.deepEqual(w.watching(), []);
+    const mine = emailRoutine(t, {}, "Mine");
+    t.tick();
+    await until(() => t.imap.commands.some((c) => / IDLE$/.test(c)));
+    t.imap.add(mail("Billing <bills@billing.example.com>", "Invoice 7"));
+    await until(() => t.runs.length === 1);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(
+      t.runs.map((r) => r.routine.id),
+      [mine.id],
+    );
   } finally {
     await t.close();
   }

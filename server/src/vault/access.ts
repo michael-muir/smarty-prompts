@@ -1,5 +1,7 @@
 // A run's view of the vault (#35), for the vault tools: a list without secrets, and using an item after the user
 // approves (or a standing grant allows). Secret fields go to the run's environment only, never into an answer.
+
+import { type DataOwner, owns } from "../teams/owner.ts";
 import type { VaultAccess, VaultItem } from "../types.ts";
 import { addressLine, siteHost, type VaultStore } from "./store.ts";
 
@@ -60,7 +62,15 @@ export function vaultAccess(
   botId: string,
   grantRun: (vars: Readonly<Record<string, string>>) => void,
   shell: VaultShell = { powershell: false },
+  owner?: DataOwner,
 ): VaultAccess {
+  // On a team a run sees only the vault of the person who started it (#285).
+  const mine = (item: VaultItem | undefined) => (item && owns(owner, item.personId) ? item : undefined);
+  const items = () => store.list().filter((i) => owns(owner, i.personId));
+  const find = (ref: string) => {
+    const want = ref.trim().toLowerCase();
+    return mine(store.get(ref.trim())) ?? items().find((i) => i.title.toLowerCase() === want);
+  };
   // Each item's variable prefix in this run, so two items with one slug don't share variables.
   const prefixes = new Map<string, string>();
   const prefixFor = (item: VaultItem) => {
@@ -76,13 +86,13 @@ export function vaultAccess(
 
   return {
     list: () => {
-      const items = store.list();
-      if (items.length === 0) return "The user's vault is empty. They can add items in Settings › Vault.";
-      return items.map(itemLine).join("\n");
+      const list = items();
+      if (list.length === 0) return "The user's vault is empty. They can add items in Settings › Vault.";
+      return list.map(itemLine).join("\n");
     },
 
     use: async (ref, rawSite, reason, opts) => {
-      const item = store.find(ref);
+      const item = find(ref);
       if (!item) {
         return {
           ok: false,
@@ -120,7 +130,7 @@ export function vaultAccess(
         }
       }
       // The item may have been changed or deleted while the card waited.
-      const now = store.get(item.id);
+      const now = mine(store.get(item.id));
       if (!now) return { ok: false, text: "That item was deleted from the vault. Nothing was shared." };
       const secrets = store.secretsOf(now.id);
       const prefix = prefixFor(now);

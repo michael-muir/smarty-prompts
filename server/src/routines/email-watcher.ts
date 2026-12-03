@@ -29,6 +29,11 @@ export interface EmailWatcherDeps {
   mail: MailDeps;
   log: EmailLog;
   run: RunEmailRoutine;
+  /**
+   * The key the routine's owner's mailboxes are stored under (#285). A routine reads only its owner's mailboxes, so a
+   * routine naming someone else's mailbox never fires. Without it (tests, one person) any routine may read any.
+   */
+  ownerKey?: (routine: Routine) => string;
   now?: () => number;
   /** Calls `fn` every `ms`; gives back the way to stop. */
   every?: (ms: number, fn: () => void) => () => void;
@@ -55,6 +60,10 @@ export class EmailWatcher {
 
   constructor(deps: EmailWatcherDeps) {
     this.d = deps;
+  }
+
+  private ownsMailbox(r: Routine, mailboxOwner: string): boolean {
+    return !this.d.ownerKey || this.d.ownerKey(r) === mailboxOwner;
   }
 
   private now(): number {
@@ -109,7 +118,8 @@ export class EmailWatcher {
   private sync(): void {
     const wanted = new Set<string>();
     for (const r of this.d.routines.list()) {
-      if (r.email && !r.paused && this.d.mail.store.byId(r.email.mailboxId)) wanted.add(r.email.mailboxId);
+      const box = r.email && !r.paused ? this.d.mail.store.byId(r.email.mailboxId) : undefined;
+      if (box && this.ownsMailbox(r, box.ownerId)) wanted.add(box.id);
     }
     for (const [id, loop] of this.loops) {
       if (!wanted.has(id)) {
@@ -197,7 +207,9 @@ export class EmailWatcher {
   ): Promise<void> {
     if (mails.length === 0) return;
     const fetched = new Map<string, MailMessage>();
-    const routines = this.d.routines.list().filter((r) => r.email?.mailboxId === mailbox.id && !r.paused);
+    const routines = this.d.routines
+      .list()
+      .filter((r) => r.email?.mailboxId === mailbox.id && !r.paused && this.ownsMailbox(r, mailbox.ownerId));
     for (const r of routines) {
       const trigger = r.email;
       if (!trigger) continue;
