@@ -128,7 +128,17 @@ export interface AccountRoles {
 export type UsageReport = UsageSummary;
 
 /** Where a connected app comes from (#171-#173). */
-export type IntegrationSource = "builtin" | "mcp" | "openapi" | "graphql" | "composio" | "pipedream";
+export type IntegrationSource =
+  | "builtin"
+  | "mcp"
+  | "openapi"
+  | "graphql"
+  | "composio"
+  | "pipedream"
+  | "google"
+  | "microsoft";
+/** Tool groups of a Google or Microsoft connection (#289, #290). */
+export type OwnAppGroup = "mail" | "calendar" | "files";
 export type ApiAuthScheme = "none" | "bearer" | "header" | "query";
 
 /** One app in the combined catalog. */
@@ -148,7 +158,9 @@ export type IntegrationApp =
       auth?: { scheme: ApiAuthScheme; name?: string };
       secret?: string;
     }
-  | { provider: "composio" | "pipedream"; appId: string };
+  | { provider: "composio" | "pipedream"; appId: string }
+  /** Google or Microsoft with the person's own OAuth app: its client ID (and Google's secret), and the groups. */
+  | { provider: "google" | "microsoft"; clientId: string; clientSecret?: string; groups: OwnAppGroup[] };
 
 /** What connecting needs next: nothing, a browser sign-in, or a form. */
 export type ConnectStepView =
@@ -167,6 +179,10 @@ export interface IntegrationConnection {
   url?: string;
   app?: string;
   tools?: number;
+  /** Google and Microsoft: the groups asked for, the signed-in address, and whether the sign-in is there. */
+  groups?: OwnAppGroup[];
+  account?: string;
+  signedIn?: boolean;
   /** Which bots may use it; null for every bot. */
   bots: string[] | null;
 }
@@ -577,6 +593,14 @@ export class GatewayClient {
     return this.request(
       "DELETE",
       `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}`,
+    );
+  }
+
+  /** A new sign-in URL for a Google or Microsoft connection whose sign-in ran out. */
+  signInIntegrationAgain(provider: "google" | "microsoft", id: string): Promise<ConnectStepView> {
+    return this.request(
+      "POST",
+      `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/sign-in`,
     );
   }
 

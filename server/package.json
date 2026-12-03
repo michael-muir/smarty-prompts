@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@types/node": "24.10.1",
+    "emulate": "0.15.0",
     "typescript": "5.9.3"
   }
 }

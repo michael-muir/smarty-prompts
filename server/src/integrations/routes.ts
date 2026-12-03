@@ -5,6 +5,8 @@ import type { ApiAuth, ApiSourceStore } from "./api-sources.ts";
 import { allApps } from "./catalog.ts";
 import type { CatalogConnectionStore } from "./catalog-store.ts";
 import { COMPOSIO_SECRET, PIPEDREAM_SECRET } from "./index.ts";
+import { OwnAppIntegrations } from "./own-app/provider.ts";
+import { OWN_APP_GROUPS, type OwnAppStore } from "./own-app/store.ts";
 import { parsePipedreamCredentials } from "./pipedream.ts";
 import type { AppRef, IntegrationProvider, IntegrationProviderId } from "./types.ts";
 
@@ -12,6 +14,8 @@ export interface IntegrationRouteDeps {
   providers: ReadonlyMap<IntegrationProviderId, IntegrationProvider>;
   apiSources: ApiSourceStore;
   catalogConnections: CatalogConnectionStore;
+  /** Google and Microsoft connections (#289, #290). */
+  ownAppStore?: OwnAppStore;
   secrets: SecretStore;
   /** Whether a bot id exists, for per-bot access. */
   isBot(id: string): boolean;
@@ -41,6 +45,22 @@ function readApp(v: unknown): AppRef | string {
     if (typeof v.appId !== "string" || !/^[A-Za-z0-9_.-]{1,100}$/.test(v.appId)) return "app.appId must be an app slug";
     return { provider: v.provider, appId: v.appId };
   }
+  if (v.provider === "google" || v.provider === "microsoft") {
+    if (typeof v.clientId !== "string" || !/^[A-Za-z0-9._-]{4,200}$/.test(v.clientId.trim())) {
+      return "app.clientId must be your app's client ID";
+    }
+    if (v.clientSecret !== undefined && (typeof v.clientSecret !== "string" || v.clientSecret.length > 500)) {
+      return "app.clientSecret must be text";
+    }
+    const groups = Array.isArray(v.groups) ? OWN_APP_GROUPS.filter((g) => (v.groups as unknown[]).includes(g)) : [];
+    if (!groups.length) return "app.groups must name mail, calendar or files";
+    return {
+      provider: v.provider,
+      clientId: v.clientId.trim(),
+      ...(typeof v.clientSecret === "string" && v.clientSecret.trim() ? { clientSecret: v.clientSecret.trim() } : {}),
+      groups,
+    };
+  }
   if (v.provider === "openapi" || v.provider === "graphql") {
     if (typeof v.url !== "string" || !/^https?:\/\//.test(v.url)) return "app.url must be an http(s) URL";
     const auth = readAuth(v.auth);
@@ -59,7 +79,7 @@ function readApp(v: unknown): AppRef | string {
       ? { provider: "openapi", ...common, ...(typeof v.baseUrl === "string" ? { baseUrl: v.baseUrl } : {}) }
       : { provider: "graphql", ...common };
   }
-  return "app.provider must be openapi, graphql, composio or pipedream";
+  return "app.provider must be openapi, graphql, composio, pipedream, google or microsoft";
 }
 
 const configured = (secrets: SecretStore, account: string): boolean => {
@@ -120,6 +140,15 @@ export async function integrationRoute(
             app: c.app,
             bots: c.bots ?? null,
           })),
+          ...(d.ownAppStore?.list() ?? []).map((c) => ({
+            id: c.id,
+            provider: c.service,
+            name: c.name,
+            groups: c.groups,
+            ...(c.account ? { account: c.account } : {}),
+            signedIn: d.ownAppStore?.tokens(c.id) !== undefined,
+            bots: c.bots ?? null,
+          })),
         ],
       },
     };
@@ -146,13 +175,28 @@ export async function integrationRoute(
     const id = third;
     const api = provider === "openapi" || provider === "graphql" ? d.apiSources.get(id) : undefined;
     const cat = provider === "composio" || provider === "pipedream" ? d.catalogConnections.get(id) : undefined;
-    const found = (api && api.kind === provider) || (cat && cat.provider === provider);
+    const own = provider === "google" || provider === "microsoft" ? d.ownAppStore?.get(id) : undefined;
+    const found =
+      (api && api.kind === provider) || (cat && cat.provider === provider) || (own && own.service === provider);
     if (!found) return { status: 404, body: { error: "There's no such connection." } };
 
     if (method === "DELETE" && rest.length === 3) {
       if (api) d.apiSources.remove(id);
-      else d.catalogConnections.remove(id);
+      else if (cat) d.catalogConnections.remove(id);
+      else d.ownAppStore?.remove(id);
       return { status: 204 };
+    }
+    if (own && method === "POST" && fourth === "sign-in" && rest.length === 4) {
+      const p = d.providers.get(own.service);
+      if (!(p instanceof OwnAppIntegrations)) return bad(`There's no ${own.service} source here.`);
+      try {
+        return {
+          status: 200,
+          body: { kind: "oauth", connection: { provider: own.service, id }, url: p.signInAgain(id) },
+        };
+      } catch (err) {
+        return bad(err instanceof Error ? err.message : String(err));
+      }
     }
     if (method === "PUT" && fourth === "bots" && rest.length === 4) {
       const body = await readBody();
@@ -164,7 +208,8 @@ export async function integrationRoute(
       const unknown = list?.find((b) => !d.isBot(b));
       if (unknown) return bad(`There's no bot "${unknown.slice(0, 80)}".`);
       if (api) d.apiSources.setBots(id, list);
-      else d.catalogConnections.update(id, { bots: list });
+      else if (cat) d.catalogConnections.update(id, { bots: list });
+      else d.ownAppStore?.update(id, { bots: list ?? null });
       return { status: 200, body: { bots: list ?? null } };
     }
   }

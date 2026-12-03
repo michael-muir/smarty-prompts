@@ -439,7 +439,7 @@ function isRoles(v: unknown): boolean {
   );
 }
 
-const INTEGRATION_SOURCES = ["builtin", "mcp", "openapi", "graphql", "composio", "pipedream"];
+const INTEGRATION_SOURCES = ["builtin", "mcp", "openapi", "graphql", "composio", "pipedream", "google", "microsoft"];
 const isIntegrationSource = (v: unknown): v is IntegrationSource => INTEGRATION_SOURCES.includes(v as string);
 const isHttpText = (v: unknown, max: number) => isString(v) && v.length <= max && /^https?:\/\//.test(v);
 
@@ -448,6 +448,16 @@ function isIntegrationApp(v: unknown): v is IntegrationApp {
   if (!isRecord(v)) return false;
   if (v.provider === "composio" || v.provider === "pipedream") {
     return isString(v.appId) && /^[A-Za-z0-9_.-]{1,100}$/.test(v.appId);
+  }
+  if (v.provider === "google" || v.provider === "microsoft") {
+    return (
+      isString(v.clientId) &&
+      v.clientId.length <= 200 &&
+      (v.clientSecret === undefined || (isString(v.clientSecret) && v.clientSecret.length <= 500)) &&
+      Array.isArray(v.groups) &&
+      v.groups.length <= 3 &&
+      v.groups.every((g) => g === "mail" || g === "calendar" || g === "files")
+    );
   }
   if (v.provider !== "openapi" && v.provider !== "graphql") return false;
   const auth = v.auth;
@@ -655,6 +665,8 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   connectIntegration: (a): a is [IntegrationApp, string] =>
     a.length === 2 && isIntegrationApp(a[0]) && isString(a[1]) && a[1].trim() !== "" && a[1].length <= 80,
   removeIntegration: (a): a is [IntegrationSource, string] => a.length === 2 && isIntegrationSource(a[0]) && isId(a[1]),
+  signInIntegrationAgain: (a): a is ["google" | "microsoft", string] =>
+    a.length === 2 && (a[0] === "google" || a[0] === "microsoft") && isId(a[1]),
   setIntegrationBots: (a): a is [IntegrationSource, string, string[] | null] =>
     a.length === 3 &&
     isIntegrationSource(a[0]) &&

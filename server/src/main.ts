@@ -8,6 +8,7 @@ import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
+import { CALLBACK_PATH } from "./connectors/oauth.ts";
 import { ConnectorStore } from "./connectors/store.ts";
 import { ContainerComputers, DEFAULT_IMAGE_DIR } from "./container/computers.ts";
 import { ContainerCli } from "./container/runtime.ts";
@@ -18,6 +19,9 @@ import { createHttpServer, createWebhookServer, listenForWebhooks } from "./http
 import { ApiSourceStore } from "./integrations/api-sources.ts";
 import { CatalogConnectionStore } from "./integrations/catalog-store.ts";
 import { integrationProviders } from "./integrations/index.ts";
+import { GOOGLE, GOOGLE_URLS, googleUrlsAt } from "./integrations/own-app/google.ts";
+import { OwnAppIntegrations } from "./integrations/own-app/provider.ts";
+import { OwnAppStore } from "./integrations/own-app/store.ts";
 import { IntegrationRuns } from "./integrations/runs.ts";
 import { Credentials, KeychainKeyStore } from "./keys.ts";
 import { LibraryStore } from "./library/store.ts";
@@ -236,14 +240,30 @@ const connectors = { store: connectorStore, hub };
 // Every source of connected apps (#171-#173): runs get their tools through IntegrationProvider.
 const apiSources = new ApiSourceStore(dataDir, secretStore);
 const catalogConnections = new CatalogConnectionStore(dataDir);
+// Google with the person's own OAuth app (#289); GOOGLE_API_BASE points it at an emulator or proxy.
+const ownAppStore = new OwnAppStore(dataDir, secretStore);
+const oauthRedirect = () => (webhookPort ? `http://127.0.0.1:${webhookPort}${CALLBACK_PATH}` : undefined);
+const google = new OwnAppIntegrations(GOOGLE, {
+  store: ownAppStore,
+  urls: process.env.GOOGLE_API_BASE ? googleUrlsAt(process.env.GOOGLE_API_BASE) : GOOGLE_URLS,
+  redirect: oauthRedirect,
+});
 const integrations = {
-  providers: integrationProviders({ connectorStore, hub, apiSources, catalogConnections, secrets: secretStore }),
+  providers: integrationProviders({
+    connectorStore,
+    hub,
+    apiSources,
+    catalogConnections,
+    secrets: secretStore,
+    ownApps: [google],
+  }),
   apiSources,
   catalogConnections,
+  ownAppStore,
   secrets: secretStore,
 };
 gateway.useConnectors(new IntegrationRuns([...integrations.providers.values()]));
-const webhooks = createWebhookServer({ routines, gateway, connectors });
+const webhooks = createWebhookServer({ routines, gateway, connectors, ownApps: [google] });
 // The vault (#35): its secrets in the same store as bot secrets.
 const vault = new VaultStore(dataDir, secretStore);
 gateway.useVault(vault);

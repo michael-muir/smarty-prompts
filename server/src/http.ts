@@ -148,6 +148,7 @@ import {
   BotRuleError,
   type Gateway,
 } from "./gateway.ts";
+import type { OwnAppIntegrations } from "./integrations/own-app/provider.ts";
 import { type IntegrationRouteDeps, integrationRoute } from "./integrations/routes.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
 import { botLibraryRoute, type LibraryResponse, PublicRateLimit, servedItem, ViewTokens } from "./library/routes.ts";
@@ -1855,6 +1856,8 @@ export interface WebhookDeps {
   gateway: Pick<Gateway, "runRoutine">;
   /** Connected apps' sign-ins come back here (#34): this listener's port stays the same between launches. */
   connectors?: { store: Pick<ConnectorStore, "get">; hub: Pick<ConnectorHub, "finishSignIn"> };
+  /** Google and Microsoft sign-ins with the person's own app (#289, #290) come back to the same path. */
+  ownApps?: readonly Pick<OwnAppIntegrations, "owns" | "finishSignIn">[];
 }
 
 /**
@@ -1874,16 +1877,19 @@ export function createWebhookServer(d: WebhookDeps): Server {
 
 async function handleWebhook(req: IncomingMessage, res: ServerResponse, d: WebhookDeps): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (url.pathname === CALLBACK_PATH && d.connectors) {
+  if (url.pathname === CALLBACK_PATH && (d.connectors || d.ownApps?.length)) {
     if (req.method !== "GET") return send(res, 405, { error: "Use GET." });
-    const { store, hub } = d.connectors;
     const q = url.searchParams;
-    const r = await hub.finishSignIn(
-      q.get("state") ?? "",
-      q.get("code") ?? undefined,
-      q.get("error_description") ?? q.get("error") ?? undefined,
-      (id) => store.get(id),
-    );
+    const state = q.get("state") ?? "";
+    const code = q.get("code") ?? undefined;
+    const error = q.get("error_description") ?? q.get("error") ?? undefined;
+    // A Google or Microsoft sign-in (#289, #290) by its state; anything else is a connector's.
+    const own = d.ownApps?.find((p) => p.owns(state));
+    const r = own
+      ? await own.finishSignIn(state, code, error)
+      : d.connectors
+        ? await d.connectors.hub.finishSignIn(state, code, error, (id) => d.connectors?.store.get(id))
+        : { ok: false, message: "This sign-in has expired. Start it again from SmartyPrompts." };
     console.log(`Sign-in came back: ${r.ok ? "connected" : "not connected"}`);
     res.writeHead(r.ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(signInPage(r.ok, r.message));
