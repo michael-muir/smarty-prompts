@@ -11,6 +11,7 @@ import {
   parseHeaders,
   parseMessage,
   TOO_BIG,
+  toSecond,
 } from "./source.ts";
 
 export const IMAP_PORT = 993;
@@ -81,7 +82,9 @@ export class ImapSource implements MailSource {
     return { address: this.opts.user };
   }
 
-  list(since: number, signal: AbortSignal): Promise<MailSummary[]> {
+  list(sinceMs: number, signal: AbortSignal): Promise<MailSummary[]> {
+    // INTERNALDATE has whole seconds: mail from the same second as `since` counts.
+    const since = toSecond(sinceMs);
     return this.run(signal, async (client) => {
       // SINCE is a day in the server's view: a day early covers any time zone, the exact cut comes after.
       const found = await client.search({ since: new Date(since - 24 * 60 * 60_000) }, { uid: true });

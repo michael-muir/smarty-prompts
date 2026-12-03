@@ -1,7 +1,7 @@
 // An Outlook mailbox (#280) through Microsoft Graph, with the token of the Microsoft connector (#290).
 import type { MailMessage, MailSummary } from "../types.ts";
 import { asObject, asString, type RestOptions, restGet } from "./rest.ts";
-import { firstAddress, LIST_LIMIT, MailError, type MailSource, parseMessage } from "./source.ts";
+import { firstAddress, LIST_LIMIT, MailError, type MailSource, parseMessage, toSecond } from "./source.ts";
 
 export const GRAPH_API = "https://graph.microsoft.com";
 const ID = /^[A-Za-z0-9_=+/-]{1,400}$/;
@@ -22,7 +22,9 @@ export class OutlookSource implements MailSource {
     return { address };
   }
 
-  async list(since: number, signal: AbortSignal): Promise<MailSummary[]> {
+  async list(sinceMs: number, signal: AbortSignal): Promise<MailSummary[]> {
+    // receivedDateTime has whole seconds: mail from the same second as `since` counts.
+    const since = toSecond(sinceMs);
     const query = [
       `$filter=${encodeURIComponent(`receivedDateTime ge ${new Date(since).toISOString()}`)}`,
       "$orderby=receivedDateTime%20asc",

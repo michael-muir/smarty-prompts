@@ -12,6 +12,9 @@ export const LIST_LIMIT = 50;
 export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
 export const TOO_BIG = "That email is too big to read (25 MB at most).";
 
+/** A time cut to its whole second: IMAP and Graph give arrival times in seconds. */
+export const toSecond = (ms: number): number => Math.floor(ms / 1000) * 1000;
+
 export type MailErrorReason = "signin" | "unreachable" | "other";
 
 /**
