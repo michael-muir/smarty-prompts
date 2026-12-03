@@ -8,6 +8,7 @@ import { ComposioIntegrations } from "./composio.ts";
 import { ConnectorIntegrations } from "./connectors.ts";
 import { graphqlDriver } from "./graphql.ts";
 import { openApiDriver } from "./openapi.ts";
+import type { OwnAppIntegrations } from "./own-app/provider.ts";
 import { PipedreamIntegrations } from "./pipedream.ts";
 import type { IntegrationProvider, IntegrationProviderId } from "./types.ts";
 
@@ -23,6 +24,8 @@ export interface IntegrationDeps {
   secrets: SecretStore;
   composioUrl?: string;
   pipedreamUrl?: string;
+  /** Google and Microsoft with the person's own app (#289, #290); left out where there's no callback. */
+  ownApps?: readonly OwnAppIntegrations[];
 }
 
 /** A secret, or undefined when there is none or the store can't be read (logged, so the source stays off). */
@@ -52,5 +55,6 @@ export function integrationProviders(d: IntegrationDeps): Map<IntegrationProvide
       ...(d.pipedreamUrl ? { baseUrl: d.pipedreamUrl } : {}),
     }),
   ];
+  providers.push(...(d.ownApps ?? []));
   return new Map(providers.map((p) => [p.id, p]));
 }

@@ -176,6 +176,7 @@ export interface Calls {
   integrationConnections: { args: []; result: IntegrationConnection[] };
   connectIntegration: { args: [app: IntegrationApp, account: string]; result: ConnectStepView };
   removeIntegration: { args: [provider: IntegrationSource, id: string]; result: undefined };
+  signInIntegrationAgain: { args: [provider: "google" | "microsoft", id: string]; result: ConnectStepView };
   setIntegrationBots: {
     args: [provider: IntegrationSource, id: string, bots: string[] | null];
     result: string[] | null;

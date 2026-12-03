@@ -17,6 +17,14 @@ import {
   apiFormRequest,
   botsText,
   EMPTY_API_FORM,
+  EMPTY_OWN_APP_FORM,
+  GROUP_LABELS,
+  isOwnApp,
+  OWN_APP_SETUP,
+  type OwnAppForm,
+  type OwnAppService,
+  ownAppRequest,
+  ownAppText,
   pipedreamRequest,
   sourceLabel,
   stepText,
@@ -93,9 +101,33 @@ function Connections({
           <div key={key} className="integration-item">
             <Row
               label={c.name}
-              description={`${sourceLabel(c.provider)}${c.tools !== undefined ? ` · ${c.tools} tools` : ""} · ${botsText(c.bots, names)}`}
+              description={
+                isOwnApp(c.provider)
+                  ? `${ownAppText(c)} · ${botsText(c.bots, names)}`
+                  : `${sourceLabel(c.provider)}${c.tools !== undefined ? ` · ${c.tools} tools` : ""} · ${botsText(c.bots, names)}`
+              }
             >
               <div className="settings-inline">
+                {isOwnApp(c.provider) && c.signedIn === false && (
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => {
+                      const provider = c.provider;
+                      if (!isOwnApp(provider)) return;
+                      void run(async () => {
+                        const step = await call("signInIntegrationAgain", provider, c.id);
+                        setNote({
+                          tone: "ok",
+                          text: stepText(step),
+                          ...(step.kind === "oauth" ? { url: step.url } : {}),
+                        });
+                      });
+                    }}
+                  >
+                    Sign in
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button secondary small"
@@ -139,12 +171,123 @@ function Connections({
           </div>
         );
       })}
-      {note && (
-        <p className="settings-note" role="status" data-tone={note.tone}>
-          {note.text}
-        </p>
-      )}
+      <NoteLine note={note} />
     </Section>
+  );
+}
+
+/** A status line, with the sign-in link when there is one. */
+function NoteLine({ note }: { note: Note }) {
+  if (!note) return null;
+  return (
+    <p className="settings-note" role="status" data-tone={note.tone}>
+      {note.text}{" "}
+      {note.url && (
+        <a href={note.url} target="_blank" rel="noopener noreferrer">
+          Open the sign-in page
+        </a>
+      )}
+    </p>
+  );
+}
+
+/** Connecting Google or Microsoft with the person's own app: the setup steps, its client ID, and the groups. */
+function OwnAppConnect({ service, onConnected }: { service: OwnAppService; onConnected(): void }) {
+  const ids = { account: useId(), clientId: useId(), secret: useId(), steps: useId() };
+  const [form, setForm] = useState<OwnAppForm>(EMPTY_OWN_APP_FORM);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>();
+  const setup = OWN_APP_SETUP[service];
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const req = ownAppRequest(service, form);
+    if ("error" in req) return setNote({ tone: "error", text: req.error });
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const step = await call("connectIntegration", req.app, req.account);
+      // The secret is with the gateway now: the page keeps no copy.
+      setForm(EMPTY_OWN_APP_FORM);
+      setNote({ tone: "ok", text: stepText(step), ...(step.kind === "oauth" ? { url: step.url } : {}) });
+      onConnected();
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="own-app" onSubmit={(e) => void submit(e)} noValidate aria-describedby={ids.steps}>
+      <div className="own-app-steps" id={ids.steps}>
+        <p className="settings-value">
+          You connect with your own {sourceLabel(service)} app, so nothing goes through anyone else:
+        </p>
+        <ol>
+          {setup.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      </div>
+      <Row label="Client ID" htmlFor={ids.clientId}>
+        <input
+          id={ids.clientId}
+          className="settings-input"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={setup.idHint}
+          value={form.clientId}
+          onChange={(e) => setForm({ ...form, clientId: e.target.value })}
+        />
+      </Row>
+      {setup.secret && (
+        <Row label="Client secret" description="Kept by the gateway; never shown again." htmlFor={ids.secret}>
+          <input
+            id={ids.secret}
+            className="settings-input"
+            type="password"
+            autoComplete="off"
+            value={form.clientSecret}
+            onChange={(e) => setForm({ ...form, clientSecret: e.target.value })}
+          />
+        </Row>
+      )}
+      <fieldset className="integration-bots">
+        <legend className="settings-value">What bots may use</legend>
+        {(Object.keys(GROUP_LABELS) as (keyof typeof GROUP_LABELS)[]).map((g) => (
+          <label key={g} className="integration-bot">
+            <input
+              type="checkbox"
+              checked={form.groups.includes(g)}
+              onChange={() =>
+                setForm({
+                  ...form,
+                  groups: form.groups.includes(g) ? form.groups.filter((x) => x !== g) : [...form.groups, g],
+                })
+              }
+            />
+            {GROUP_LABELS[g]}
+          </label>
+        ))}
+      </fieldset>
+      <Row label="Account name" description="Like “work”." htmlFor={ids.account}>
+        <input
+          id={ids.account}
+          className="settings-input"
+          value={form.account}
+          placeholder="personal"
+          onChange={(e) => setForm({ ...form, account: e.target.value })}
+        />
+      </Row>
+      <Row label="">
+        <button type="submit" className="button primary small" disabled={busy}>
+          {busy ? "Connecting…" : "Connect"}
+        </button>
+      </Row>
+      <p className="settings-value">Sending mail and adding events always ask you first.</p>
+      <NoteLine note={note} />
+    </form>
   );
 }
 
@@ -499,7 +642,7 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
       </Row>
       {apps?.length === 0 && <Row label="Nothing found." />}
       {apps?.slice(0, 30).map((app) => {
-        const connectable = app.source === "composio" || app.source === "pipedream";
+        const connectable = app.source === "composio" || app.source === "pipedream" || isOwnApp(app.source);
         const isChosen = chosen?.source === app.source && chosen.id === app.id;
         return (
           <div key={`${app.source}:${app.id}`}>
@@ -520,7 +663,8 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
                 )}
               </div>
             </Row>
-            {isChosen && (
+            {isChosen && isOwnApp(app.source) && <OwnAppConnect service={app.source} onConnected={onConnected} />}
+            {isChosen && !isOwnApp(app.source) && (
               <Row label="Account name" description="To tell accounts apart." htmlFor={ids.account}>
                 <div className="settings-inline">
                   <input
@@ -544,16 +688,7 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
           </div>
         );
       })}
-      {note && (
-        <p className="settings-note" role="status" data-tone={note.tone}>
-          {note.text}{" "}
-          {note.url && (
-            <a href={note.url} target="_blank" rel="noopener noreferrer">
-              Open the sign-in page
-            </a>
-          )}
-        </p>
-      )}
+      <NoteLine note={note} />
     </Section>
   );
 }

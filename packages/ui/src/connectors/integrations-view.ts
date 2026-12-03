@@ -4,7 +4,9 @@ import type {
   ApiAuthScheme,
   ConnectStepView,
   IntegrationApp,
+  IntegrationConnection,
   IntegrationSource,
+  OwnAppGroup,
   PipedreamKeys,
 } from "../../../client/src/gateway-client.ts";
 
@@ -15,7 +17,80 @@ const SOURCE_LABELS: Record<IntegrationSource, string> = {
   graphql: "GraphQL",
   composio: "Composio",
   pipedream: "Pipedream",
+  google: "Google",
+  microsoft: "Microsoft",
 };
+
+/** Google and Microsoft: connected with the person's own OAuth app (issues 289, 290). */
+export type OwnAppService = "google" | "microsoft";
+export const isOwnApp = (s: IntegrationSource): s is OwnAppService => s === "google" || s === "microsoft";
+
+export const GROUP_LABELS: Record<OwnAppGroup, string> = { mail: "Mail", calendar: "Calendar", files: "Files" };
+
+/** The steps to make the app, shown in the connect form. */
+export const OWN_APP_SETUP: Record<OwnAppService, { steps: string[]; secret: boolean; idHint: string }> = {
+  google: {
+    steps: [
+      "Open console.cloud.google.com and make a project (or pick one).",
+      "Turn on the Gmail, Google Calendar and Google Drive APIs for it.",
+      "Under Google Auth Platform, set up the consent screen and add yourself as a test user.",
+      "Under Clients, create a client of type Desktop app.",
+      "Paste its client ID and client secret here, then Connect and sign in.",
+    ],
+    secret: true,
+    idHint: "…apps.googleusercontent.com",
+  },
+  microsoft: {
+    steps: [
+      "Open entra.microsoft.com › App registrations › New registration.",
+      "Choose personal and work accounts, and add the platform Mobile and desktop applications with the redirect http://localhost.",
+      "Under API permissions add Microsoft Graph: Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Files.Read, User.Read, offline_access.",
+      "Paste the Application (client) ID here, then Connect and sign in.",
+    ],
+    secret: false,
+    idHint: "00000000-0000-0000-0000-000000000000",
+  },
+};
+
+export interface OwnAppForm {
+  account: string;
+  clientId: string;
+  clientSecret: string;
+  groups: OwnAppGroup[];
+}
+
+export const EMPTY_OWN_APP_FORM: OwnAppForm = {
+  account: "",
+  clientId: "",
+  clientSecret: "",
+  groups: ["mail", "calendar", "files"],
+};
+
+/** What's wrong with the form, or the app and account name to connect. */
+export function ownAppRequest(
+  service: OwnAppService,
+  f: OwnAppForm,
+): { error: string } | { app: IntegrationApp; account: string } {
+  const clientId = f.clientId.trim();
+  if (!/^[A-Za-z0-9._-]{4,200}$/.test(clientId)) return { error: "Paste your app's client ID." };
+  if (OWN_APP_SETUP[service].secret && !f.clientSecret.trim()) return { error: "Paste your app's client secret." };
+  if (!f.groups.length) return { error: "Choose at least one of mail, calendar and files." };
+  const label = SOURCE_LABELS[service];
+  const account = f.account.trim() ? `${label} (${f.account.trim()})` : label;
+  if (account.length > 80) return { error: "Use a shorter account name." };
+  const secret = OWN_APP_SETUP[service].secret ? f.clientSecret.trim() : "";
+  return {
+    app: { provider: service, clientId, ...(secret ? { clientSecret: secret } : {}), groups: f.groups },
+    account,
+  };
+}
+
+/** A connection's line: groups, who's signed in, or that it needs signing in. */
+export function ownAppText(c: IntegrationConnection): string {
+  const groups = (c.groups ?? []).map((g) => GROUP_LABELS[g]).join(", ");
+  const who = c.signedIn === false ? "Needs signing in" : (c.account ?? "Signed in");
+  return [groups, who].filter(Boolean).join(" · ");
+}
 
 export const sourceLabel = (s: IntegrationSource): string => SOURCE_LABELS[s];
 

@@ -123,6 +123,7 @@ export const CLIENT_CALLS: ClientCalls = {
   integrationConnections: (c) => c.integrationConnections(),
   connectIntegration: (c, [app, account]) => c.connectIntegration(app, account),
   removeIntegration: (c, [provider, id]) => done(c.removeIntegration(provider, id)),
+  signInIntegrationAgain: (c, [provider, id]) => c.signInIntegrationAgain(provider, id),
   setIntegrationBots: (c, [provider, id, bots]) => c.setIntegrationBots(provider, id, bots),
   setComposioKey: (c, [key]) => done(c.setComposioKey(key)),
   setPipedreamKeys: (c, [keys]) => done(c.setPipedreamKeys(keys)),

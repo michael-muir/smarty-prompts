@@ -1,8 +1,17 @@
 // The IntegrationProvider contract (#171, TRD §2.7): what every source of connected apps supplies.
 import type { ConnectorAccess, NewConnector, RunCallbacks, ToolPermission } from "../types.ts";
 import type { ApiAuth } from "./api-sources.ts";
+import type { OwnAppGroup } from "./own-app/store.ts";
 
-export type IntegrationProviderId = "builtin" | "mcp" | "openapi" | "graphql" | "composio" | "pipedream";
+export type IntegrationProviderId =
+  | "builtin"
+  | "mcp"
+  | "openapi"
+  | "graphql"
+  | "composio"
+  | "pipedream"
+  | "google"
+  | "microsoft";
 
 export interface CatalogQuery {
   /** Words to match in an app's name or description; all apps when absent. */
@@ -30,7 +39,9 @@ export type AppRef =
   /** A GraphQL endpoint and its key (#172). */
   | { provider: "graphql"; url: string; auth?: ApiAuth; secret?: string }
   /** An app from an optional catalog (#173), by its slug there. */
-  | { provider: "composio" | "pipedream"; appId: string };
+  | { provider: "composio" | "pipedream"; appId: string }
+  /** Google or Microsoft with the person's own OAuth app (#289, #290): its client ID and the tool groups to ask for. */
+  | { provider: "google" | "microsoft"; clientId: string; clientSecret?: string; groups: OwnAppGroup[] };
 
 /** The connection's name, as the user tells accounts apart ("Linear (work)"). */
 export type AccountLabel = string;

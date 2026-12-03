@@ -6,11 +6,39 @@ import {
   apiFormRequest,
   botsText,
   EMPTY_API_FORM,
+  EMPTY_OWN_APP_FORM,
+  isOwnApp,
+  OWN_APP_SETUP,
+  ownAppRequest,
+  ownAppText,
   pipedreamRequest,
   sourceLabel,
   stepText,
   toggleBot,
 } from "../src/connectors/integrations-view.ts";
+
+test("own app (issue 289): Google needs the client ID, secret and a group; the account names the connection", () => {
+  const f = { ...EMPTY_OWN_APP_FORM, clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-1" };
+  assert.deepEqual(ownAppRequest("google", { ...f, clientId: "" }), { error: "Paste your app's client ID." });
+  assert.deepEqual(ownAppRequest("google", { ...f, clientSecret: " " }), { error: "Paste your app's client secret." });
+  assert.deepEqual(ownAppRequest("google", { ...f, groups: [] }), {
+    error: "Choose at least one of mail, calendar and files.",
+  });
+  assert.deepEqual(ownAppRequest("google", { ...f, account: " work ", groups: ["mail"] }), {
+    app: { provider: "google", clientId: f.clientId, clientSecret: "GOCSPX-1", groups: ["mail"] },
+    account: "Google (work)",
+  });
+  assert.ok(OWN_APP_SETUP.google.steps.length >= 4);
+  assert.equal(isOwnApp("google"), true);
+  assert.equal(isOwnApp("composio"), false);
+  assert.equal(sourceLabel("google"), "Google");
+});
+
+test("own app: a connection's line says its groups and who's signed in, or that it needs signing in", () => {
+  const c = { id: "1", provider: "google" as const, name: "Google", bots: null, groups: ["mail" as const] };
+  assert.equal(ownAppText({ ...c, signedIn: true, account: "mia@example.com" }), "Mail · mia@example.com");
+  assert.equal(ownAppText({ ...c, signedIn: false }), "Mail · Needs signing in");
+});
 
 const form = { ...EMPTY_API_FORM, name: "Billing", url: "https://api.example.com/openapi.json", key: "sk-1" };
 

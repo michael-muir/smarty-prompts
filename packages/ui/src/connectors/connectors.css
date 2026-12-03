@@ -241,3 +241,20 @@
   color: var(--color-text);
   font-size: var(--text-sm);
 }
+
+/* Google and Microsoft with the person's own app (issues 289, 290): the setup steps above the form. */
+.own-app-steps,
+.own-app > .settings-value {
+  padding: 0 var(--space-3-5) var(--space-3);
+}
+
+.own-app-steps ol {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.own-app-steps li + li {
+  margin-top: var(--space-1);
+}
