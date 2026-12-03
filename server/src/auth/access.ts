@@ -1,5 +1,5 @@
 // Who a request is (#160), decided from what it carries and the gateway's state. Pure: http.ts gathers the inputs.
-import type { Role } from "../types.ts";
+import type { OwnedKind, Role, Sharing } from "../types.ts";
 import type { Session } from "./store.ts";
 
 export type Who =
@@ -65,6 +65,89 @@ export function canManageTeam(p: Person): boolean {
 /** Only the owner changes roles. */
 export function canChangeRoles(p: Person): boolean {
   return p.kind === "local" || p.role === "owner";
+}
+
+/** Gateway-wide settings (model keys, sandboxes, integrations, skills): the team's owner and admins. */
+export const canChangeGateway = canManageTeam;
+
+// Ownership and sharing (#284): the one place that decides who may see, use, change or share something.
+
+/** See and use: the owner, or anyone on the team when it's shared. */
+export function canSee(p: Person, r: Sharing): boolean {
+  return p.kind === "local" || r.ownerId === p.id || r.visibility === "team";
+}
+
+/** Change its settings: the owner, or the team's owner and admins when it's shared. */
+export function canEdit(p: Person, r: Sharing): boolean {
+  if (p.kind === "local" || r.ownerId === p.id) return true;
+  return r.visibility === "team" && (p.role === "owner" || p.role === "admin");
+}
+
+/** Share, unshare or delete it: only its owner. */
+export function canAdmin(p: Person, r: Sharing): boolean {
+  return p.kind === "local" || r.ownerId === p.id;
+}
+
+export interface OwnershipLookup {
+  ownership(kind: OwnedKind, id: string): Sharing | undefined;
+  /** The team owner's id, who owns everything with no stored owner (how existing data migrates). */
+  ownerId(): string | undefined;
+}
+
+export type Level = "see" | "edit" | "admin";
+
+const allows = (level: Level, p: Person, r: Sharing): boolean =>
+  level === "see" ? canSee(p, r) : level === "edit" ? canEdit(p, r) : canAdmin(p, r);
+
+/**
+ * One person's view of what they may do, for a request or a stream. Something inside a bot (its computer,
+ * routines, library items) also needs the bot to be visible: losing the bot loses everything in it.
+ */
+export class TeamAccess {
+  readonly person: Person;
+  private readonly lookup: OwnershipLookup | undefined;
+
+  constructor(person: Person, lookup: OwnershipLookup | undefined) {
+    this.person = person;
+    this.lookup = lookup;
+  }
+
+  /** Who owns what this person makes: their account, or the team's owner in local mode (null with no accounts). */
+  ownerForNew(): string | null {
+    return this.person.kind === "person" ? this.person.id : (this.lookup?.ownerId() ?? null);
+  }
+
+  sharing(kind: OwnedKind, id: string, botId?: string): Sharing {
+    const stored = this.lookup?.ownership(kind, id);
+    if (stored) return stored;
+    if (kind === "bot" || kind === "room" || botId === undefined) {
+      return { ownerId: this.lookup?.ownerId() ?? null, visibility: "private" };
+    }
+    const bot = this.sharing("bot", botId);
+    // A bot's library follows the bot unless an item says otherwise; its computer and routines start private.
+    return { ownerId: bot.ownerId, visibility: kind === "library" ? bot.visibility : "private" };
+  }
+
+  bot(botId: string, level: Level = "see"): boolean {
+    return allows(level, this.person, this.sharing("bot", botId));
+  }
+
+  computer(botId: string, level: Level = "see"): boolean {
+    return this.bot(botId) && allows(level, this.person, this.sharing("computer", botId, botId));
+  }
+
+  routine(routineId: string, botId: string, level: Level = "see"): boolean {
+    return this.bot(botId) && allows(level, this.person, this.sharing("routine", routineId, botId));
+  }
+
+  libraryItem(botId: string, itemId: string, level: Level = "see"): boolean {
+    return this.bot(botId) && allows(level, this.person, this.sharing("library", `${botId}/${itemId}`, botId));
+  }
+
+  /** A group chat: its own owner and visibility decide; its bots answer there for whoever its owner let in. */
+  room(roomId: string, level: Level = "see"): boolean {
+    return allows(level, this.person, this.sharing("room", roomId));
+  }
 }
 
 export function decideAccess(i: AccessInput): Access {

@@ -169,6 +169,8 @@ test("team http: removing a person ends their sessions and device tokens at once
     const mia = await owner(base);
     const bo = await member(base, mia, "Bo");
     assert.equal((await fetch(`${base}/api/v1/bots`, { headers: bo.headers })).status, 200);
+    const share = { method: "PUT", headers: mia.headers, body: JSON.stringify({ visibility: "team" }) };
+    assert.equal((await fetch(`${base}/api/v1/bots/nova/sharing`, share)).status, 200);
     const stream = await fetch(`${base}/api/v1/bots/nova/events`, { headers: bo.headers });
     assert.equal(stream.status, 200);
     const reader = stream.body?.getReader();

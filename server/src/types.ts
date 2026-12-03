@@ -1020,6 +1020,18 @@ export interface Account {
   role: Role;
 }
 
+/** Who can use a bot, computer, routine, library item or group chat (#284): its owner only, or the whole team. */
+export const VISIBILITIES = ["private", "team"] as const;
+export type Visibility = (typeof VISIBILITIES)[number];
+/** The kinds of things that have an owner. A computer's id is its bot's; a library item's is "botId/itemId". */
+export type OwnedKind = "bot" | "computer" | "routine" | "library" | "room";
+
+export interface Sharing {
+  /** The owner's account id; null in local mode (no accounts). */
+  ownerId: string | null;
+  visibility: Visibility;
+}
+
 /** An open invite link (#283); the token itself is shown once, when it's made. */
 export interface InviteSummary {
   id: string;

@@ -10,8 +10,11 @@ import {
   type DevicePlatform,
   type DeviceSummary,
   type InviteSummary,
+  type OwnedKind,
   ROLES,
   type Role,
+  type Sharing,
+  VISIBILITIES,
 } from "../types.ts";
 import { hashToken, newPairingCode, newToken, normalizePairingCode } from "./tokens.ts";
 
@@ -92,6 +95,15 @@ const MIGRATIONS = [
      used_at INTEGER,
      used_by TEXT,
      revoked_at INTEGER
+   );`,
+  // Ownership and sharing (#284). Something with no row belongs to the owner and is private (see teams/sharing.ts),
+  // which is how existing bots, computers, routines, library items and group chats migrate.
+  `CREATE TABLE ownership (
+     kind TEXT NOT NULL,
+     id TEXT NOT NULL,
+     owner_id TEXT,
+     visibility TEXT NOT NULL,
+     PRIMARY KEY (kind, id)
    );`,
 ];
 
@@ -206,12 +218,42 @@ export class AuthStore {
     try {
       this.db.prepare("DELETE FROM devices WHERE account_id = ?").run(id);
       this.db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
+      // What they owned passes to the team's owner, as it was shared or private, so nothing is lost or left open.
+      this.db.prepare("UPDATE ownership SET owner_id = ? WHERE owner_id = ?").run(this.ownerId() ?? null, id);
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");
       throw err;
     }
     return ended;
+  }
+
+  // Ownership (#284)
+
+  /** The stored owner and visibility of something, if any was stored. */
+  ownership(kind: OwnedKind, id: string): Sharing | undefined {
+    const row = this.db.prepare("SELECT * FROM ownership WHERE kind = ? AND id = ?").get(kind, id) as Row | undefined;
+    if (!row) return undefined;
+    return {
+      ownerId: optStr(row.owner_id) ?? null,
+      visibility: VISIBILITIES.find((v) => v === row.visibility) ?? "private",
+    };
+  }
+
+  setOwnership(kind: OwnedKind, id: string, sharing: Sharing): void {
+    this.db
+      .prepare(
+        `INSERT INTO ownership (kind, id, owner_id, visibility) VALUES (?, ?, ?, ?)
+         ON CONFLICT(kind, id) DO UPDATE SET owner_id = excluded.owner_id, visibility = excluded.visibility`,
+      )
+      .run(kind, id, sharing.ownerId, sharing.visibility);
+  }
+
+  /** Forgets the ownership of something that's gone; `prefix` also drops ids starting with it (a bot's items). */
+  dropOwnership(kind: OwnedKind, id: string, prefix = false): void {
+    if (prefix) {
+      this.db.prepare("DELETE FROM ownership WHERE kind = ? AND substr(id, 1, ?) = ?").run(kind, id.length, id);
+    } else this.db.prepare("DELETE FROM ownership WHERE kind = ? AND id = ?").run(kind, id);
   }
 
   // Invites (#283)
