@@ -20,6 +20,7 @@ import { ApiSourceStore } from "./integrations/api-sources.ts";
 import { CatalogConnectionStore } from "./integrations/catalog-store.ts";
 import { integrationProviders } from "./integrations/index.ts";
 import { GOOGLE, GOOGLE_URLS, googleUrlsAt } from "./integrations/own-app/google.ts";
+import { MICROSOFT, MICROSOFT_URLS, microsoftUrlsAt } from "./integrations/own-app/microsoft.ts";
 import { OwnAppIntegrations } from "./integrations/own-app/provider.ts";
 import { OwnAppStore } from "./integrations/own-app/store.ts";
 import { IntegrationRuns } from "./integrations/runs.ts";
@@ -248,6 +249,18 @@ const google = new OwnAppIntegrations(GOOGLE, {
   urls: process.env.GOOGLE_API_BASE ? googleUrlsAt(process.env.GOOGLE_API_BASE) : GOOGLE_URLS,
   redirect: oauthRedirect,
 });
+// Microsoft (#290): an app registration's loopback redirect is registered as http://localhost (any port), so the
+// browser comes back to localhost; the listener on 127.0.0.1 answers it. MICROSOFT_LOGIN_BASE and MICROSOFT_GRAPH_BASE
+// point it at an emulator.
+const microsoft = new OwnAppIntegrations(MICROSOFT, {
+  store: ownAppStore,
+  urls:
+    process.env.MICROSOFT_LOGIN_BASE && process.env.MICROSOFT_GRAPH_BASE
+      ? microsoftUrlsAt(process.env.MICROSOFT_LOGIN_BASE, process.env.MICROSOFT_GRAPH_BASE)
+      : MICROSOFT_URLS,
+  redirect: () => (webhookPort ? `http://localhost:${webhookPort}${CALLBACK_PATH}` : undefined),
+});
+const ownApps = [google, microsoft];
 const integrations = {
   providers: integrationProviders({
     connectorStore,
@@ -255,7 +268,7 @@ const integrations = {
     apiSources,
     catalogConnections,
     secrets: secretStore,
-    ownApps: [google],
+    ownApps,
   }),
   apiSources,
   catalogConnections,
@@ -263,7 +276,7 @@ const integrations = {
   secrets: secretStore,
 };
 gateway.useConnectors(new IntegrationRuns([...integrations.providers.values()]));
-const webhooks = createWebhookServer({ routines, gateway, connectors, ownApps: [google] });
+const webhooks = createWebhookServer({ routines, gateway, connectors, ownApps });
 // The vault (#35): its secrets in the same store as bot secrets.
 const vault = new VaultStore(dataDir, secretStore);
 gateway.useVault(vault);
