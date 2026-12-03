@@ -190,9 +190,14 @@ test("integration routes: keys, connect, list, bots, disconnect", async () => {
 
     const catalog = await call("GET", "/catalog?q=git");
     assert.deepEqual(
-      (catalog.json.apps as { id: string; source: string }[]).map((a) => [a.source, a.id]),
+      (catalog.json.apps as { offers: { id: string; source: string }[] }[]).flatMap((a) =>
+        a.offers.map((o) => [o.source, o.id]),
+      ),
       [["composio", "github"]],
     );
+    assert.deepEqual(catalog.json.categories, ["Developer tools"]);
+    const none = await call("GET", "/catalog?q=git&category=Finance");
+    assert.deepEqual(none.json.apps, []);
 
     assert.equal(
       (await call("POST", "/connect", { app: { provider: "builtin", appId: "x" }, account: "A" })).status,

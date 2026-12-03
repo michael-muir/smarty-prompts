@@ -660,7 +660,8 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
     optional(isText(2000))(a[4]),
   teachSave: (a): a is [string, SkillDraft] => a.length === 2 && isId(a[0]) && isSkillDraft(a[1]),
   integrationSources: (a): a is [] => a.length === 0,
-  integrationCatalog: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].length <= 200,
+  integrationCatalog: (a): a is [string, string?] =>
+    (a.length === 1 || a.length === 2) && isString(a[0]) && a[0].length <= 200 && optional(isShortString)(a[1]),
   integrationConnections: (a): a is [] => a.length === 0,
   connectIntegration: (a): a is [IntegrationApp, string] =>
     a.length === 2 && isIntegrationApp(a[0]) && isString(a[1]) && a[1].trim() !== "" && a[1].length <= 80,

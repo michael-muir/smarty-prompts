@@ -2,7 +2,7 @@
 // the optional catalogs' credentials, and per-bot access. Only http.ts calls this; keys are never sent back.
 import type { SecretStore } from "../secrets.ts";
 import type { ApiAuth, ApiSourceStore } from "./api-sources.ts";
-import { allApps } from "./catalog.ts";
+import { allApps, CATEGORIES, mergeCatalog } from "./catalog.ts";
 import type { CatalogConnectionStore } from "./catalog-store.ts";
 import { COMPOSIO_SECRET, PIPEDREAM_SECRET } from "./index.ts";
 import { OwnAppIntegrations } from "./own-app/provider.ts";
@@ -105,8 +105,17 @@ export async function integrationRoute(
   const [first, second, third, fourth] = rest;
 
   if (method === "GET" && first === "catalog" && rest.length === 1) {
+    // One list (#291): the same app from several sources is one entry with each source as an offer.
     const text = (query.get("q") ?? "").slice(0, 200);
-    return { status: 200, body: { apps: await allApps([...d.providers.values()], text ? { text } : {}, signal) } };
+    const category = CATEGORIES.find((c) => c === query.get("category"));
+    const merged = mergeCatalog(await allApps([...d.providers.values()], text ? { text } : {}, signal));
+    return {
+      status: 200,
+      body: {
+        apps: category ? merged.filter((a) => a.category === category) : merged,
+        categories: CATEGORIES.filter((c) => merged.some((a) => a.category === c)),
+      },
+    };
   }
 
   if (method === "GET" && first === "sources" && rest.length === 1) {

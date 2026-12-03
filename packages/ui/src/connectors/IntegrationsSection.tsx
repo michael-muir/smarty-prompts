@@ -4,8 +4,9 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import type {
   ConnectStepView,
-  IntegrationCatalogEntry,
+  IntegrationCatalog,
   IntegrationConnection,
+  IntegrationSource,
   IntegrationSources,
 } from "../../../client/src/gateway-client.ts";
 import type { PublicBot } from "../../../contracts/src/index.ts";
@@ -16,9 +17,12 @@ import {
   AUTH_CHOICES,
   apiFormRequest,
   botsText,
+  catalogCountText,
+  connectLabel,
   EMPTY_API_FORM,
   EMPTY_OWN_APP_FORM,
   GROUP_LABELS,
+  isConnectable,
   isOwnApp,
   OWN_APP_SETUP,
   type OwnAppForm,
@@ -579,26 +583,36 @@ function Catalogs({ sources, onChanged }: { sources: IntegrationSources; onChang
 }
 
 function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConnected(): void }) {
-  const ids = { q: useId(), account: useId() };
+  const ids = { q: useId(), category: useId(), account: useId() };
   const [query, setQuery] = useState("");
-  const [apps, setApps] = useState<IntegrationCatalogEntry[]>();
-  const [chosen, setChosen] = useState<IntegrationCatalogEntry>();
+  const [category, setCategory] = useState("");
+  const [catalog, setCatalog] = useState<IntegrationCatalog>();
+  const [shown, setShown] = useState(PAGE);
+  const [chosen, setChosen] = useState<Chosen>();
   const [account, setAccount] = useState("");
   const [note, setNote] = useState<Note>();
   const [busy, setBusy] = useState(false);
   const catalogs = sources.composio.configured || sources.pipedream.configured;
 
-  const search = async (e: FormEvent) => {
-    e.preventDefault();
+  const load = useCallback(async (text: string, cat: string) => {
     setNote(undefined);
     try {
-      setApps(await call("integrationCatalog", query));
+      setCatalog(await call("integrationCatalog", text, cat || undefined));
+      setShown(PAGE);
     } catch (err) {
       setNote({ tone: "error", text: message(err) });
     }
+  }, []);
+  // The whole list as soon as the section opens; the search and the filter narrow it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the search text is applied on submit, not on each key.
+  useEffect(() => void load(query, category), [load, category]);
+
+  const search = (e: FormEvent) => {
+    e.preventDefault();
+    void load(query, category);
   };
 
-  const connect = async (app: IntegrationCatalogEntry) => {
+  const connect = async (app: Chosen) => {
     if (app.source !== "composio" && app.source !== "pipedream") return;
     if (!account.trim()) return setNote({ tone: "error", text: "Name the account, like “work”." });
     setBusy(true);
@@ -620,17 +634,19 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
     }
   };
 
+  const apps = catalog?.apps ?? [];
   return (
     <Section title="Find an app">
       <Row
         label="Search"
-        description={catalogs ? "Every catalog at once." : "Built-in apps. Save a catalog key above for more."}
+        description={catalogs ? "Every source in one list." : "Built-in apps. Save a catalog key above for more."}
         htmlFor={ids.q}
       >
-        <form className="settings-inline" onSubmit={(e) => void search(e)}>
+        <form className="settings-inline" onSubmit={search}>
           <input
             id={ids.q}
             className="settings-input"
+            type="search"
             value={query}
             placeholder="GitHub, Slack, Sheets…"
             onChange={(e) => setQuery(e.target.value)}
@@ -640,31 +656,68 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
           </button>
         </form>
       </Row>
-      {apps?.length === 0 && <Row label="Nothing found." />}
-      {apps?.slice(0, 30).map((app) => {
-        const connectable = app.source === "composio" || app.source === "pipedream" || isOwnApp(app.source);
-        const isChosen = chosen?.source === app.source && chosen.id === app.id;
+      <Row label="Category" htmlFor={ids.category}>
+        <Select
+          id={ids.category}
+          value={category}
+          options={[
+            { value: "", label: "All categories" },
+            ...(catalog?.categories ?? []).map((c) => ({ value: c, label: c })),
+            ...(category && !catalog?.categories.includes(category) ? [{ value: category, label: category }] : []),
+          ]}
+          onChange={setCategory}
+        />
+      </Row>
+      {catalog && (
+        <p className="settings-value catalog-count" role="status">
+          {catalogCountText(apps.length)}
+        </p>
+      )}
+      {apps.slice(0, shown).map((app) => {
+        const connectable = app.offers.filter((o) => isConnectable(o.source));
         return (
-          <div key={`${app.source}:${app.id}`}>
-            <Row label={app.name} description={app.description}>
-              <div className="settings-inline">
-                <span className="integration-source">{sourceLabel(app.source)}</span>
-                {connectable ? (
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    aria-expanded={isChosen}
-                    onClick={() => setChosen(isChosen ? undefined : app)}
-                  >
-                    Connect
-                  </button>
-                ) : (
-                  <span className="settings-value">Add it under Your apps</span>
-                )}
+          <div key={app.key} className="catalog-app">
+            <Row
+              label={app.name}
+              description={
+                <>
+                  {app.description}
+                  <span className="catalog-badges">
+                    <span className="visually-hidden">Available from: </span>
+                    {app.offers.map((o) => (
+                      <span key={`${o.source}:${o.id}`} className="integration-source">
+                        {sourceLabel(o.source)}
+                      </span>
+                    ))}
+                  </span>
+                </>
+              }
+            >
+              <div className="settings-inline catalog-actions">
+                {connectable.length === 0 && <span className="settings-value">Add it under Your apps</span>}
+                {connectable.map((o) => {
+                  const isChosen = chosen?.key === app.key && chosen.source === o.source;
+                  return (
+                    <button
+                      key={o.source}
+                      type="button"
+                      className="button secondary small"
+                      aria-expanded={isChosen}
+                      onClick={() =>
+                        setChosen(isChosen ? undefined : { key: app.key, name: app.name, source: o.source, id: o.id })
+                      }
+                    >
+                      {connectLabel(o.source, connectable.length)}
+                      {connectable.length > 1 ? "" : <span className="visually-hidden"> {app.name}</span>}
+                    </button>
+                  );
+                })}
               </div>
             </Row>
-            {isChosen && isOwnApp(app.source) && <OwnAppConnect service={app.source} onConnected={onConnected} />}
-            {isChosen && !isOwnApp(app.source) && (
+            {chosen?.key === app.key && isOwnApp(chosen.source) && (
+              <OwnAppConnect service={chosen.source} onConnected={onConnected} />
+            )}
+            {chosen?.key === app.key && !isOwnApp(chosen.source) && (
               <Row label="Account name" description="To tell accounts apart." htmlFor={ids.account}>
                 <div className="settings-inline">
                   <input
@@ -678,7 +731,9 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
                     type="button"
                     className="button primary small"
                     disabled={busy}
-                    onClick={() => void connect(app)}
+                    onClick={() => {
+                      if (chosen) void connect(chosen);
+                    }}
                   >
                     {busy ? "Connecting…" : "Connect"}
                   </button>
@@ -688,7 +743,20 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
           </div>
         );
       })}
+      {apps.length > shown && (
+        <Row label="">
+          <button type="button" className="button secondary small" onClick={() => setShown(shown + PAGE)}>
+            Show more
+          </button>
+        </Row>
+      )}
       <NoteLine note={note} />
     </Section>
   );
 }
+
+/** How many catalog apps show at first, and how many more each Show more adds. */
+const PAGE = 40;
+
+/** The app and source chosen to connect. */
+type Chosen = { key: string; name: string; source: IntegrationSource; id: string };

@@ -6,7 +6,7 @@ import type {
   BotPatch,
   ConnectStepView,
   IntegrationApp,
-  IntegrationCatalogEntry,
+  IntegrationCatalog,
   IntegrationConnection,
   IntegrationSource,
   IntegrationSources,
@@ -172,7 +172,7 @@ export interface Calls {
   computerSettings: { args: []; result: ComputerSettings };
   /** Connected apps from every source (#171-#173). */
   integrationSources: { args: []; result: IntegrationSources };
-  integrationCatalog: { args: [query: string]; result: IntegrationCatalogEntry[] };
+  integrationCatalog: { args: [query: string, category?: string]; result: IntegrationCatalog };
   integrationConnections: { args: []; result: IntegrationConnection[] };
   connectIntegration: { args: [app: IntegrationApp, account: string]; result: ConnectStepView };
   removeIntegration: { args: [provider: IntegrationSource, id: string]; result: undefined };

@@ -5,8 +5,11 @@ import { test } from "node:test";
 import {
   apiFormRequest,
   botsText,
+  catalogCountText,
+  connectLabel,
   EMPTY_API_FORM,
   EMPTY_OWN_APP_FORM,
+  isConnectable,
   isOwnApp,
   OWN_APP_SETUP,
   ownAppRequest,
@@ -42,6 +45,17 @@ test("own app (issue 290): Microsoft is a public client: no secret asked for or 
     account: "Microsoft",
   });
   assert.ok(OWN_APP_SETUP.microsoft.steps.some((s) => s.includes("http://localhost/oauth/callback")));
+});
+
+test("catalog (issue 291): which sources connect here, the button words and the count", () => {
+  assert.equal(isConnectable("composio"), true);
+  assert.equal(isConnectable("google"), true);
+  assert.equal(isConnectable("builtin"), false);
+  assert.equal(connectLabel("composio", 1), "Connect");
+  assert.equal(connectLabel("pipedream", 2), "Connect with Pipedream");
+  assert.equal(catalogCountText(0), "Nothing found. Try other words or another category.");
+  assert.equal(catalogCountText(1), "1 app");
+  assert.equal(catalogCountText(12), "12 apps");
 });
 
 test("own app: a connection's line says its groups and who's signed in, or that it needs signing in", () => {

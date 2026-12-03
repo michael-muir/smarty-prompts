@@ -77,6 +77,9 @@ export function parseApps(body: unknown): { apps: CatalogApp[]; next: string | u
               name: str(a.name) || str(a.name_slug),
               description: str(a.description),
               source: "pipedream" as const,
+              ...(Array.isArray(a.categories) && typeof a.categories[0] === "string" && a.categories[0]
+                ? { category: a.categories[0] }
+                : {}),
             },
           ]
         : [],

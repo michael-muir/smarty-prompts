@@ -117,7 +117,9 @@ export class OwnAppIntegrations implements IntegrationProvider {
     const words = (query.text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     const { name, description } = this.def.catalog;
     const hay = `${name} ${description}`.toLowerCase();
-    return words.every((w) => hay.includes(w)) ? [{ id: this.id, name, description, source: this.id }] : [];
+    return words.every((w) => hay.includes(w))
+      ? [{ id: this.id, name, description, source: this.id, category: "Productivity" }]
+      : [];
   }
 
   async connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep> {

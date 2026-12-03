@@ -225,6 +225,30 @@
   font-size: var(--text-xs);
 }
 
+/* The one catalog (issue 291): where each app comes from, as small badges, then its Connect buttons. */
+.catalog-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Under the description: where the app comes from. */
+.catalog-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.catalog-badges .integration-source {
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-hover);
+}
+
+.catalog-count {
+  padding: 0 var(--space-3-5);
+}
+
 .integration-bots {
   display: flex;
   flex-wrap: wrap;
