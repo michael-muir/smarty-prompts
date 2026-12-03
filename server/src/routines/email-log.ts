@@ -90,14 +90,4 @@ export class EmailLog {
     this.db.prepare("DELETE FROM mail_seen WHERE at < ?").run(now - SEEN_DAYS * DAY);
     this.db.prepare("DELETE FROM mail_fires WHERE at < ?").run(now - 60 * 60_000);
   }
-
-  /** A deleted routine's or mailbox's rows. */
-  forgetRoutine(routineId: string): void {
-    this.db.prepare("DELETE FROM mail_seen WHERE routine_id = ?").run(routineId);
-  }
-
-  forgetMailbox(mailboxId: string): void {
-    this.db.prepare("DELETE FROM mail_fires WHERE mailbox_id = ?").run(mailboxId);
-    this.db.prepare("DELETE FROM mail_cursor WHERE mailbox_id = ?").run(mailboxId);
-  }
 }

@@ -240,7 +240,10 @@ export class EmailWatcher {
   /** Starts the run, or keeps the email waiting while the bot is busy. */
   private begin(w: Waiting): void {
     const routine = this.d.routines.get(w.routineId);
-    if (!routine?.email || routine.paused) return this.drop(w);
+    if (!routine?.email || routine.paused) {
+      this.drop(w);
+      return;
+    }
     const at = this.now();
     const late = w.late || at - w.since > LATE_AFTER_MS;
     const dir = routine.email.saveAttachments && w.mail.attachments.length > 0 ? folderFor(w.mail) : undefined;
@@ -255,7 +258,8 @@ export class EmailWatcher {
     } catch (err) {
       // A run that can't start (its bot is gone, say) would fail the same way every time.
       console.error(`Routine ${routine.id} couldn't start from an email:`, err instanceof Error ? err.message : err);
-      return this.drop(w, true);
+      this.drop(w, true);
+      return;
     }
     if (outcome === "busy") {
       if (!this.waiting.includes(w)) this.waiting.push(w);
