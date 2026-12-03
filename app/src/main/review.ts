@@ -117,11 +117,21 @@ function answer(name: string, args: readonly unknown[]): unknown {
   }
   // Only their scenes have tasks or Library items (#263): elsewhere the panel stays as it was.
   if (name === "listTasks") return scene.id === "panel-tasks" ? REVIEW_TASKS : [];
-  if (name === "listLibrary") return scene.id === "page-viewer" ? REVIEW_LIBRARY : [];
+  if (name === "listLibrary") {
+    if (scene.id === "page-viewer-sharing") return REVIEW_LIBRARY.map((i) => ({ ...i, network: { by: "you", at: 0 } }));
+    return scene.id === "page-viewer" ? REVIEW_LIBRARY : [];
+  }
   if (name === "libraryContent") return REVIEW_PAGE;
   // The real viewer loads a gateway URL; the review has no gateway, so its frame stays empty.
   if (name === "viewLibraryItem") return "about:blank";
-  if (name === "shareLibraryItem") return { url: "/api/v1/library/smarty/lib-report" };
+  if (name === "shareLibraryItem") return { url: "/api/v1/library/smarty/lib-report", reachable: false };
+  // The Sharing switches (#274): the review answers without a gateway, as the item would come back.
+  if (name === "setLibraryNetwork" || name === "revokeLibraryPublic") {
+    const [, id] = args as [string, string];
+    const item = REVIEW_LIBRARY.find((i) => i.id === id);
+    if (!item) throw new Error(`No Library item ${id}`);
+    return item;
+  }
   // Only the memory and skills scenes have them (#262): elsewhere their Settings pages stay hidden, as before.
   const knowledge = scene.id === "settings-memory" || scene.id === "settings-skills";
   if (name === "listSkills" || name === "listMemories" || name === "getSkill") {

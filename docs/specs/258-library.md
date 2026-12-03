@@ -11,9 +11,9 @@ tools; the person lists, pins, opens and shares them; pages are served so they c
 
 - In: the library store, the `library_save` and `library_list` tools, the HTTP routes to list, pin, remove, open
   and share an item, the sandboxed page response, removal with the bot.
-- Out: the Library tab and page viewer (#263). Public links (off by default; there is no switch to turn them on
-  yet, so every link needs a signed-in session). Network access for approved apps (every page and app gets
-  `connect-src 'none'` until the owner decides how an app is approved). Binary files (content is text).
+- Out: the Library tab and page viewer (#263). Public links and network access for apps: both came later, as
+  switches only the person turns on, in #274 (see [`274-app-network-public-links.md`](274-app-network-public-links.md)).
+  Binary files (content is text).
   The tools for agent CLIs (Claude, Codex, Cursor): they come with the gateway tool runner (loop and Pi) first.
 
 ## Design
@@ -88,4 +88,4 @@ Other tests: unknown bot or item is 404; a bad kind or empty title is refused; d
 
 ## Risks and open questions
 
-- Owner decision: how an app is approved for network access, and whether public links get a switch.
+- Owner decision (made, #274): a per-item internet switch and an opt-in public link, both set by the person only.

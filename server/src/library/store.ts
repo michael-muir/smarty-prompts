@@ -1,5 +1,5 @@
 // Each bot's Library (#258): an index of what it made, with a copy of each item's content to serve.
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LIBRARY_KINDS, type LibraryAccess, type LibraryItem, type NewLibraryItem } from "../types.ts";
@@ -42,6 +42,12 @@ export class LibraryStore {
     const { kind, title, path } = checkItem(input);
     const items = this.read(botId);
     const old = items.find((i) => i.path === path);
+    // The person allowed one version (#274): new content turns both switches off until they allow it again.
+    // An identical re-save keeps them.
+    const changed = old !== undefined && this.content(botId, old.id) !== input.content;
+    const granted = old?.network !== undefined || old?.publicLink !== undefined;
+    const keep = old !== undefined && !changed;
+    if (changed && old.publicLink) this.writeLinks(this.dropLinks((l) => l.botId === botId && l.itemId === old.id));
     const item: LibraryItem = {
       id: old?.id ?? randomUUID(),
       kind,
@@ -49,6 +55,13 @@ export class LibraryStore {
       path,
       pinned: old?.pinned ?? false,
       updatedAt: this.now(),
+      ...(keep && old.network ? { network: old.network } : {}),
+      ...(keep && old.publicLink ? { publicLink: old.publicLink } : {}),
+      ...(changed && granted
+        ? { sharingReset: { reason: "changed" as const, at: this.now() } }
+        : keep && old.sharingReset
+          ? { sharingReset: old.sharingReset }
+          : {}),
     };
     atomicWrite(join(this.dir(botId), "files", item.id), input.content);
     this.write(botId, [...items.filter((i) => i.id !== item.id), item]);
@@ -64,10 +77,61 @@ export class LibraryStore {
     return item;
   }
 
+  /** Lets the item use the internet, or stops it (#274). Only the person's routes call this, never a bot tool. */
+  setNetwork(botId: string, id: string, on: boolean, by: string): LibraryItem | undefined {
+    const items = this.read(botId);
+    const item = items.find((i) => i.id === id);
+    if (!item) return undefined;
+    if (on) {
+      item.network = { by, at: this.now() };
+      delete item.sharingReset;
+    } else delete item.network;
+    this.write(botId, items);
+    return item;
+  }
+
+  /**
+   * A new public link for the item (#274): 256 random bits, returned once. Only their SHA-256 is kept, so the link
+   * can't be read back from disk; a new one replaces the old.
+   */
+  makePublic(botId: string, id: string, by: string): { token: string; item: LibraryItem } | undefined {
+    const items = this.read(botId);
+    const item = items.find((i) => i.id === id);
+    if (!item) return undefined;
+    const token = randomBytes(32).toString("base64url");
+    const links = this.dropLinks((l) => l.botId === botId && l.itemId === id);
+    links[hashToken(token)] = { botId, itemId: id };
+    this.writeLinks(links);
+    item.publicLink = { by, at: this.now() };
+    delete item.sharingReset;
+    this.write(botId, items);
+    return { token, item };
+  }
+
+  /** Ends the item's public link at once. */
+  revokePublic(botId: string, id: string): LibraryItem | undefined {
+    const items = this.read(botId);
+    const item = items.find((i) => i.id === id);
+    if (!item) return undefined;
+    this.writeLinks(this.dropLinks((l) => l.botId === botId && l.itemId === id));
+    delete item.publicLink;
+    this.write(botId, items);
+    return item;
+  }
+
+  /** The item a public link's token opens, if it is still live. */
+  publicItem(token: string): { botId: string; itemId: string } | undefined {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
+    const link = this.readLinks()[hashToken(token)];
+    if (!link || !this.get(link.botId, link.itemId)?.publicLink) return undefined;
+    return link;
+  }
+
   /** Takes the item out of the Library; the file in the workspace stays. */
   remove(botId: string, id: string): boolean {
     const items = this.read(botId);
     if (!items.some((i) => i.id === id)) return false;
+    this.writeLinks(this.dropLinks((l) => l.botId === botId && l.itemId === id));
     this.write(
       botId,
       items.filter((i) => i.id !== id),
@@ -77,6 +141,8 @@ export class LibraryStore {
   }
 
   removeBot(botId: string): void {
+    this.dir(botId);
+    this.writeLinks(this.dropLinks((l) => l.botId === botId));
     rmSync(this.dir(botId), { recursive: true, force: true });
   }
 
@@ -104,6 +170,34 @@ export class LibraryStore {
   private write(botId: string, items: LibraryItem[]): void {
     atomicWrite(join(this.dir(botId), "index.json"), JSON.stringify(items, null, 2));
   }
+
+  private readLinks(): Record<string, PublicLink> {
+    const file = join(this.root, "public.json");
+    if (!existsSync(file)) return {};
+    const saved: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? (saved as Record<string, PublicLink>) : {};
+  }
+
+  /** The links, less those `gone` matches. */
+  private dropLinks(gone: (link: PublicLink) => boolean): Record<string, PublicLink> {
+    const links = this.readLinks();
+    for (const [hash, link] of Object.entries(links)) if (gone(link)) delete links[hash];
+    return links;
+  }
+
+  private writeLinks(links: Record<string, PublicLink>): void {
+    atomicWrite(join(this.root, "public.json"), JSON.stringify(links, null, 2));
+  }
+}
+
+interface PublicLink {
+  botId: string;
+  itemId: string;
+}
+
+/** What is stored for a public link's token: its SHA-256, hex. */
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 /** The item's kind, title and path, checked and cleaned; LibraryError says what's wrong. */

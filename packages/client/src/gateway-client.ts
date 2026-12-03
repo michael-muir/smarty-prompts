@@ -19,6 +19,7 @@ import type {
   ConnectorChange,
   Feedback,
   LibraryItem,
+  LibraryPublicLink,
   LocalStatus,
   Memory,
   MemoryChange,
@@ -455,8 +456,24 @@ export class GatewayClient {
   }
 
   /** The link that opens the item for anyone signed in on this gateway: a path when it has no public address. */
-  shareLibraryItem(botId: string, itemId: string): Promise<{ url: string }> {
+  shareLibraryItem(botId: string, itemId: string): Promise<{ url: string; reachable?: boolean }> {
     return this.request("GET", `/bots/${enc(botId)}/library/${enc(itemId)}/share`);
+  }
+
+  /** Lets the item use the internet, or stops it (#274). */
+  setLibraryNetwork(botId: string, itemId: string, on: boolean): Promise<LibraryItem> {
+    return this.request("PATCH", `/bots/${enc(botId)}/library/${enc(itemId)}`, { network: on });
+  }
+
+  /** A new public link for the item (#274), made absolute; it is shown only this once. */
+  async makeLibraryPublic(botId: string, itemId: string): Promise<LibraryPublicLink> {
+    const made = await this.request<LibraryPublicLink>("POST", `/bots/${enc(botId)}/library/${enc(itemId)}/public`, {});
+    return { ...made, url: new URL(made.url, this.baseUrl).toString() };
+  }
+
+  /** Ends the item's public link at once. */
+  revokeLibraryPublic(botId: string, itemId: string): Promise<LibraryItem> {
+    return this.request("DELETE", `/bots/${enc(botId)}/library/${enc(itemId)}/public`);
   }
 
   /** The item's content as text, to show in a sandboxed frame. */

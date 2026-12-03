@@ -69,3 +69,31 @@ export const KIND_LABEL: Readonly<Record<LibraryItem["kind"], string>> = {
   file: "File",
   app: "App",
 };
+
+/** What the viewer's Sharing panel shows for an item (issue 274). */
+export interface SharingState {
+  /** Only pages and apps run, so only they get the internet switch. */
+  canUseNetwork: boolean;
+  network: boolean;
+  publicLink: boolean;
+  /** Said when the bot changed the item after the person allowed it, which turned the switches off. */
+  changedNote?: string;
+  /** Said when a public link can't reach anyone else yet. */
+  reachNote?: string;
+}
+
+export const UNREACHABLE_NOTE =
+  "Only people who can reach this gateway can open a public link. Right now that's this computer.";
+
+export const CHANGED_NOTE = "Changed since you allowed it. Turn the switches on again to allow this version.";
+
+/** The Sharing panel's switches for `item`; `reachable` is whether the gateway has a public address. */
+export function sharingState(item: LibraryItem, reachable: boolean | undefined): SharingState {
+  return {
+    canUseNetwork: item.kind === "page" || item.kind === "app",
+    network: item.network !== undefined,
+    publicLink: item.publicLink !== undefined,
+    ...(item.sharingReset ? { changedNote: CHANGED_NOTE } : {}),
+    ...(reachable === false ? { reachNote: UNREACHABLE_NOTE } : {}),
+  };
+}

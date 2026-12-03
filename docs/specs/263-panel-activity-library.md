@@ -14,7 +14,7 @@ screen in a sandboxed frame, and its share link can be copied.
   link, the gateway calls behind them, review scenes.
 - Out: asking about a page in chat from the viewer (the person can name it in chat; the bot finds it with
   `library_list`). Live task updates over `/tasks/events` in the desktop (the panel reads tasks again while the bot
-  runs and when a run ends). Network for approved apps and public links (owner decisions, see #258).
+  runs and when a run ends). Network for apps and public links: added in #274, as the viewer's Sharing panel.
 
 ## Design
 
@@ -62,4 +62,4 @@ moves); the existing `panel` scene differs only by the tab bar.
 
 ## Risks and open questions
 
-- Owner decision (shared with #258): how an app gets its own origin and network.
+- Owner decision (made, #274): an app keeps its opaque origin; the person may let it use the internet.

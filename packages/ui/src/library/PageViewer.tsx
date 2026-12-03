@@ -5,20 +5,42 @@ import type { LibraryItem } from "../../../contracts/src/index.ts";
 import { Markdown } from "../chat/Markdown.tsx";
 import { call } from "../gateway.ts";
 import { platform } from "../platform.ts";
-import { absoluteLink, VIEWER_SANDBOX } from "./panel-state.ts";
+import { Switch } from "../settings/controls.tsx";
+import { absoluteLink, sharingState, VIEWER_SANDBOX } from "./panel-state.ts";
+import "../settings/settings.css";
 import "./library.css";
 
 /** How long "Link copied" stays. */
 const COPIED_MS = 2000;
 
-export function PageViewer({ botId, item, onClose }: { botId: string; item: LibraryItem; onClose(): void }) {
+export function PageViewer({
+  botId,
+  item: given,
+  onClose,
+  onChange,
+}: {
+  botId: string;
+  item: LibraryItem;
+  onClose(): void;
+  /** The item after the person changed one of its Sharing switches (issue 274). */
+  onChange?(item: LibraryItem): void;
+}) {
+  const [item, setItem] = useState(given);
   const [content, setContent] = useState<string>();
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState<"copied" | string>();
   const closeButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  const [sharing, setSharing] = useState(false);
+  const [reachable, setReachable] = useState<boolean>();
+  const [publicUrl, setPublicUrl] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [shareNote, setShareNote] = useState<string>();
+  const networkOn = item.network !== undefined;
 
   const html = item.kind === "page" || item.kind === "app";
+  // A new view link when the network switch changes: the gateway sends the new CSP with the next load.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: networkOn is the reason to load again.
   useEffect(() => {
     let live = true;
     // A page or app loads from the gateway in the frame, under the gateway's sandbox CSP; a doc or file is text here.
@@ -29,7 +51,64 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
     return () => {
       live = false;
     };
-  }, [botId, item.id, html]);
+  }, [botId, item.id, html, networkOn]);
+
+  useEffect(() => {
+    if (!sharing || reachable !== undefined) return;
+    let live = true;
+    call("shareLibraryItem", botId, item.id).then(
+      (r) => live && setReachable(r.reachable),
+      (err: unknown) => console.warn("Couldn't check whether the gateway is reachable:", err),
+    );
+    return () => {
+      live = false;
+    };
+  }, [sharing, reachable, botId, item.id]);
+
+  const changed = (next: LibraryItem) => {
+    setItem(next);
+    onChange?.(next);
+  };
+  const setNetwork = async (on: boolean) => {
+    setBusy(true);
+    try {
+      changed(await call("setLibraryNetwork", botId, item.id, on));
+      setShareNote(undefined);
+    } catch (err) {
+      setShareNote(`Couldn't change it: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setPublic = async (on: boolean) => {
+    setBusy(true);
+    try {
+      if (on) {
+        const made = await call("makeLibraryPublic", botId, item.id);
+        changed(made.item);
+        setReachable(made.reachable);
+        setPublicUrl(made.url);
+      } else {
+        changed(await call("revokeLibraryPublic", botId, item.id));
+        setPublicUrl(undefined);
+      }
+      setShareNote(undefined);
+    } catch (err) {
+      setShareNote(`Couldn't change it: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copyPublic = async () => {
+    if (!publicUrl) return;
+    try {
+      await navigator.clipboard.writeText(publicUrl);
+      setCopied("copied");
+    } catch (err) {
+      setCopied(`Couldn't copy the link: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const state = sharingState(item, reachable);
 
   useEffect(() => {
     closeButton.current?.focus();
@@ -98,6 +177,15 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
         <span className="page-viewer-note" role="status">
           {copied === "copied" ? "Link copied" : (copied ?? "")}
         </span>
+        <button
+          type="button"
+          className="button secondary small page-viewer-share"
+          aria-expanded={sharing}
+          aria-controls="page-viewer-sharing"
+          onClick={() => setSharing((s) => !s)}
+        >
+          Sharing
+        </button>
         <button type="button" className="button secondary small" onClick={() => void copyLink()}>
           Copy link
         </button>
@@ -107,6 +195,56 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
           </svg>
         </button>
       </div>
+      {sharing && (
+        <section id="page-viewer-sharing" className="page-viewer-sharing" aria-label="Sharing">
+          {state.canUseNetwork && (
+            <div className="page-viewer-option">
+              <label htmlFor="library-network" className="page-viewer-option-text">
+                Allow this app to use the internet
+              </label>
+              <Switch
+                id="library-network"
+                checked={state.network}
+                disabled={busy}
+                onChange={(on) => void setNetwork(on)}
+              />
+            </div>
+          )}
+          <div className="page-viewer-option">
+            <label htmlFor="library-public" className="page-viewer-option-text">
+              Public link
+              <span className="page-viewer-option-note">Anyone with the link can open this, without signing in</span>
+            </label>
+            <Switch
+              id="library-public"
+              checked={state.publicLink}
+              disabled={busy}
+              onChange={(on) => void setPublic(on)}
+            />
+          </div>
+          {publicUrl && (
+            <div className="page-viewer-option">
+              <span className="page-viewer-option-text">
+                <code className="page-viewer-link">{publicUrl}</code>
+                <span className="page-viewer-option-note">Copy it now: it's shown once</span>
+              </span>
+              <button type="button" className="button secondary small" onClick={() => void copyPublic()}>
+                Copy
+              </button>
+            </div>
+          )}
+          {state.publicLink && !publicUrl && (
+            <p className="page-viewer-option-note">Turn it off and on again for a new link</p>
+          )}
+          {state.changedNote && <p className="page-viewer-option-note">{state.changedNote}</p>}
+          {state.reachNote && <p className="page-viewer-option-note">{state.reachNote}</p>}
+          {shareNote && (
+            <p className="page-viewer-option-note" role="alert">
+              {shareNote}
+            </p>
+          )}
+        </section>
+      )}
       <div className="page-viewer-body">
         {error ? (
           <p className="library-empty">Couldn't open it: {error}</p>
@@ -114,7 +252,7 @@ export function PageViewer({ botId, item, onClose }: { botId: string; item: Libr
           <p className="library-empty">Loading…</p>
         ) : html ? (
           // `content` is the view link. No allow-same-origin: the page gets an opaque origin and can't reach the app or
-          // its gateway; the gateway's CSP stops all network use.
+          // its gateway; the gateway's CSP stops all network use unless the person allowed it (issue 274).
           <iframe className="page-viewer-frame" title={item.title} sandbox={VIEWER_SANDBOX} src={content} />
         ) : item.kind === "doc" ? (
           <div className="page-viewer-doc">

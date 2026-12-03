@@ -23,6 +23,7 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "panel-tasks": null,
   "panel-library": "31-panel-library.png",
   "page-viewer": null,
+  "page-viewer-sharing": null,
   "bot-menu": "39-sidebar-ctx.png",
   "settings-general": "23-settings-General.png",
   "settings-updates": "23-settings-Updates.png",

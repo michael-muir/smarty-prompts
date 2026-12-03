@@ -78,6 +78,10 @@
 //   GET   /bots/:id/library/:item/share                 -> {url}
 //   POST  /bots/:id/library/:item/view                  -> {path}: a view link for the app's frame, 10 minutes (#263)
 //   GET   /library/:botId/:item                         the item's content, sandboxed by its CSP (or ?view=)
+//   PATCH /bots/:id/library/:item  {network}            the person lets the item use the internet (#274)
+//   POST  /bots/:id/library/:item/public                -> {url, reachable, item}: a new public link, shown once
+//   DELETE /bots/:id/library/:item/public               -> the item: its public link ends at once
+//   GET   /public/library/:token                        the one item a public link opens, no sign-in, rate-limited
 //
 // Teach a task (#261). The frames go to the model teachInfo names and nowhere else.
 //   GET   /bots/:id/teach                {model} or {model: null, reason}
@@ -146,7 +150,7 @@ import {
 } from "./gateway.ts";
 import { type IntegrationRouteDeps, integrationRoute } from "./integrations/routes.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
-import { botLibraryRoute, type LibraryResponse, servedItem, ViewTokens } from "./library/routes.ts";
+import { botLibraryRoute, type LibraryResponse, PublicRateLimit, servedItem, ViewTokens } from "./library/routes.ts";
 import type { LibraryStore } from "./library/store.ts";
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import { memoryRoute } from "./memory/routes.ts";
@@ -289,10 +293,18 @@ export interface HttpDeps {
   onShutdown?: () => void;
   /** Sign-in attempts; one is made when not given. */
   signInLimiter?: SignInLimiter;
+  /** The limit on public Library links (#274); tests pass their own clock. */
+  publicRate?: PublicRateLimit;
 }
 
 /** The deps a request sees: the model lists, the sign-in limiter and the open responses are always there. */
-type Deps = HttpDeps & { modelLists: ModelLists; limiter: SignInLimiter; open: OpenResponses; views: ViewTokens };
+type Deps = HttpDeps & {
+  modelLists: ModelLists;
+  limiter: SignInLimiter;
+  open: OpenResponses;
+  views: ViewTokens;
+  publicRate: PublicRateLimit;
+};
 
 /** Responses (streams included) still open, by the session that made them, so revoking a session ends them. */
 class OpenResponses {
@@ -327,6 +339,7 @@ export function createHttpServer(given: HttpDeps): Server {
     limiter: given.signInLimiter ?? new SignInLimiter(),
     open: new OpenResponses(),
     views: new ViewTokens(),
+    publicRate: given.publicRate ?? new PublicRateLimit(),
   };
   const publicHost = hostOf(given.publicUrl);
   const allowedOrigins = [
@@ -386,6 +399,19 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       return sendLibrary(res, servedItem(d.library, botId, itemId, true));
     }
     return send(res, 401, { error: "This link has expired. Open the item again." });
+  }
+  // A public link (#274): its 256-bit token is its authorization, for one item, until the person turns it off.
+  if (parts[0] === "public" && parts[1] === "library") {
+    const wait = d.publicRate.take(req.socket.remoteAddress ?? "");
+    if (wait > 0) {
+      res.setHeader("retry-after", String(wait));
+      return send(res, 429, { error: "Too many requests. Try again in a minute." });
+    }
+    const token = method === "GET" && parts.length === 3 ? parts[2] : undefined;
+    const link = token && d.library ? d.library.publicItem(token) : undefined;
+    if (!link || !d.library || !d.bots.get(link.botId))
+      return send(res, 404, { error: "This link doesn't work any more." });
+    return sendLibrary(res, servedItem(d.library, link.botId, link.itemId));
   }
   const bearer = bearerOf(req);
   const cookie = cookieOf(req, SESSION_COOKIE);
@@ -731,6 +757,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       () => readJson(req),
       d.publicUrl,
       d.views,
+      grantedBy(who),
     );
     return r ? sendLibrary(res, r) : send(res, 404, { error: "Not found" });
   }
@@ -2154,4 +2181,10 @@ async function readAudio(req: IncomingMessage): Promise<{ data: Uint8Array; mime
   }
   if (!size) throw new AudioError("There's no audio in the request.", 400);
   return { data: new Uint8Array(Buffer.concat(chunks)), mimeType };
+}
+
+/** Who turned a Library switch on (#274), for the item's index: an account or device id, or the launching app. */
+function grantedBy(who: Who): string {
+  if (who.kind === "session") return who.session.accountId ?? who.session.deviceId ?? "a signed-in session";
+  return "this computer";
 }

@@ -11,8 +11,16 @@ import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
 import { createHttpServer } from "../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
-import { APP_FRAME_ANCESTORS, PAGE_CSP, VIEW_TTL_MS, ViewTokens } from "../src/library/routes.ts";
-import { cleanPath, LibraryError, LibraryStore } from "../src/library/store.ts";
+import {
+  APP_FRAME_ANCESTORS,
+  PAGE_CSP,
+  PUBLIC_RATE,
+  PublicRateLimit,
+  pageCsp,
+  VIEW_TTL_MS,
+  ViewTokens,
+} from "../src/library/routes.ts";
+import { cleanPath, hashToken, LibraryError, LibraryStore } from "../src/library/store.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
 import { defaultTools, libraryListTool, librarySaveTool } from "../src/tools/index.ts";
 import { TranscriptStore } from "../src/transcript.ts";
@@ -123,7 +131,10 @@ class RecordingProvider implements AgentProvider {
   }
 }
 
-async function withServer(run: (t: { base: string; library: LibraryStore; auth: AuthStore }) => Promise<void>) {
+async function withServer(
+  run: (t: { base: string; library: LibraryStore; auth: AuthStore; bots: BotRegistry; dir: string }) => Promise<void>,
+  publicRate?: PublicRateLimit,
+) {
   const dir = tempDir();
   const auth = new AuthStore(":memory:");
   const bots = new BotRegistry(dir, [
@@ -144,6 +155,7 @@ async function withServer(run: (t: { base: string; library: LibraryStore; auth: 
     library,
     auth,
     token: "secret",
+    ...(publicRate ? { publicRate } : {}),
   });
   try {
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -151,7 +163,7 @@ async function withServer(run: (t: { base: string; library: LibraryStore; auth: 
     // A run carries its bot's Library.
     await gateway.sendMessage("nova", "hi").then((s) => s.done);
     assert.ok(provider.requests[0]?.library, "a run carries its bot's Library");
-    await run({ base, library, auth });
+    await run({ base, library, auth, bots, dir });
   } finally {
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
@@ -266,4 +278,162 @@ test("library view tokens expire", () => {
   assert.ok(!views.allows(t, "nova", "b"));
   now = VIEW_TTL_MS + 1;
   assert.ok(!views.allows(t, "nova", "a"));
+});
+
+const patch = (base: string, id: string, body: unknown) =>
+  fetch(`${base}/api/v1/bots/nova/library/${id}`, { method: "PATCH", headers: bearer, body: JSON.stringify(body) });
+
+test("library network switch (#274): off by default, CSP per setting, who and when, off at once", async () => {
+  await withServer(async ({ base, library }) => {
+    const app = library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
+    assert.equal(app.network, undefined, "off by default");
+    const url = `${base}/api/v1/library/nova/${app.id}`;
+    const cspOf = async () => (await fetch(url, { headers: bearer })).headers.get("content-security-policy") ?? "";
+    assert.equal(await cspOf(), PAGE_CSP);
+
+    const on = (await (await patch(base, app.id, { network: true })).json()) as LibraryItem;
+    assert.equal(on.network?.by, "this computer");
+    assert.equal(typeof on.network?.at, "number");
+    const csp = await cspOf();
+    assert.equal(csp, pageCsp(true));
+    assert.match(csp, /connect-src https:(;|$)/);
+    assert.match(csp, /img-src data: blob: https:(;|$)/);
+    assert.match(csp, /media-src data: blob: https:(;|$)/);
+    assert.match(csp, /sandbox allow-scripts$/, "still sandboxed, nothing more allowed");
+    assert.doesNotMatch(csp, /allow-same-origin|allow-top-navigation|allow-popups|allow-forms/);
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /form-action 'none'/);
+    assert.doesNotMatch(csp, /connect-src[^;]*(\*|http:)/, "HTTPS only");
+
+    // The view link carries the setting too.
+    const { path } = (await (
+      await fetch(`${base}/api/v1/bots/nova/library/${app.id}/view`, { method: "POST", headers: bearer })
+    ).json()) as { path: string };
+    assert.match((await fetch(`${base}${path}`)).headers.get("content-security-policy") ?? "", /connect-src https:/);
+
+    // An identical re-save keeps the person's switch.
+    library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
+    assert.ok(library.get("nova", app.id)?.network);
+    assert.equal(library.get("nova", app.id)?.sharingReset, undefined);
+
+    const off = (await (await patch(base, app.id, { network: false })).json()) as LibraryItem;
+    assert.equal(off.network, undefined);
+    assert.equal(await cspOf(), PAGE_CSP, "off applies to the next load");
+    assert.equal((await patch(base, app.id, { network: "yes" })).status, 400);
+    assert.equal((await patch(base, app.id, { pinned: true, network: 1 })).status, 400);
+  });
+});
+
+test("library public link (#274): 256-bit token stored hashed, one item only, read-only, revocable", async () => {
+  await withServer(async ({ base, library, dir }) => {
+    const page = library.save("nova", { kind: "page", title: "Report", path: "r.html", content: PAGE });
+    const other = library.save("nova", { kind: "page", title: "Other", path: "o.html", content: "secret" });
+    const made = await fetch(`${base}/api/v1/bots/nova/library/${page.id}/public`, { method: "POST", headers: bearer });
+    assert.equal(made.status, 200);
+    const { url, reachable, item } = (await made.json()) as { url: string; reachable: boolean; item: LibraryItem };
+    assert.equal(reachable, false, "no public URL: only this computer reaches it");
+    assert.equal(item.publicLink?.by, "this computer");
+    const token = url.split("/").pop() ?? "";
+    assert.match(url, /^\/api\/v1\/public\/library\/[A-Za-z0-9_-]{43}$/);
+    assert.equal(Buffer.from(token, "base64url").length, 32, "256 bits");
+
+    // Only the hash is on disk.
+    const disk = readFileSync(join(dir, "library", "public.json"), "utf8");
+    assert.ok(disk.includes(hashToken(token)));
+    assert.ok(!disk.includes(token));
+    assert.ok(!readFileSync(join(dir, "library", "nova", "index.json"), "utf8").includes(token));
+
+    // Anyone opens it, no token, sandboxed, no network.
+    const res = await fetch(`${base}${url}`);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), PAGE);
+    assert.equal(res.headers.get("content-security-policy"), PAGE_CSP);
+    assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+    await patch(base, page.id, { network: true });
+    assert.equal((await fetch(`${base}${url}`)).headers.get("content-security-policy"), pageCsp(true));
+
+    // Nothing else: other methods, other paths, another item, the API.
+    assert.equal((await fetch(`${base}${url}`, { method: "POST" })).status, 404);
+    assert.equal((await fetch(`${base}${url}/x`)).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/public/library`)).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/public/library/${"A".repeat(43)}`)).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/library/nova/${other.id}`)).status, 401);
+    assert.equal((await fetch(`${base}/api/v1/bots/nova/library`)).status, 401);
+
+    // Turning it off ends it at once; turning it on again makes a new link.
+    const off = await fetch(`${base}/api/v1/bots/nova/library/${page.id}/public`, {
+      method: "DELETE",
+      headers: bearer,
+    });
+    assert.equal(((await off.json()) as LibraryItem).publicLink, undefined);
+    assert.equal((await fetch(`${base}${url}`)).status, 404);
+    const again = (await (
+      await fetch(`${base}/api/v1/bots/nova/library/${page.id}/public`, { method: "POST", headers: bearer })
+    ).json()) as { url: string };
+    assert.notEqual(again.url, url);
+    assert.equal((await fetch(`${base}${url}`)).status, 404, "the old one stays dead");
+    assert.equal((await fetch(`${base}${again.url}`)).status, 200);
+
+    // Removing the item, or the bot, ends it too.
+    library.remove("nova", page.id);
+    assert.equal((await fetch(`${base}${again.url}`)).status, 404);
+    const third = library.save("nova", { kind: "page", title: "R", path: "r2.html", content: PAGE });
+    const made3 = library.makePublic("nova", third.id, "me");
+    assert.ok(made3);
+    assert.ok(library.publicItem(made3.token));
+    library.removeBot("nova");
+    assert.equal(library.publicItem(made3.token), undefined);
+    assert.equal(readFileSync(join(dir, "library", "public.json"), "utf8").trim(), "{}");
+  });
+});
+
+test("library public link (#274): an address is limited, with retry-after", async () => {
+  let now = 0;
+  const rate = new PublicRateLimit(() => now, 3);
+  await withServer(async ({ base, library }) => {
+    const page = library.save("nova", { kind: "page", title: "Report", path: "r.html", content: PAGE });
+    const made = library.makePublic("nova", page.id, "me");
+    assert.ok(made);
+    const url = `${base}/api/v1/public/library/${made.token}`;
+    for (let i = 0; i < 3; i++) assert.equal((await fetch(url)).status, 200);
+    const limited = await fetch(url);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get("retry-after"), "60");
+    assert.equal((await fetch(`${base}/api/v1/public/library/${"B".repeat(43)}`)).status, 429, "guesses count too");
+    now = 60_000;
+    assert.equal((await fetch(url)).status, 200, "a new minute");
+  }, rate);
+  assert.ok(PUBLIC_RATE >= 30, "enough to open and reload a page");
+});
+
+test("library (#274): new content from the bot turns both switches off and ends the public link; identical keeps them", async () => {
+  await withServer(async ({ base, library }) => {
+    const app = library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
+    await patch(base, app.id, { network: true });
+    const made = library.makePublic("nova", app.id, "me");
+    assert.ok(made);
+    const url = `${base}/api/v1/public/library/${made.token}`;
+
+    library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
+    const same = library.get("nova", app.id);
+    assert.ok(same?.network && same.publicLink && !same.sharingReset, "identical content keeps both");
+    assert.equal((await fetch(url)).status, 200);
+
+    library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: "<p>v2</p>" });
+    const changed = library.get("nova", app.id);
+    assert.equal(changed?.network, undefined);
+    assert.equal(changed?.publicLink, undefined);
+    assert.equal(changed?.sharingReset?.reason, "changed");
+    assert.equal((await fetch(url)).status, 404, "the old public link is dead");
+    assert.equal(
+      (await fetch(`${base}/api/v1/library/nova/${app.id}`, { headers: bearer })).headers.get(
+        "content-security-policy",
+      ),
+      PAGE_CSP,
+    );
+
+    // Allowing it again clears the note.
+    const again = (await (await patch(base, app.id, { network: true })).json()) as LibraryItem;
+    assert.equal(again.sharingReset, undefined);
+  });
 });
