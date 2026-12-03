@@ -128,7 +128,16 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { isApprovalMode, parseRoles, type RolesStore } from "./agent/roles-store.ts";
-import { canChangeRoles, canManageTeam, decideAccess, isPublicRoute, personOf, type Who } from "./auth/access.ts";
+import {
+  canChangeGateway,
+  canChangeRoles,
+  canManageTeam,
+  decideAccess,
+  isPublicRoute,
+  personOf,
+  TeamAccess,
+  type Who,
+} from "./auth/access.ts";
 import { SignInLimiter } from "./auth/limits.ts";
 import { hashPassword, passwordProblem, verifyPassword } from "./auth/passwords.ts";
 import { AuthError, type AuthStore, COOKIE_SESSION_MS } from "./auth/store.ts";
@@ -194,11 +203,14 @@ import {
   type LocalHello,
   MAX_BOT_NAME,
   type NewConnector,
+  type OwnedKind,
   type PairingOffer,
   type ProviderSummary,
   type PublicBot,
+  type PublicRoom,
   ROLES,
   type RoomChange,
+  type Routine,
   type RoutineChange,
   TOOL_PERMISSIONS,
   type ToolPermission,
@@ -206,6 +218,7 @@ import {
   VAULT_KINDS,
   type VaultInput,
   type VaultKind,
+  VISIBILITIES,
 } from "./types.ts";
 import { summarizeUsage, USAGE_PERIODS } from "./usage.ts";
 import { VaultError, type VaultStore } from "./vault/store.ts";
@@ -412,7 +425,9 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     }
     const token = method === "GET" && parts.length === 3 ? parts[2] : undefined;
     const link = token && d.library ? d.library.publicItem(token) : undefined;
-    if (!link || !d.library || !d.bots.get(link.botId))
+    // The link works only while the person who made it can still see the item (#284).
+    const by = link ? d.library?.get(link.botId, link.itemId)?.publicLink?.by : undefined;
+    if (!link || !d.library || !d.bots.get(link.botId) || !makerSees(d, by, link.botId, link.itemId))
       return send(res, 404, { error: "This link doesn't work any more." });
     return sendLibrary(res, servedItem(d.library, link.botId, link.itemId));
   }
@@ -446,6 +461,21 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 
   if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
+
+  // Teams (#284): every route below decides through this one check, `acl`.
+  const person = personOf(who, (id) => d.auth?.account(id)?.role);
+  if (!person) return send(res, 401, { error: "Unauthorized" });
+  const acl = new TeamAccess(person, d.auth);
+  const nope = () => send(res, 403, { error: "You don't have permission to change that." });
+  if (isGatewaySetting(parts, url.pathname, method) && !canChangeGateway(person)) {
+    return send(res, 403, { error: "Only the team's owner and admins can change gateway settings." });
+  }
+  // The computer the desktop app connects (#30) is its owner's, and people's own data waits for #285.
+  if (parts[0] === "local" && person.kind === "person" && person.role !== "owner") return nope();
+  if (["memory", "vault", "connectors"].includes(parts[0] ?? "") && !canChangeGateway(person)) {
+    return send(res, 403, { error: "Ask the team's owner or an admin." });
+  }
+
   if (parts[0] === "local") return handleLocal(req, res, d, url, parts, method);
   if (url.pathname === "/computer/settings" && (method === "GET" || method === "PUT")) {
     if (!d.computerSettings) return send(res, 404, { error: "There are no computer settings here." });
@@ -478,7 +508,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[0] === "integrations") {
     if (!d.integrations) return send(res, 404, { error: "There are no integrations here." });
     const r = await integrationRoute(
-      { ...d.integrations, isBot: (id) => d.bots.get(id) !== undefined },
+      { ...d.integrations, isBot: (id) => d.bots.get(id) !== undefined && acl.bot(id) },
       method,
       parts.slice(1),
       url.searchParams,
@@ -501,7 +531,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     const r = await voiceRoute(
       {
         ...d.voice,
-        bot: (id) => d.bots.get(id),
+        bot: (id) => (acl.bot(id) ? d.bots.get(id) : undefined),
         send: async (botId, text) => {
           const { entry, done } = await d.gateway.sendMessage(botId, text);
           done.catch((err: unknown) => console.error(`${botId}'s voice turn failed:`, err));
@@ -538,12 +568,16 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   // A Library item (#258), sandboxed: this is the share link, open to anyone with access to this gateway.
   if (parts[0] === "library" && parts.length === 3 && method === "GET") {
     const [, botId, itemId] = parts;
-    if (!d.library || !botId || !itemId || !d.bots.get(botId)) return send(res, 404, { error: "Not found" });
+    if (!d.library || !botId || !itemId || !d.bots.get(botId) || !acl.libraryItem(botId, itemId)) {
+      return send(res, 404, { error: "Not found" });
+    }
     return sendLibrary(res, servedItem(d.library, botId, itemId));
   }
   // Teach a task (#261): /bots/:id/teach, /teach/draft, /teach/save.
   if (parts[0] === "bots" && parts[1] && parts[2] === "teach" && parts.length <= 4) {
     if (!d.teach) return send(res, 404, { error: "Teaching tasks isn't available here." });
+    if (!acl.bot(parts[1])) return send(res, 404, { error: "Unknown bot" });
+    if (!acl.bot(parts[1], "edit")) return nope();
     const gone = new AbortController();
     res.on("close", () => gone.abort());
     const r = await teachRoute(
@@ -562,16 +596,17 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     if (!r) return send(res, 404, { error: "Not found" });
     return send(res, r.status, r.body);
   }
-  if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d);
+  if (parts[0] === "activity" && parts.length === 1 && method === "GET") return streamActivity(res, d, acl);
   if (parts[0] === "tasks" && parts[1] === "events" && parts.length === 2 && method === "GET") {
     if (!d.tasks) return send(res, 404, { error: "There are no tasks here." });
-    return streamTaskChanges(res, d.tasks, d.heartbeatMs ?? HEARTBEAT_MS);
+    // Checked on every change, so a bot made private stops showing at once.
+    return streamTaskChanges(res, d.tasks, d.heartbeatMs ?? HEARTBEAT_MS, (botId) => acl.bot(botId));
   }
   if (parts[0] === "search" && parts.length === 1 && method === "GET") {
     const q = url.searchParams.get("q") ?? "";
     if (q.length > MAX_QUERY) return send(res, 400, { error: `Search for at most ${MAX_QUERY} characters` });
     // Hidden bots aren't in the palette: their hits would take places in the results and then be dropped.
-    const bots = d.bots.list().filter((b) => !b.hidden);
+    const bots = d.bots.list().filter((b) => !b.hidden && acl.bot(b.id));
     const entries = new Map(bots.map((b) => [b.id, d.store.list(b.id)]));
     return send(
       res,
@@ -587,7 +622,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     const days = Number(url.searchParams.get("days") ?? 7);
     if (!(USAGE_PERIODS as readonly number[]).includes(days))
       return send(res, 400, { error: "days must be 7, 30 or 90" });
-    const bots = d.bots.list();
+    const bots = d.bots.list().filter((b) => acl.bot(b.id));
     const summary = summarizeUsage(
       bots.flatMap((b) => d.store.list(b.id)),
       { days, now: new Date() },
@@ -598,7 +633,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[0] === "vault") return handleVault(req, res, d, parts.slice(1), method);
   if (parts[0] === "rooms") {
     const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
-    return handleRooms(req, res, d, parts.slice(1), method, since);
+    return handleRooms(req, res, d, parts.slice(1), method, since, acl);
   }
   if (parts[0] === "memory") {
     const memory = d.memory;
@@ -622,30 +657,73 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[0] === "routines" && parts.length === 1 && method === "GET") {
     const routines = d.routines;
     const base = d.webhookBase?.();
-    return send(res, 200, routines ? routines.list().map((r) => routines.view(r, base)) : []);
+    if (!routines) return send(res, 200, []);
+    const visible = routines.list().filter((r) => acl.routine(r.id, r.botId));
+    return send(
+      res,
+      200,
+      visible.map((r) => ({ ...routines.view(r, base), sharing: acl.sharing("routine", r.id, r.botId) })),
+    );
   }
   if (parts[0] !== "bots") return send(res, 404, { error: "Not found" });
-  if (parts.length === 1 && method === "GET") return send(res, 200, d.bots.list().map(publicBot));
+  const withSharing = (bot: Bot) => ({
+    ...publicBot(bot),
+    sharing: acl.sharing("bot", bot.id),
+    computerSharing: acl.sharing("computer", bot.id, bot.id),
+  });
+  if (parts.length === 1 && method === "GET") {
+    return send(
+      res,
+      200,
+      d.bots
+        .list()
+        .filter((b) => acl.bot(b.id))
+        .map(withSharing),
+    );
+  }
   if (parts.length === 1 && method === "POST") {
     const body = await readJson(req);
     if (typeof body.name !== "string") return send(res, 400, { error: "name is required" });
     const avatar = body.avatar === undefined ? undefined : readAvatar(body.avatar);
     if (avatar === null) return send(res, 400, { error: AVATAR_ERROR });
     try {
-      return send(res, 201, publicBot(d.gateway.createBot({ name: body.name, ...(avatar ? { avatar } : {}) })));
+      const made = d.gateway.createBot({ name: body.name, ...(avatar ? { avatar } : {}) });
+      // A new bot is its maker's, private, until they share it.
+      d.auth?.setOwnership("bot", made.id, { ownerId: acl.ownerForNew(), visibility: "private" });
+      return send(res, 201, withSharing(made));
     } catch (err) {
       if (err instanceof BotRuleError) return send(res, 400, { error: err.message });
       throw err;
     }
   }
 
-  const bot = parts[1] ? d.bots.get(parts[1]) : undefined;
+  const found = parts[1] ? d.bots.get(parts[1]) : undefined;
+  // Someone else's private bot reads the same as no bot, on every route.
+  const bot = found && acl.bot(found.id) ? found : undefined;
   if (!bot) return send(res, 404, { error: "Unknown bot" });
   const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
-  if (parts[2] === "sandbox" && parts.length === 3) return handleBotSandbox(req, res, d, bot.id, method);
+  // Sharing (#284): PUT /bots/:id/sharing and /bots/:id/computer/sharing {visibility}, by the owner only.
+  const sharingOf: OwnedKind | undefined =
+    parts[2] === "sharing" && parts.length === 3
+      ? "bot"
+      : parts[2] === "computer" && parts[3] === "sharing" && parts.length === 4
+        ? "computer"
+        : undefined;
+  if (sharingOf && method === "PUT") {
+    const allowed = sharingOf === "bot" ? acl.bot(bot.id, "admin") : acl.computer(bot.id, "admin");
+    if (!allowed) return nope();
+    return setSharing(req, res, d, acl, sharingOf, bot.id, bot.id);
+  }
+  const computerRoute = parts[2] === "sandbox" || parts[2] === "screen" || parts[2] === "computer";
+  if (computerRoute && !acl.computer(bot.id)) return send(res, 404, { error: "This bot's computer isn't shared." });
+  if (parts[2] === "sandbox" && parts.length === 3) {
+    if (method !== "GET" && !acl.computer(bot.id, "admin")) return nope();
+    return handleBotSandbox(req, res, d, bot.id, method);
+  }
   // The screen gateway (#167): view and control capabilities, Take control and Hand back.
   if (parts[2] === "screen" && parts.length === 4 && method === "POST") {
     if (!d.screen) return send(res, 404, { error: "This gateway has no screens." });
+    if (parts[3] !== "view" && !acl.computer(bot.id, "edit")) return nope();
     const { gateway, leases } = d.screen;
     const capability = async (kind: "view" | "control") => {
       const gone = new AbortController();
@@ -670,6 +748,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 
   if (parts.length === 2 && method === "PATCH") {
+    if (!acl.bot(bot.id, "edit")) return nope();
     const body = await readJson(req);
     const patch: BotChange = {};
     for (const flag of ["pinned", "hidden"] as const) {
@@ -728,8 +807,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 
   if (parts.length === 2 && method === "DELETE") {
+    if (!acl.bot(bot.id, "admin")) return nope();
     try {
       await d.gateway.deleteBot(bot.id);
+      d.auth?.dropOwnership("bot", bot.id);
+      d.auth?.dropOwnership("computer", bot.id);
+      d.auth?.dropOwnership("library", `${bot.id}/`, true);
       res.writeHead(204).end();
       return;
     } catch (err) {
@@ -749,9 +832,31 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     }
     return send(res, r.status, r.body);
   }
-  if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method);
+  if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method, acl);
   if (parts[2] === "library") {
     if (!d.library) return send(res, 404, { error: "There's no Library here." });
+    const itemId = parts[3];
+    if (itemId === undefined && method === "GET") {
+      return send(
+        res,
+        200,
+        d.library
+          .list(bot.id)
+          .filter((i) => acl.libraryItem(bot.id, i.id))
+          .map((i) => ({ ...i, sharing: acl.sharing("library", `${bot.id}/${i.id}`, bot.id) })),
+      );
+    }
+    if (itemId !== undefined) {
+      if (!acl.libraryItem(bot.id, itemId)) return send(res, 404, { error: "There's no such item in this Library." });
+      if (parts[4] === "sharing" && parts.length === 5 && method === "PUT") {
+        if (!acl.libraryItem(bot.id, itemId, "admin")) return nope();
+        return setSharing(req, res, d, acl, "library", `${bot.id}/${itemId}`, bot.id);
+      }
+      // Reading, sharing a link to it and opening it are for anyone who sees it; changing it is for its editors.
+      const reading = method === "GET" || (method === "POST" && parts[4] === "view");
+      if (!reading && !acl.libraryItem(bot.id, itemId, "edit")) return nope();
+      if (method === "DELETE" && parts.length === 4) d.auth?.dropOwnership("library", `${bot.id}/${itemId}`);
+    }
     const r = await botLibraryRoute(
       d.library,
       bot.id,
@@ -793,7 +898,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       return send(res, 200, d.store.list(bot.id, since));
 
     case "GET events":
-      return streamLog(res, d, bot.id, since);
+      return streamLog(res, d, bot.id, since, () => acl.bot(bot.id));
 
     case "POST messages": {
       const body = await readJson(req);
@@ -909,8 +1014,35 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
 }
 
+/** Routes that change the whole gateway's settings, for the team's owner and admins only (#284). */
+function isGatewaySetting(parts: string[], path: string, method: string): boolean {
+  if (method === "GET" || method === "HEAD") return false;
+  if (path === "/models/roles" || path === "/computer/settings") return true;
+  if (parts[0] === "voice") return parts[1] === "settings";
+  return ["providers", "sandboxes", "push", "integrations", "skills"].includes(parts[0] ?? "");
+}
+
+/** PUT …/sharing {visibility}: the caller has checked that this person owns it. Keeps the owner it has. */
+async function setSharing(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  acl: TeamAccess,
+  kind: OwnedKind,
+  id: string,
+  botId?: string,
+): Promise<void> {
+  if (!d.auth) return send(res, 404, { error: "Sharing needs accounts on this gateway." });
+  const body = await readJson(req);
+  const visibility = VISIBILITIES.find((v) => v === body.visibility);
+  if (!visibility) return send(res, 400, { error: 'visibility must be "private" or "team"' });
+  const sharing = { ownerId: acl.sharing(kind, id, botId).ownerId, visibility };
+  d.auth.setOwnership(kind, id, sharing);
+  return send(res, 200, sharing);
+}
+
 /** A chat's entries as Server-Sent Events: a bot's, or a room's (#37). */
-function streamLog(res: ServerResponse, d: Deps, logId: string, since: number): void {
+function streamLog(res: ServerResponse, d: Deps, logId: string, since: number, allowed: () => boolean): void {
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -919,12 +1051,19 @@ function streamLog(res: ServerResponse, d: Deps, logId: string, since: number): 
   // retry: how soon a browser EventSource reconnects. Then something at once, so the client knows it's live.
   res.write("retry: 2000\n: connected\n\n");
   // id = updatedSeq: EventSource sends it back as Last-Event-ID, so a plain browser client resumes by itself.
-  const write = (e: TranscriptEntry) => res.write(`id: ${e.updatedSeq}\ndata: ${JSON.stringify(e)}\n\n`);
+  // Access is checked before every entry (#284): when the chat stops being shared with this person, it ends.
+  const write = (e: TranscriptEntry) => {
+    if (!allowed()) {
+      res.end();
+      return;
+    }
+    res.write(`id: ${e.updatedSeq}\ndata: ${JSON.stringify(e)}\n\n`);
+  };
   // Backlog and live entries in updatedSeq order, set up in the same tick so nothing falls in between.
   for (const e of d.store.changedSince(logId, since)) write(e);
   // A deleted chat's stream ends, so the client stops showing a chat that no longer exists.
   const unsubscribe = d.store.subscribe(logId, write, () => res.end());
-  const heartbeat = setInterval(() => res.write(": ping\n\n"), d.heartbeatMs ?? HEARTBEAT_MS);
+  const heartbeat = setInterval(() => (allowed() ? res.write(": ping\n\n") : res.end()), d.heartbeatMs ?? HEARTBEAT_MS);
   // `res` closes when the client disconnects (req "close" can fire once the request body is read).
   res.on("close", () => {
     unsubscribe();
@@ -940,23 +1079,50 @@ async function handleRooms(
   rest: string[],
   method: string,
   since: number,
+  acl: TeamAccess,
 ): Promise<void> {
   const g = d.gateway;
+  const withSharing = (r: PublicRoom) => ({ ...r, sharing: acl.sharing("room", r.id) });
+  // A person puts in a group chat only bots they can see.
+  const hiddenBot = (botIds: readonly string[] | undefined) => botIds?.find((b) => !acl.bot(b));
   try {
-    if (rest.length === 0 && method === "GET") return send(res, 200, g.listRooms());
+    if (rest.length === 0 && method === "GET") {
+      return send(
+        res,
+        200,
+        g
+          .listRooms()
+          .filter((r) => acl.room(r.id))
+          .map(withSharing),
+      );
+    }
     if (rest.length === 0 && method === "POST") {
       const body = await readJson(req);
       const room = readRoom(body, true);
       if (typeof room === "string") return send(res, 400, { error: room });
-      return send(res, 201, g.createRoom({ name: room.name ?? "", botIds: room.botIds ?? [], ...room }));
+      if (hiddenBot(room.botIds)) return send(res, 400, { error: "There's no such bot." });
+      const made = g.createRoom({ name: room.name ?? "", botIds: room.botIds ?? [], ...room });
+      d.auth?.setOwnership("room", made.id, { ownerId: acl.ownerForNew(), visibility: "private" });
+      return send(res, 201, withSharing(made));
     }
     const id = rest[0];
-    const room = id ? g.listRooms().find((r) => r.id === id) : undefined;
+    const room = id && acl.room(id) ? g.listRooms().find((r) => r.id === id) : undefined;
     if (!id || !room) return send(res, 404, { error: "No such group chat" });
     const logId = roomLog(id);
     const route = `${method} ${rest.slice(1).join("/")}`;
+    if (route === "PUT sharing") {
+      if (!acl.room(id, "admin")) return send(res, 403, { error: "Only the group chat's owner can share it." });
+      return setSharing(req, res, d, acl, "room", id);
+    }
+    if ((route === "PATCH " && !acl.room(id, "edit")) || (route === "DELETE " && !acl.room(id, "admin"))) {
+      return send(res, 403, { error: "You don't have permission to change that." });
+    }
+    if (route === "DELETE ") d.auth?.dropOwnership("room", id);
     if (route === "PATCH ") {
       const change = readRoom(await readJson(req), false);
+      if (typeof change !== "string" && hiddenBot(change.botIds)) {
+        return send(res, 400, { error: "There's no such bot." });
+      }
       if (typeof change === "string") return send(res, 400, { error: change });
       return send(res, 200, g.updateRoom(id, change));
     }
@@ -966,7 +1132,7 @@ async function handleRooms(
       return;
     }
     if (route === "GET transcript") return send(res, 200, d.store.list(logId, since));
-    if (route === "GET events") return streamLog(res, d, logId, since);
+    if (route === "GET events") return streamLog(res, d, logId, since, () => acl.room(id));
     if (route === "POST messages") {
       const body = await readJson(req);
       if (typeof body.text !== "string" || !body.text.trim()) return send(res, 400, { error: "text is required" });
@@ -1220,10 +1386,17 @@ function isHttpUrl(value: string): boolean {
 }
 
 /** SSE: a snapshot of every bot's activity now, then a fresh one whenever a run starts or ends. */
-function streamActivity(res: ServerResponse, d: HttpDeps): void {
+function streamActivity(res: ServerResponse, d: HttpDeps, acl: TeamAccess): void {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
   res.write("retry: 2000\n: connected\n\n");
-  const write = (bots: BotActivity[]) => res.write(`data: ${JSON.stringify(bots)}\n\n`);
+  // Only the bots this person sees, checked on every snapshot (#284).
+  const seen = (b: BotActivity): BotActivity => {
+    if (!b.room || acl.room(b.room)) return b;
+    const { room: _hidden, ...rest } = b;
+    return rest;
+  };
+  const write = (bots: BotActivity[]) =>
+    res.write(`data: ${JSON.stringify(bots.filter((b) => acl.bot(b.botId)).map(seen))}\n\n`);
   write(d.gateway.activity());
   const unsubscribe = d.gateway.subscribeActivity(write);
   const heartbeat = setInterval(() => res.write(": ping\n\n"), d.heartbeatMs ?? HEARTBEAT_MS);
@@ -1629,16 +1802,33 @@ async function handleRoutines(
   bot: Bot,
   rest: string[],
   method: string,
+  acl: TeamAccess,
 ): Promise<void> {
   const routines = d.routines;
   if (!routines) return send(res, 404, { error: "This gateway doesn't run routines." });
   const base = d.webhookBase?.();
+  const view = (r: Routine) => ({ ...routines.view(r, base), sharing: acl.sharing("routine", r.id, bot.id) });
   if (rest.length === 0 && method === "GET") {
     return send(
       res,
       200,
-      routines.list(bot.id).map((r) => routines.view(r, base)),
+      routines
+        .list(bot.id)
+        .filter((r) => acl.routine(r.id, bot.id))
+        .map(view),
     );
+  }
+  const target = rest[0] ? routines.get(rest[0]) : undefined;
+  if (rest[0] && target && target.botId === bot.id) {
+    if (!acl.routine(target.id, bot.id)) return send(res, 404, { error: "Unknown routine" });
+    if (rest[1] === "sharing" && rest.length === 2 && method === "PUT") {
+      if (!acl.routine(target.id, bot.id, "admin")) return send(res, 403, { error: "Only its owner can share it." });
+      return setSharing(req, res, d, acl, "routine", target.id, bot.id);
+    }
+    // Running a shared routine is using it; changing or removing it needs more.
+    const level = rest[1] === "run" ? "see" : method === "DELETE" ? "admin" : "edit";
+    if (!acl.routine(target.id, bot.id, level)) return send(res, 403, { error: "You can't change this routine." });
+    if (method === "DELETE" && rest.length === 1) d.auth?.dropOwnership("routine", target.id);
   }
   try {
     if (rest.length === 0 && method === "POST") {
@@ -1655,7 +1845,8 @@ async function handleRoutines(
         ...(typeof b.schedule === "string" ? { schedule: b.schedule } : {}),
         ...(b.webhook === true ? { webhook: true } : {}),
       });
-      return send(res, 201, routines.view(created, base));
+      d.auth?.setOwnership("routine", created.id, { ownerId: acl.ownerForNew(), visibility: "private" });
+      return send(res, 201, view(created));
     }
     const routine = rest[0] ? routines.get(rest[0]) : undefined;
     if (!routine || routine.botId !== bot.id) return send(res, 404, { error: "Unknown routine" });
@@ -2275,6 +2466,23 @@ async function readAudio(req: IncomingMessage): Promise<{ data: Uint8Array; mime
 }
 
 /** Who turned a Library switch on (#274), for the item's index: an account or device id, or the launching app. */
+/**
+ * Whether whoever made a public link can still see its item. `by` is an account id for a team member; anything
+ * else (this computer, a device paired with no account) is local mode, which sees everything.
+ */
+function makerSees(d: Deps, by: string | undefined, botId: string, itemId: string): boolean {
+  if (!d.auth || by === undefined) return true;
+  const account = d.auth.account(by);
+  if (!account) {
+    // A label ("this computer") or a device paired with no account is local; a removed person's id is nobody.
+    if (!isUuid(by)) return true;
+    return d.auth.devices().some((x) => x.id === by);
+  }
+  return new TeamAccess({ kind: "person", id: account.id, role: account.role }, d.auth).libraryItem(botId, itemId);
+}
+
+const isUuid = (s: string): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+
 function grantedBy(who: Who): string {
   if (who.kind === "session") return who.session.accountId ?? who.session.deviceId ?? "a signed-in session";
   return "this computer";

@@ -32,12 +32,18 @@ export async function botTasksRoute(
 }
 
 /** `GET /tasks/events`: every task change, as `event: task-changed`, until the client goes. */
-export function streamTaskChanges(res: ServerResponse, store: TaskStore, heartbeatMs: number): void {
+export function streamTaskChanges(
+  res: ServerResponse,
+  store: TaskStore,
+  heartbeatMs: number,
+  seesBot: (botId: string) => boolean = () => true,
+): void {
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
   res.write("retry: 2000\n: connected\n\n");
-  const unsubscribe = store.subscribe((change: TaskChanged) =>
-    res.write(`event: task-changed\ndata: ${JSON.stringify(change)}\n\n`),
-  );
+  // Only changes to the bots this person sees (#284).
+  const unsubscribe = store.subscribe((change: TaskChanged) => {
+    if (seesBot(change.botId)) res.write(`event: task-changed\ndata: ${JSON.stringify(change)}\n\n`);
+  });
   const heartbeat = setInterval(() => res.write(": ping\n\n"), heartbeatMs);
   res.on("close", () => {
     unsubscribe();
