@@ -24,6 +24,7 @@ import {
   type CardKind,
   type ComputerSettings,
   type ConnectorChange,
+  type EmailTrigger,
   type Feedback,
   isAvatarColor,
   isAvatarShape,
@@ -33,6 +34,7 @@ import {
   type LocalExecution,
   type NewBot,
   type NewConnector,
+  type NewMailbox,
   type NewRoom,
   type NewRoutine,
   type ProviderId,
@@ -301,7 +303,8 @@ function isNewRoutine(v: unknown): v is NewRoutine {
     isText(10_000)(r.prompt) &&
     optional(isText(200))(r.schedule) &&
     optional(isBoolean)(r.webhook) &&
-    Object.keys(r).every((k) => ["name", "prompt", "schedule", "webhook"].includes(k))
+    optional(isEmailTrigger)(r.email) &&
+    Object.keys(r).every((k) => ["name", "prompt", "schedule", "webhook", "email"].includes(k))
   );
 }
 
@@ -314,7 +317,41 @@ function isRoutineChange(v: unknown): v is RoutineChange {
     (r.schedule === undefined || r.schedule === null || isText(200)(r.schedule)) &&
     optional(isBoolean)(r.webhook) &&
     optional(isBoolean)(r.paused) &&
-    Object.keys(r).every((k) => ["name", "prompt", "schedule", "webhook", "paused"].includes(k))
+    (r.email === undefined || r.email === null || isEmailTrigger(r.email)) &&
+    Object.keys(r).every((k) => ["name", "prompt", "schedule", "webhook", "paused", "email"].includes(k))
+  );
+}
+
+/** A routine's email trigger (#281): the gateway checks the mailbox and the senders. */
+function isEmailTrigger(v: unknown): v is EmailTrigger {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const e = v as Record<string, unknown>;
+  return (
+    isId(e.mailboxId) &&
+    Array.isArray(e.from) &&
+    e.from.length <= 20 &&
+    e.from.every(isText(254)) &&
+    optional(isText(200))(e.subjectContains) &&
+    optional(isBoolean)(e.saveAttachments) &&
+    Object.keys(e).every((k) => ["mailboxId", "from", "subjectContains", "saveAttachments"].includes(k))
+  );
+}
+
+/** A new mailbox (#280): IMAP with its app password, or a Gmail or Outlook connector. */
+function isNewMailbox(v: unknown): v is NewMailbox {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const m = v as Record<string, unknown>;
+  if (m.kind === "gmail" || m.kind === "outlook") {
+    return isId(m.connectorId) && Object.keys(m).every((k) => ["kind", "connectorId"].includes(k));
+  }
+  return (
+    m.kind === "imap" &&
+    isText(254)(m.address) &&
+    isText(253)(m.host) &&
+    isText(1000)(m.password) &&
+    optional(isText(200))(m.username) &&
+    (m.port === undefined || (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536)) &&
+    Object.keys(m).every((k) => ["kind", "address", "host", "port", "username", "password"].includes(k))
   );
 }
 /** Same limits as the gateway's: 1 to 100 characters. */
@@ -580,6 +617,10 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   addVaultItem: (a): a is [VaultInput] => a.length === 1 && isVaultInput(a[0]),
   updateVaultItem: (a): a is [string, VaultInput] => a.length === 2 && isId(a[0]) && isVaultInput(a[1]),
   removeVaultItem: (a): a is [string] => a.length === 1 && isId(a[0]),
+  listMailboxes: (a): a is [] => a.length === 0,
+  addMailbox: (a): a is [NewMailbox] => a.length === 1 && isNewMailbox(a[0]),
+  checkMailbox: (a): a is [string] => a.length === 1 && isId(a[0]),
+  removeMailbox: (a): a is [string] => a.length === 1 && isId(a[0]),
   listRoutines: (a): a is [string?] => a.length <= 1 && optional(isId)(a[0]),
   createRoutine: (a): a is [string, NewRoutine] => a.length === 2 && isId(a[0]) && isNewRoutine(a[1]),
   updateRoutine: (a): a is [string, string, RoutineChange] =>

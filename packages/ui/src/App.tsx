@@ -42,6 +42,7 @@ import { RoomDialog } from "./rooms/RoomDialog.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { ConnectorsPage } from "./settings/ConnectorsPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
+import { MailboxesPage } from "./settings/MailboxesPage.tsx";
 import { MemoryPage } from "./settings/MemoryPage.tsx";
 import { ModelsPage } from "./settings/ModelsPage.tsx";
 import { PermissionsPage } from "./settings/PermissionsPage.tsx";
@@ -752,6 +753,8 @@ export function App() {
             <ConnectorsPage bots={bots} />
           ) : settingsOpen.page === "vault" ? (
             <VaultPage bots={bots} />
+          ) : settingsOpen.page === "mailboxes" ? (
+            <MailboxesPage />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
           ) : settingsOpen.page === "memory" ? (

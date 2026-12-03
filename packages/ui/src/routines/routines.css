@@ -64,7 +64,8 @@
   display: flex;
   flex-direction: column;
   width: min(var(--size-create-dialog-w), 100%);
-  max-height: 100%;
+  /* The scrim's grid row is as tall as its content, so 100% wouldn't hold a tall editor in: the window's height does. */
+  max-height: calc(100dvh - 2 * var(--space-6));
   border: var(--size-hairline) solid var(--color-line-strong);
   border-radius: var(--radius-xl);
   background: var(--color-surface);
@@ -75,6 +76,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  min-height: 0;
   padding: var(--space-4);
   overflow-y: auto;
 }
@@ -167,8 +169,50 @@
   color: var(--color-text-tertiary);
 }
 
-.routine-error {
+.routine-error,
+.routine-hint[data-tone="error"] {
   color: var(--color-danger-text);
+}
+
+/* The email trigger's fields (#282), under its switch. */
+.routine-email {
+  gap: var(--space-2);
+}
+
+.routine-sub-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.routine-sub-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+/* Recent runs and skipped emails (#282). */
+.routine-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.routine-history-item {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routine-history-item[data-skipped] {
+  color: var(--color-text-tertiary);
 }
 
 /* ---- In the chat ---- */

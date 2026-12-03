@@ -1,0 +1,38 @@
+/* Settings › Mailboxes (#282): the Add button, each mailbox's row and its actions, and the add dialog's server row. */
+
+.mailbox-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
+.mailbox-kind {
+  flex-shrink: 0;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+  color: var(--color-text-secondary);
+}
+
+.mailbox-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1-5);
+}
+
+.mailbox-status[data-tone="error"] {
+  color: var(--color-danger-text);
+}
+
+.mailbox-server-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.mailbox-server-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.mailbox-port {
+  width: calc(var(--size-control-sm) * 2.5);
+}

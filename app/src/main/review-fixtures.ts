@@ -9,6 +9,7 @@ import type {
   ProviderSummary,
   PublicBot,
   PublicConnector,
+  PublicMailbox,
   PublicRoom,
   PublicRoutine,
   Skill,
@@ -203,6 +204,53 @@ export const REVIEW_ROUTINES: readonly PublicRoutine[] = [
     createdAt: 0,
   },
 ];
+
+/** Connected mailboxes (#282): an IMAP one checked a few minutes ago, and a Gmail one. */
+export const REVIEW_MAILBOXES: readonly PublicMailbox[] = [
+  {
+    id: "mb-work",
+    ownerId: "owner",
+    kind: "imap",
+    address: "sam@example.com",
+    host: "imap.example.com",
+    createdAt: 0,
+    checkedAt: Date.now() - 4 * 60_000,
+  },
+  {
+    id: "mb-personal",
+    ownerId: "owner",
+    kind: "gmail",
+    address: "sam.lee@gmail.example",
+    createdAt: 0,
+    checkedAt: Date.now() - 3 * 60 * 60_000,
+  },
+];
+
+/** A routine an email starts (#282), with a run and a skipped email in its history: in its scene only. */
+export const REVIEW_EMAIL_ROUTINE: PublicRoutine = {
+  id: "rt-invoices",
+  botId: "smarty",
+  name: "File invoices",
+  prompt: "Save each invoice to the Invoices folder and add it to this month's list.",
+  webhook: false,
+  paused: false,
+  createdAt: 0,
+  email: { mailboxId: "mb-work", from: ["@billing.example.com"], subjectContains: "Invoice", saveAttachments: true },
+  history: [
+    {
+      at: Date.now() - 6 * 60_000,
+      trigger: "email",
+      skipped: "rate",
+      email: { from: "noreply@billing.example.com", subject: "Invoice 1043" },
+    },
+    {
+      at: Date.now() - 40 * 60_000,
+      trigger: "email",
+      runId: "run-1",
+      email: { from: "noreply@billing.example.com", subject: "Invoice 1042" },
+    },
+  ],
+};
 
 function entry(id: string, body: TranscriptEntry["body"]): TranscriptEntry {
   const n = Number(id.slice(1));
@@ -1004,6 +1052,55 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Routines" }],
     start: chatStart,
     until: ".routine-list",
+  },
+  {
+    id: "settings-mailboxes",
+    title: "Settings, Mailboxes",
+    reference: null,
+    note: "Issue 282, our own design: the mailboxes routines can watch, each with Check and Remove.",
+    onboarded: true,
+    entries: [],
+    steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Mailboxes" }],
+    start: chatStart,
+    until: ".mailbox-row",
+  },
+  {
+    id: "mailbox-add",
+    title: "Add a mailbox",
+    reference: null,
+    note: "Issue 282: IMAP with an app password (TLS only), or a connected Gmail or Outlook account.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Mailboxes" },
+      { kind: "wait", selector: ".mailbox-row" },
+      { kind: "click", text: "Add mailbox" },
+      { kind: "wait", selector: ".mailbox-dialog" },
+    ],
+    start: chatStart,
+    until: ".mailbox-dialog",
+  },
+  {
+    id: "routine-email",
+    title: "A routine an email starts",
+    reference: null,
+    note: "Issue 282: When an email arrives, with mailbox, senders, subject and attachments, and recent runs.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Routines" },
+      { kind: "wait", selector: ".routine-list" },
+      { kind: "press", selector: "[aria-label='File invoices: more']" },
+      { kind: "click", text: "Edit" },
+      { kind: "wait", selector: ".routine-history" },
+      { kind: "scroll", selector: ".routine-email" },
+    ],
+    start: chatStart,
+    until: ".routine-history",
   },
   {
     id: "settings-memory",

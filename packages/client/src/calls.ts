@@ -70,6 +70,11 @@ export const CLIENT_CALLS: ClientCalls = {
   addVaultItem: (c, [input]) => c.addVaultItem(input),
   updateVaultItem: (c, [id, input]) => c.updateVaultItem(id, input),
   removeVaultItem: (c, [id]) => done(c.removeVaultItem(id)),
+  // Mailboxes (#280): passed on as they are; nothing here logs them.
+  listMailboxes: (c) => c.listMailboxes(),
+  addMailbox: (c, [input]) => c.addMailbox(input),
+  checkMailbox: (c, [id]) => c.checkMailbox(id),
+  removeMailbox: (c, [id]) => done(c.removeMailbox(id)),
   signOutConnector: (c, [id]) => c.signOutConnector(id),
   listRoutines: (c, [botId]) => c.listRoutines(botId),
   createRoutine: (c, [botId, input]) => c.createRoutine(botId, input),

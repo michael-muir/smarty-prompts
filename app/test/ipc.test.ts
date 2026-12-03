@@ -44,6 +44,30 @@ test("integrations (#171-#173): apps, keys and per-bot access are checked for sh
   ok("integrationCatalog", ["slack"]);
 });
 
+test("mailboxes and email triggers (#280-#282) are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  const imap = { kind: "imap", address: "sam@example.com", host: "imap.example.com", port: 993, password: "pw" };
+  ok("listMailboxes", []);
+  ok("addMailbox", [imap]);
+  ok("addMailbox", [{ ...imap, username: "sam" }]);
+  ok("addMailbox", [{ kind: "gmail", connectorId: "c1" }]);
+  bad("addMailbox", [{ ...imap, port: 0 }]);
+  bad("addMailbox", [{ ...imap, tls: false }]);
+  bad("addMailbox", [{ kind: "pop3", connectorId: "c1" }]);
+  bad("addMailbox", [{ kind: "outlook", connectorId: "c1", password: "x" }]);
+  ok("checkMailbox", ["m1"]);
+  ok("removeMailbox", ["m1"]);
+  bad("removeMailbox", [""]);
+  const email = { mailboxId: "m1", from: ["@example.com"], subjectContains: "invoice", saveAttachments: true };
+  ok("createRoutine", ["nova", { name: "A", prompt: "B", email }]);
+  bad("createRoutine", ["nova", { name: "A", prompt: "B", email: { ...email, from: "a@b.co" } }]);
+  bad("createRoutine", ["nova", { name: "A", prompt: "B", email: { ...email, extra: 1 } }]);
+  ok("updateRoutine", ["nova", "r1", { email: null }]);
+  ok("updateRoutine", ["nova", "r1", { email }]);
+  bad("updateRoutine", ["nova", "r1", { email: "yes" }]);
+});
+
 test("known calls with the right arguments pass, paired with their name", () => {
   assert.deepEqual(checkCall("listBots", []), { name: "listBots", args: [] });
   assert.deepEqual(checkCall("sendMessage", ["nova", "hi"]), { name: "sendMessage", args: ["nova", "hi"] });
