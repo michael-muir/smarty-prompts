@@ -89,6 +89,11 @@ export class EmailWatcher {
     return [...this.loops.keys()];
   }
 
+  /** Emails waiting for a busy bot. */
+  waitingCount(): number {
+    return this.waiting.length;
+  }
+
   /** Starts and stops loops for the mailboxes in use, and retries waiting emails. Public for tests. */
   tick(): void {
     // This runs in a timer: nothing may escape it.

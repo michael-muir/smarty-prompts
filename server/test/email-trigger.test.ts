@@ -340,10 +340,11 @@ test("a busy bot's email waits, then runs once the bot is free", async () => {
   try {
     emailRoutine(t);
     t.busy.value = true;
-    t.watcher().start();
+    const w = t.watcher();
+    w.start();
     await until(() => t.imap.commands.some((c) => / IDLE$/.test(c)));
     t.imap.add(mail("bills@billing.example.com", "Invoice"));
-    await new Promise((r) => setTimeout(r, 200));
+    await until(() => w.waitingCount() === 1);
     assert.equal(t.runs.length, 0);
     t.busy.value = false;
     t.tick();
