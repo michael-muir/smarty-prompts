@@ -34,6 +34,16 @@ test("own app (issue 289): Google needs the client ID, secret and a group; the a
   assert.equal(sourceLabel("google"), "Google");
 });
 
+test("own app (issue 290): Microsoft is a public client: no secret asked for or sent", () => {
+  const f = { ...EMPTY_OWN_APP_FORM, clientId: "6f1c2b9e-0000-4000-8000-00000000c1d0", clientSecret: "typed anyway" };
+  assert.equal(OWN_APP_SETUP.microsoft.secret, false);
+  assert.deepEqual(ownAppRequest("microsoft", f), {
+    app: { provider: "microsoft", clientId: f.clientId, groups: ["mail", "calendar", "files"] },
+    account: "Microsoft",
+  });
+  assert.ok(OWN_APP_SETUP.microsoft.steps.some((s) => s.includes("http://localhost/oauth/callback")));
+});
+
 test("own app: a connection's line says its groups and who's signed in, or that it needs signing in", () => {
   const c = { id: "1", provider: "google" as const, name: "Google", bots: null, groups: ["mail" as const] };
   assert.equal(ownAppText({ ...c, signedIn: true, account: "mia@example.com" }), "Mail · mia@example.com");

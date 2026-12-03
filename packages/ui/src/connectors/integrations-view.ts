@@ -43,7 +43,7 @@ export const OWN_APP_SETUP: Record<OwnAppService, { steps: string[]; secret: boo
   microsoft: {
     steps: [
       "Open entra.microsoft.com › App registrations › New registration.",
-      "Choose personal and work accounts, and add the platform Mobile and desktop applications with the redirect http://localhost.",
+      "Choose personal and work accounts, and add the platform Mobile and desktop applications with the redirect http://localhost/oauth/callback.",
       "Under API permissions add Microsoft Graph: Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Files.Read, User.Read, offline_access.",
       "Paste the Application (client) ID here, then Connect and sign in.",
     ],
