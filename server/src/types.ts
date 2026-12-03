@@ -629,7 +629,41 @@ export interface PeerAccess {
 // Routines (#33): a bot does a job on a schedule, or when a script on this computer calls its webhook.
 
 /** What started a routine's run. */
-export type RoutineTrigger = "schedule" | "webhook" | "manual";
+export type RoutineTrigger = "schedule" | "webhook" | "manual" | "email";
+
+/** A routine's email trigger (#281): mail from one of `from` arriving in the mailbox starts it. */
+export interface EmailTrigger {
+  mailboxId: string;
+  /** Addresses (ana@example.com) or whole domains (@example.com), lower case; at least one. */
+  from: string[];
+  /** Matches anywhere in the subject, any case. */
+  subjectContains?: string;
+  /** Save the email's attachments to the bot's workspace before the run. */
+  saveAttachments?: boolean;
+}
+
+/** An email as a routine's history shows it. */
+export interface RoutineEmail {
+  from: string;
+  subject: string;
+}
+
+/** A file written to a bot's workspace before a run, by its path within the workspace ("/" between parts). */
+export interface RunFile {
+  path: string;
+  content: Uint8Array;
+}
+
+/** Something that happened to a routine: a run, or an email it skipped. */
+export interface RoutineEvent {
+  at: number;
+  trigger: RoutineTrigger;
+  runId?: string;
+  late?: true;
+  /** "rate": the mailbox had started 20 runs in the hour. */
+  skipped?: "rate";
+  email?: RoutineEmail;
+}
 
 /** On a message a routine started: which routine, what started it, and whether it ran later than its time. */
 export interface RoutineMark {
@@ -656,6 +690,12 @@ export interface Routine {
   lastRun?: { at: number; trigger: RoutineTrigger; runId: string; late?: true };
   /** Model roles for this routine's runs (#165), over the bot's. */
   roles?: Partial<ModelRoles>;
+  /** Starts when a matching email arrives (#281). */
+  email?: EmailTrigger;
+  /** Mail that arrived before this (the trigger was set, changed or resumed) never fires. */
+  emailSince?: number;
+  /** The newest events, newest first (20 at most). */
+  history?: RoutineEvent[];
 }
 
 /** A routine as the API shows it: its schedule in words, when it next runs, and its webhook's URL (never to a model). */
@@ -670,15 +710,17 @@ export interface NewRoutine {
   prompt: string;
   schedule?: string;
   webhook?: boolean;
+  email?: EmailTrigger;
 }
 
-/** A change to a routine; `schedule: null` removes the schedule. */
+/** A change to a routine; `schedule: null` removes the schedule, `email: null` the email trigger. */
 export interface RoutineChange {
   name?: string;
   prompt?: string;
   schedule?: string | null;
   webhook?: boolean;
   paused?: boolean;
+  email?: EmailTrigger | null;
   /** Model roles for this routine's runs (#165); null removes them. Set by the user, never by a bot's tools. */
   roles?: Partial<ModelRoles> | null;
 }
