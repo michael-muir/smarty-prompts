@@ -19,6 +19,8 @@ export interface IntegrationRouteDeps {
   secrets: SecretStore;
   /** Whether a bot id exists, for per-bot access. */
   isBot(id: string): boolean;
+  /** Whether the caller may see a bot (#307); a connection only lists those. Every bot when left out (local mode). */
+  seesBot?(id: string): boolean;
 }
 
 export type RouteResult = { status: number; body?: unknown };
@@ -103,6 +105,9 @@ export async function integrationRoute(
   signal: AbortSignal,
 ): Promise<RouteResult | undefined> {
   const [first, second, third, fourth] = rest;
+  const sees = (id: string) => d.seesBot?.(id) ?? true;
+  // null means every bot; a list shows only the bots this caller can see (#307).
+  const visible = (bots: readonly string[] | null | undefined) => (bots ? bots.filter(sees) : null);
 
   if (method === "GET" && first === "catalog" && rest.length === 1) {
     // One list (#291): the same app from several sources is one entry with each source as an offer.
@@ -140,14 +145,14 @@ export async function integrationRoute(
             name: s.name,
             url: s.url,
             tools: s.tools.length,
-            bots: s.bots ?? null,
+            bots: visible(s.bots),
           })),
           ...d.catalogConnections.list().map((c) => ({
             id: c.id,
             provider: c.provider,
             name: c.name,
             app: c.app,
-            bots: c.bots ?? null,
+            bots: visible(c.bots),
           })),
           ...(d.ownAppStore?.list() ?? []).map((c) => ({
             id: c.id,
@@ -156,7 +161,7 @@ export async function integrationRoute(
             groups: c.groups,
             ...(c.account ? { account: c.account } : {}),
             signedIn: d.ownAppStore?.tokens(c.id) !== undefined,
-            bots: c.bots ?? null,
+            bots: visible(c.bots),
           })),
         ],
       },
@@ -213,13 +218,15 @@ export async function integrationRoute(
       if (bots !== null && (!Array.isArray(bots) || bots.length > 200 || !bots.every((b) => typeof b === "string"))) {
         return bad("bots must be a list of bot ids, or null for every bot");
       }
-      const list = bots === null ? undefined : [...new Set(bots as string[])];
-      const unknown = list?.find((b) => !d.isBot(b));
+      // Ids the caller can't see stay as they were: they can't be listed, so they can't be meant to go (#307).
+      const hidden = (api?.bots ?? cat?.bots ?? own?.bots ?? []).filter((b) => !sees(b));
+      const list = bots === null ? undefined : [...new Set([...(bots as string[]), ...hidden])];
+      const unknown = list?.find((b) => !hidden.includes(b) && !d.isBot(b));
       if (unknown) return bad(`There's no bot "${unknown.slice(0, 80)}".`);
       if (api) d.apiSources.setBots(id, list);
       else if (cat) d.catalogConnections.update(id, { bots: list });
       else d.ownAppStore?.update(id, { bots: list ?? null });
-      return { status: 200, body: { bots: list ?? null } };
+      return { status: 200, body: { bots: visible(list) } };
     }
   }
 
