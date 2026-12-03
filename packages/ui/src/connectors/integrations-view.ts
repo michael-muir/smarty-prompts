@@ -94,6 +94,22 @@ export function ownAppText(c: IntegrationConnection): string {
 
 export const sourceLabel = (s: IntegrationSource): string => SOURCE_LABELS[s];
 
+/**
+ * Whether Find an app connects from this source itself (issue 291). Built-in apps are added under Your apps, where
+ * their own list is; custom servers and APIs have forms of their own.
+ */
+export const isConnectable = (s: IntegrationSource): boolean =>
+  s === "composio" || s === "pipedream" || s === "google" || s === "microsoft";
+
+/** A Connect button's words: plain when there's one way, else by source. */
+export const connectLabel = (s: IntegrationSource, ways: number): string =>
+  ways > 1 ? `Connect with ${SOURCE_LABELS[s]}` : "Connect";
+
+export function catalogCountText(n: number): string {
+  if (n === 0) return "Nothing found. Try other words or another category.";
+  return n === 1 ? "1 app" : `${n} apps`;
+}
+
 export const AUTH_CHOICES = [
   { value: "none", label: "No key" },
   { value: "bearer", label: "Bearer token" },

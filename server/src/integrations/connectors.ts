@@ -50,7 +50,13 @@ export class ConnectorIntegrations implements IntegrationProvider {
     const words = (query.text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     return this.entries
       .filter((e) => words.every((w) => `${e.name} ${e.description}`.toLowerCase().includes(w)))
-      .map((e) => ({ id: e.id, name: e.name, description: e.description, source: this.id }));
+      .map((e) => ({
+        id: e.id,
+        name: e.name,
+        description: e.description,
+        source: this.id,
+        ...(e.category ? { category: e.category } : {}),
+      }));
   }
 
   async connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep> {

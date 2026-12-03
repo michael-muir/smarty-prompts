@@ -141,12 +141,21 @@ export type IntegrationSource =
 export type OwnAppGroup = "mail" | "calendar" | "files";
 export type ApiAuthScheme = "none" | "bearer" | "header" | "query";
 
-/** One app in the combined catalog. */
+/** One app in the combined catalog (#291): the same app from several sources is one entry with an offer each. */
 export interface IntegrationCatalogEntry {
-  id: string;
+  /** The app's key across sources. */
+  key: string;
   name: string;
   description: string;
-  source: IntegrationSource;
+  category: string;
+  /** Where it can be connected from, preferred first: the source and the app's id there. */
+  offers: { source: IntegrationSource; id: string }[];
+}
+
+export interface IntegrationCatalog {
+  apps: IntegrationCatalogEntry[];
+  /** The categories that have apps, for the filter. */
+  categories: string[];
 }
 
 /** What to connect: an API by its URL and key, or a catalog app by its slug. */
@@ -575,9 +584,12 @@ export class GatewayClient {
     return this.request("GET", "/integrations/sources");
   }
 
-  async integrationCatalog(query: string): Promise<IntegrationCatalogEntry[]> {
-    const q = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
-    return (await this.request<{ apps: IntegrationCatalogEntry[] }>("GET", `/integrations/catalog${q}`)).apps;
+  integrationCatalog(query: string, category?: string): Promise<IntegrationCatalog> {
+    const q = new URLSearchParams();
+    if (query.trim()) q.set("q", query.trim());
+    if (category) q.set("category", category);
+    const s = q.toString();
+    return this.request("GET", `/integrations/catalog${s ? `?${s}` : ""}`);
   }
 
   async integrationConnections(): Promise<IntegrationConnection[]> {

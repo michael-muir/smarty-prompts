@@ -119,7 +119,7 @@ export const CLIENT_CALLS: ClientCalls = {
   modelRoles: (c) => c.modelRoles(),
   // Connected apps from every source (#171-#173).
   integrationSources: (c) => c.integrationSources(),
-  integrationCatalog: (c, [query]) => c.integrationCatalog(query),
+  integrationCatalog: (c, [query, category]) => c.integrationCatalog(query, category),
   integrationConnections: (c) => c.integrationConnections(),
   connectIntegration: (c, [app, account]) => c.connectIntegration(app, account),
   removeIntegration: (c, [provider, id]) => done(c.removeIntegration(provider, id)),

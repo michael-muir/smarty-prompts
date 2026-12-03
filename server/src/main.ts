@@ -269,6 +269,9 @@ const integrations = {
     catalogConnections,
     secrets: secretStore,
     ownApps,
+    // Emulators or proxies for the optional catalogs (checks of the catalog screen, #291).
+    ...(process.env.COMPOSIO_API_URL ? { composioUrl: process.env.COMPOSIO_API_URL } : {}),
+    ...(process.env.PIPEDREAM_API_URL ? { pipedreamUrl: process.env.PIPEDREAM_API_URL } : {}),
   }),
   apiSources,
   catalogConnections,

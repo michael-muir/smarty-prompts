@@ -808,6 +808,8 @@ export interface CatalogEntry {
   name: string;
   url: string;
   description: string;
+  /** For the catalog's filter (#291): one of the catalog's categories. */
+  category?: string;
 }
 
 /** What adding a connector takes; `env` and `headers` carry values, which go to the secret store. */

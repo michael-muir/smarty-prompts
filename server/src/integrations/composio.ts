@@ -39,6 +39,13 @@ export interface ComposioOptions {
 
 // ---------- parsers for Composio's responses (shared with the drift test) ----------
 
+/** A toolkit's first category name ({id, name} objects), if it has one. */
+function firstCategory(v: unknown): { category?: string } {
+  const first = Array.isArray(v) ? v.find(isRecord) : undefined;
+  const name = first ? str(first.name) || str(first.id) : "";
+  return name ? { category: name } : {};
+}
+
 export function parseToolkits(body: unknown): { apps: CatalogApp[]; next: string | undefined } {
   const items = isRecord(body) && Array.isArray(body.items) ? body.items.filter(isRecord) : [];
   return {
@@ -50,6 +57,7 @@ export function parseToolkits(body: unknown): { apps: CatalogApp[]; next: string
               name: str(t.name) || str(t.slug),
               description: isRecord(t.meta) ? str(t.meta.description) : "",
               source: "composio" as const,
+              ...firstCategory(isRecord(t.meta) ? t.meta.categories : undefined),
             },
           ]
         : [],

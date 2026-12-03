@@ -23,6 +23,8 @@ export interface CatalogApp {
   name: string;
   description: string;
   source: IntegrationProviderId;
+  /** The source's own category name (mapped onto the catalog's by `categoryOf`). */
+  category?: string;
 }
 
 /** The app to connect: a catalog entry, or a custom MCP server (its values go to the secret store). */
