@@ -8,6 +8,9 @@ export const POLL_MS = 2 * 60_000;
 export const IDLE_MS = 25 * 60_000;
 /** The most a `list` gives back; the rest come at the next one. */
 export const LIST_LIMIT = 50;
+/** The largest email read whole (attachments included): the usual limit mail providers set. */
+export const MAX_MESSAGE_BYTES = 25 * 1024 * 1024;
+export const TOO_BIG = "That email is too big to read (25 MB at most).";
 
 export type MailErrorReason = "signin" | "unreachable" | "other";
 
@@ -132,6 +135,7 @@ export function firstAddress(from: AddressObject | AddressObject[] | undefined):
 
 /** A whole message's source, parsed. `id` and `arrived` (when the server got it, not the Date header anyone can write) come from the source. */
 export async function parseMessage(id: string, raw: Buffer, arrived: number): Promise<MailMessage> {
+  if (raw.length > MAX_MESSAGE_BYTES) throw new MailError("other", TOO_BIG);
   const parsed = await simpleParser(raw, { skipImageLinks: true });
   const text = parsed.text ?? (typeof parsed.html === "string" ? parsed.html.replace(/<[^>]*>/g, " ") : "");
   return {

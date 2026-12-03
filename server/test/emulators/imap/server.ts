@@ -197,6 +197,7 @@ export async function startImapEmulator(opts: ImapEmulatorOptions): Promise<Imap
           if (!m) continue;
           const parts = [`UID ${m.uid}`];
           if (/INTERNALDATE/i.test(items)) parts.push(`INTERNALDATE "${imapDate(m.internalDate)}"`);
+          if (/RFC822\.SIZE/i.test(items)) parts.push(`RFC822.SIZE ${Buffer.byteLength(m.raw)}`);
           for (const body of items.matchAll(/BODY(?:\.PEEK)?\[([^\]]*)\]/gi)) {
             const section = body[1] ?? "";
             const fields = /^HEADER\.FIELDS \(([^)]*)\)$/i.exec(section);

@@ -2,7 +2,16 @@
 import type { ConnectionOptions } from "node:tls";
 import { ImapFlow } from "imapflow";
 import type { MailMessage, MailSummary } from "../types.ts";
-import { abortError, LIST_LIMIT, MailError, type MailSource, parseHeaders, parseMessage } from "./source.ts";
+import {
+  abortError,
+  LIST_LIMIT,
+  MAX_MESSAGE_BYTES,
+  MailError,
+  type MailSource,
+  parseHeaders,
+  parseMessage,
+  TOO_BIG,
+} from "./source.ts";
 
 export const IMAP_PORT = 993;
 /** IMAP SINCE is by day: at most this many of that day's newest messages are read to find the new ones. */
@@ -95,6 +104,10 @@ export class ImapSource implements MailSource {
   fetch(id: string, signal: AbortSignal): Promise<MailMessage> {
     return this.run(signal, async (client) => {
       if (!/^\d+$/.test(id)) throw new MailError("other", "That email isn't in the mailbox any more.");
+      // The size first, so a huge email isn't read into memory.
+      const sized = await client.fetchOne(id, { uid: true, size: true }, { uid: true });
+      if (sized === false) throw new MailError("other", "That email isn't in the mailbox any more.");
+      if ((sized.size ?? 0) > MAX_MESSAGE_BYTES) throw new MailError("other", TOO_BIG);
       const msg = await client.fetchOne(id, { uid: true, internalDate: true, source: true }, { uid: true });
       if (msg === false || !msg.source) throw new MailError("other", "That email isn't in the mailbox any more.");
       return parseMessage(id, msg.source, dateOf(msg.internalDate));
