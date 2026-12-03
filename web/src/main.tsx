@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { startUi } from "../../packages/ui/src/main.tsx";
 import "../../packages/ui/src/styles.css";
 import "../../packages/ui/src/onboarding/onboarding.css";
+import { inviteTokenIn } from "../../packages/contracts/src/invite.ts";
+import { JoinTeam } from "./JoinTeam.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { serviceWorkerUpdates } from "./sw-updates.ts";
 import { webPlatform } from "./web-platform.ts";
@@ -42,9 +44,15 @@ async function start(): Promise<void> {
   }
   const root = document.getElementById("root");
   if (!root) throw new Error("index.html has no #root element");
+  // Opened from an invite link (#286): join the team; the token then leaves the address bar.
+  const invite = inviteTokenIn(location.hash);
+  const home = () => {
+    history.replaceState(null, "", "/");
+    location.reload();
+  };
   createRoot(root).render(
     <StrictMode>
-      <SignIn onSignedIn={() => location.reload()} />
+      {invite ? <JoinTeam token={invite} onJoined={home} /> : <SignIn onSignedIn={() => location.reload()} />}
     </StrictMode>,
   );
 }

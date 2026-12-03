@@ -1,6 +1,7 @@
 // "Where should your bots run?" (issue 161): this computer, a server to sign in to, or a code from another device.
 // Choosing a server signs in through the app shell, which keeps the token and restarts with it.
 import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { parseInviteLink } from "../../../contracts/src/invite.ts";
 import type { WhereChoice, WhereControls } from "../../../contracts/src/platform.ts";
 
 type Pick = "local" | "server" | "code";
@@ -58,6 +59,9 @@ export function ServerChoice({
     }
   };
 
+  // An invite link pasted as the address (issue 286): joining the team instead of signing in.
+  const invite = form === "server" ? parseInviteLink(url) : undefined;
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy || !form) return;
@@ -66,11 +70,13 @@ export function ServerChoice({
     if (!pasted && !url.trim()) return setError("Enter the server's address.");
     const choice: WhereChoice =
       form === "server"
-        ? { kind: "sign-in", url: url.trim(), name: name.trim(), password }
+        ? invite
+          ? { kind: "join", url: invite.url, token: invite.token, name: name.trim(), password }
+          : { kind: "sign-in", url: url.trim(), name: name.trim(), password }
         : // With a pasted link the shell takes the address from it; the field may stay empty.
           { kind: "code", url: url.trim() || "https://from-the-link.invalid", code: code.trim() };
     if (form === "server" && (!name.trim() || !password)) {
-      return setError("Enter the account's name and password.");
+      return setError(invite ? "Choose a name and a password." : "Enter the account's name and password.");
     }
     if (form === "code" && !code.trim()) return setError("Enter the code from your other device.");
     setBusy(true);
@@ -90,16 +96,20 @@ export function ServerChoice({
     return (
       <form className="onboarding-form" onSubmit={(e) => void submit(e)} noValidate>
         <h1 id="onboarding-title" className="onboarding-title">
-          {form === "server" ? "Sign in to your server" : "Pair with a code"}
+          {form === "server" ? (invite ? "Join the team" : "Sign in to your server") : "Pair with a code"}
         </h1>
         <p className="onboarding-lead">
           {form === "server"
-            ? "Use the account you made on the server."
+            ? invite
+              ? "You were invited. Choose the name and password you'll sign in with."
+              : "Use the account you made on the server, or paste an invite link."
             : "On a device that already uses the server, open Settings and choose Pair a device. Enter the code it shows, or paste its link."}
         </p>
         <div className="onboarding-fields">
           <label className="onboarding-field">
-            <span className="onboarding-label">Server address</span>
+            <span className="onboarding-label">
+              {form === "server" ? "Server address or invite link" : "Server address"}
+            </span>
             <input
               className="onboarding-input"
               value={url}
@@ -129,7 +139,7 @@ export function ServerChoice({
                   className="onboarding-input"
                   type="password"
                   value={password}
-                  autoComplete="current-password"
+                  autoComplete={invite ? "new-password" : "current-password"}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </label>

@@ -23,6 +23,7 @@ import type {
 } from "../../client/src/gateway-client.ts";
 import type { StreamState } from "../../client/src/subscribe.ts";
 import type {
+  Account,
   ApprovalDecision,
   ApprovalMode,
   BotActivity,
@@ -47,6 +48,7 @@ import type {
   ModelRoles,
   NewBot,
   NewConnector,
+  NewInvite,
   NewMailbox,
   NewRoom,
   NewRoutine,
@@ -57,18 +59,22 @@ import type {
   PublicMailbox,
   PublicRoom,
   PublicRoutine,
+  Role,
   RoomChange,
   RoutineChange,
+  Sharing,
   Skill,
   SkillDraft,
   SkillInput,
   SkillSummary,
   TaskState,
   TeachInfo,
+  TeamView,
   TranscriptEntry,
   VaultDetails,
   VaultInput,
   VaultItem,
+  Visibility,
 } from "./index.ts";
 
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -168,6 +174,15 @@ export interface Calls {
   updateMemory: { args: [id: string, change: MemoryChange]; result: Memory };
   deleteMemory: { args: [id: string]; result: undefined };
   setBotMemory: { args: [botId: string, enabled: boolean]; result: undefined };
+  /** The team (#283, #286): who I am (null in local mode), the people, and open invites (owners and admins). */
+  team: { args: []; result: TeamView };
+  createInvite: { args: []; result: NewInvite };
+  revokeInvite: { args: [id: string]; result: undefined };
+  removePerson: { args: [id: string]; result: undefined };
+  setPersonRole: { args: [id: string, role: Role]; result: Account };
+  /** Sharing (#284): a bot, or its computer, private or shared with the team. */
+  setBotSharing: { args: [botId: string, visibility: Visibility]; result: Sharing };
+  setComputerSharing: { args: [botId: string, visibility: Visibility]; result: Sharing };
   /** Skills (#257, #262): the shared library, read, edited and deleted. */
   listSkills: { args: []; result: SkillSummary[] };
   getSkill: { args: [slug: string]; result: Skill };

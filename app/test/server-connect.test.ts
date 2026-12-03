@@ -10,6 +10,7 @@ import {
   checkServerUrl,
   DeviceTokenStore,
   type Encryption,
+  joinTeam,
   parsePairLink,
   redeemCode,
   signIn,
@@ -63,6 +64,39 @@ test("sign-in and pairing post to /api/v1 as a desktop device and return the tok
   ]);
   const notOurs: typeof fetch = async () => new Response("<html>", { status: 200 });
   await assert.rejects(signIn("https://b.example", "Mia", "pw", "Laptop", notOurs), /wasn't what/);
+});
+
+test("joining a team (#286): an invite's token, a name and a password become this computer's device token", async () => {
+  const seen: { url: string; body: unknown }[] = [];
+  const fake: typeof fetch = async (input, init) => {
+    seen.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+    return new Response(JSON.stringify({ deviceId: "d9", token: "j".repeat(43), account: {} }), { status: 201 });
+  };
+  assert.deepEqual(await joinTeam("https://b.example", "TOKEN", "Bo", "pw", "Laptop", fake), {
+    deviceId: "d9",
+    token: "j".repeat(43),
+  });
+  assert.deepEqual(seen, [
+    {
+      url: "https://b.example/api/v1/auth/join",
+      body: { token: "TOKEN", name: "Bo", password: "pw", device: { label: "Laptop", platform: "desktop" } },
+    },
+  ]);
+  // The renderer's choice is checked before main acts on it.
+  assert.deepEqual(
+    checkWhereChoice({ kind: "join", url: "https://b.example", token: "T", name: "Bo", password: "p" }),
+    {
+      kind: "join",
+      url: "https://b.example",
+      token: "T",
+      name: "Bo",
+      password: "p",
+    },
+  );
+  assert.equal(
+    checkWhereChoice({ kind: "join", url: "https://b.example", token: "", name: "Bo", password: "p" }),
+    undefined,
+  );
 });
 
 const fakeCrypto = (available: boolean): Encryption => ({

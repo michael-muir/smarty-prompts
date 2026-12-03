@@ -95,3 +95,40 @@ test("the app installs: manifest, icons and a service worker", async ({ page, br
   });
   expect(registered, browserName).toContain("/sw.js");
 });
+
+test("join a team from an invite link (#286): the link opens sign-up, then the shared bot", async ({
+  page,
+  browser,
+}, info) => {
+  await signIn(page);
+  const changes = { "x-smartyprompts": "1" };
+  // The owner shares Nova and makes a link, as Settings › Team does.
+  await page.request.put("/api/v1/bots/nova/sharing", { headers: changes, data: { visibility: "team" } });
+  const made = await page.request.post("/api/v1/team/invites", { headers: changes });
+  expect(made.status()).toBe(201);
+  const { url } = (await made.json()) as { url: string };
+  const link = new URL(url);
+
+  // Someone else, in their own browser.
+  const other = await browser.newContext({ viewport: page.viewportSize() });
+  try {
+    const them = await other.newPage();
+    const csp = watchCsp(them);
+    await them.goto(`/${link.hash}`);
+    await expect(them.getByRole("heading", { name: "Join the team" })).toBeVisible();
+    await them.getByLabel("Name").fill(`Bo ${info.project.name}`);
+    await them.getByLabel("Password").fill("another long password");
+    await them.getByRole("button", { name: "Join" }).click();
+    await expect(them.getByPlaceholder("Message Nova")).toBeVisible();
+    // The token left the address bar, and the link is spent.
+    expect(new URL(them.url()).hash).toBe("");
+    const again = await other.request.post("/api/v1/auth/invite", {
+      headers: changes,
+      data: { token: link.hash.replace("#join=", "") },
+    });
+    expect((await again.json()).open).toBe(false);
+    expect(csp).toEqual([]);
+  } finally {
+    await other.close();
+  }
+});

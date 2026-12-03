@@ -4,6 +4,7 @@
 import type { SearchResult } from "../../../server/src/search.ts";
 import type { UsageSummary } from "../../../server/src/usage.ts";
 import type {
+  Account,
   ApprovalDecision,
   ApprovalMode,
   AvatarColor,
@@ -18,6 +19,7 @@ import type {
   ComputerStatus,
   ConnectorChange,
   Feedback,
+  InviteSummary,
   LibraryItem,
   LibraryPublicLink,
   LocalStatus,
@@ -27,6 +29,7 @@ import type {
   ModelRoles,
   NewBot,
   NewConnector,
+  NewInvite,
   NewMailbox,
   NewRoom,
   NewRoutine,
@@ -37,18 +40,22 @@ import type {
   PublicMailbox,
   PublicRoom,
   PublicRoutine,
+  Role,
   RoomChange,
   RoutineChange,
+  Sharing,
   Skill,
   SkillDraft,
   SkillInput,
   SkillSummary,
   TaskState,
   TeachInfo,
+  TeamView,
   TranscriptEntry,
   VaultDetails,
   VaultInput,
   VaultItem,
+  Visibility,
 } from "../../contracts/src/index.ts";
 import { type ActivityOptions, type SubscribeOptions, subscribeActivity, subscribeTranscript } from "./subscribe.ts";
 
@@ -565,6 +572,49 @@ export class GatewayClient {
 
   async setBotMemory(botId: string, enabled: boolean): Promise<void> {
     await this.request("PUT", `/memory/bots/${enc(botId)}`, { enabled });
+  }
+
+  /** The team (#283): me and the people. A gateway without accounts has no team: me is null and nobody is listed. */
+  async team(): Promise<TeamView> {
+    const who = await this.request<{ account: Account | null }>("GET", "/auth/me").catch((err: unknown) => {
+      // A gateway without accounts set up answers 404 here: that's local mode.
+      if (err instanceof GatewayError && err.status === 404) return { account: null };
+      throw err;
+    });
+    const team = await this.request<{ people: Account[]; invites: InviteSummary[] }>("GET", "/team").catch(
+      (err: unknown) => {
+        if (err instanceof GatewayError && err.status === 404) return { people: [], invites: [] };
+        throw err;
+      },
+    );
+    // The app that launched the gateway (its launch token) has no account but acts as the team's owner.
+    const me = who.account ?? team.people.find((p) => p.role === "owner") ?? null;
+    return me ? { me, people: team.people, invites: team.invites } : { me: null, people: [], invites: [] };
+  }
+
+  createInvite(): Promise<NewInvite> {
+    return this.request("POST", "/team/invites");
+  }
+
+  async revokeInvite(id: string): Promise<void> {
+    await this.request("DELETE", `/team/invites/${enc(id)}`);
+  }
+
+  async removePerson(id: string): Promise<void> {
+    await this.request("DELETE", `/team/people/${enc(id)}`);
+  }
+
+  setPersonRole(id: string, role: Role): Promise<Account> {
+    return this.request("PUT", `/team/people/${enc(id)}/role`, { role });
+  }
+
+  /** Sharing (#284): only the bot's owner may. */
+  setBotSharing(botId: string, visibility: Visibility): Promise<Sharing> {
+    return this.request("PUT", `/bots/${enc(botId)}/sharing`, { visibility });
+  }
+
+  setComputerSharing(botId: string, visibility: Visibility): Promise<Sharing> {
+    return this.request("PUT", `/bots/${enc(botId)}/computer/sharing`, { visibility });
   }
 
   /** The skills every bot shares (#257). */

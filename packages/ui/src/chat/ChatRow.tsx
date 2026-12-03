@@ -2,7 +2,7 @@
 // hover bar (reference/screens/36-msg-hover.png): react, reply in a thread, and More (copy, roll back, rate).
 // Memoized: rows are rebuilt on every change, but an unchanged entry keeps its reference, so sameRow() lets
 // only the rows that changed re-render.
-import { type KeyboardEvent, memo, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   type CardAnswerIn,
   type Feedback,
@@ -14,8 +14,10 @@ import { routineCardView, routineLabel } from "../routines/routine-form.ts";
 import { Avatar } from "../shell/Avatar.tsx";
 import { type MenuItem, PopupMenu, ReactionPicker } from "../shell/PopupMenu.tsx";
 import { Sheet } from "../shell/Sheet.tsx";
+import { initials, isTeam, personOf, useTeam } from "../team/team-state.ts";
 import { useLayout } from "../theme/breakpoints.ts";
 import { vaultCardView } from "../vault/vault-view.ts";
+import "../settings/team.css";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Card } from "./Card.tsx";
 import { ChoiceCard } from "./ChoiceCard.tsx";
@@ -151,6 +153,28 @@ function EntryRow({ row, context }: { row: Extract<Row, { entry: TranscriptEntry
   );
 }
 
+/**
+ * A message someone on the team sent (issue 286): their name and initials above it, when more than one person uses
+ * this gateway and it isn't the viewer's own message.
+ */
+function Authored({ authorId, children }: { authorId: string; children: ReactNode }) {
+  const team = useTeam();
+  const author = personOf(team, authorId);
+  if (!isTeam(team) || authorId === team.me.id) return <>{children}</>;
+  const name = author?.name ?? "Someone who left the team";
+  return (
+    <div className="peer-message">
+      <p className="author-line">
+        <span className="author-avatar" aria-hidden="true">
+          {initials(author?.name ?? "?")}
+        </span>
+        <span>{name}</span>
+      </p>
+      {children}
+    </div>
+  );
+}
+
 function content(entry: TranscriptEntry, group: string, context: RowContext, resumable = false) {
   const b = entry.body;
   switch (b.kind) {
@@ -186,6 +210,12 @@ function content(entry: TranscriptEntry, group: string, context: RowContext, res
             <p className="plain">{b.text}</p>
           </div>
         </div>
+      ) : b.authorId ? (
+        <Authored authorId={b.authorId}>
+          <div className="bubble" data-side="user" data-group={group}>
+            <p className="plain">{b.text}</p>
+          </div>
+        </Authored>
       ) : (
         <div className="bubble" data-side="user" data-group={group}>
           <p className="plain">{b.text}</p>

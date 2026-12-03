@@ -1,7 +1,18 @@
 // The right-hand bot panel: the open bot's avatar and name (editable), then its Activity (tasks, helpers, computer,
 // model, routines) and its Library (issue 263).
 
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { Switch } from "../settings/controls.tsx";
+import "../settings/team.css";
 import { modelLabel } from "../../../../server/src/model-label.ts";
 import type { SandboxList } from "../../../client/src/gateway-client.ts";
 import type { AvatarColor, AvatarShape, BotComputerStatus, PublicBot } from "../../../contracts/src/index.ts";
@@ -16,6 +27,7 @@ import { BotLibrary } from "../library/BotLibrary.tsx";
 import { PANEL_TABS, type PanelTab, tabForKey } from "../library/panel-state.ts";
 import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
+import { personOf, useTeam } from "../team/team-state.ts";
 import { useVoice } from "../voice/use-voice.ts";
 import { VoiceCard } from "../voice/VoiceCard.tsx";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
@@ -31,8 +43,11 @@ export function BotPanel({
   onRename,
   onAvatar,
   onChangeModel,
+  onShare,
 }: {
   bot: PublicBot;
+  /** Shares the bot or its computer with the team, or makes it private (issue 286); rejects with the gateway's words. */
+  onShare?: (what: "bot" | "computer", shared: boolean) => Promise<void>;
   /** The bot is working; its routines are read again when that ends (it may have made one in chat). */
   running: boolean;
   providerLabel: string;
@@ -325,6 +340,8 @@ export function BotPanel({
             </div>
           </PanelSection>
 
+          {onShare && <SharingSection bot={bot} onShare={onShare} />}
+
           {voiceLanguages && (
             <PanelSection title="Voice chat">
               <VoiceCard bot={bot} languages={voiceLanguages} />
@@ -335,6 +352,69 @@ export function BotPanel({
         </div>
       )}
     </aside>
+  );
+}
+
+/** Who sees the bot and its computer (issue 286). Only the bot's owner can change it; others see who owns it. */
+function SharingSection({
+  bot,
+  onShare,
+}: {
+  bot: PublicBot;
+  onShare(what: "bot" | "computer", shared: boolean): Promise<void>;
+}) {
+  const team = useTeam();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const botSwitch = useId();
+  const computerSwitch = useId();
+  const me = team?.me;
+  if (!me || !bot.sharing) return null;
+  const mine = bot.sharing.ownerId === me.id;
+  const shared = bot.sharing.visibility === "team";
+  const computerShared = bot.computerSharing?.visibility === "team";
+  const owner = personOf(team, bot.sharing.ownerId ?? undefined)?.name ?? "its owner";
+
+  const change = async (what: "bot" | "computer", on: boolean) => {
+    setBusy(true);
+    try {
+      await onShare(what, on);
+      setError(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <PanelSection title="Sharing">
+      <div className="panel-row">
+        <label className="row-title" htmlFor={botSwitch}>
+          Shared with the team
+        </label>
+        <Switch id={botSwitch} checked={shared} disabled={!mine || busy} onChange={(on) => void change("bot", on)} />
+      </div>
+      <div className="panel-row">
+        <label className="row-title" htmlFor={computerSwitch}>
+          Computer shared
+        </label>
+        <Switch
+          id={computerSwitch}
+          checked={computerShared}
+          disabled={!mine || busy || !shared}
+          onChange={(on) => void change("computer", on)}
+        />
+      </div>
+      <p className="panel-note" data-tone={error ? "error" : undefined} role={error ? "alert" : undefined}>
+        {error ??
+          (mine
+            ? shared
+              ? "Everyone on the team can chat with it. Each person's memory and vault stay their own."
+              : "Only you can see it."
+            : `${owner} owns it and decides who sees it.`)}
+      </p>
+    </PanelSection>
   );
 }
 

@@ -29,7 +29,8 @@ single-use link.
 - Rules: owners and admins invite, revoke invites and remove members; only the owner changes roles and removes
   admins; nobody becomes owner and the owner can't be removed.
 - Devices: a person lists and removes only their own devices; local mode sees all, as before.
-- Invite links are `<gateway>/join#<token>`: the token sits in the fragment so it never reaches server logs.
+- Invite links are `<gateway>/#join=<token>` (changed in #286 so the web app at `/` opens them): the token sits in the
+  fragment so it never reaches server logs.
   Checking and spending invites share a per-address limiter with sign-in's back-off.
 
 ## Interfaces

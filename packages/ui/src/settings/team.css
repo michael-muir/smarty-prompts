@@ -1,0 +1,113 @@
+/* Settings › Team (issue 286), the people's avatars, author names on messages and the shared badge. */
+
+.team-avatar,
+.author-avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-avatar-sm);
+  height: var(--size-avatar-sm);
+  border-radius: var(--radius-full);
+  background: var(--color-fill-strong);
+  color: var(--color-text-secondary);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.team-you,
+.team-role {
+  color: var(--color-text-tertiary);
+  font-weight: var(--font-weight-regular);
+}
+
+.team-role {
+  font-size: var(--text-sm);
+}
+
+.team-invite {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+}
+
+.team-link {
+  display: flex;
+  gap: var(--space-1-5);
+  align-items: center;
+}
+
+.team-link-input {
+  flex: 1;
+  font-family: var(--font-mono);
+}
+
+.team-invite-actions {
+  justify-content: flex-start;
+}
+
+.team-invites {
+  border-top: var(--size-hairline) solid var(--color-line);
+}
+
+/* A person's name over their message in a shared chat. */
+.author-line {
+  display: flex;
+  gap: var(--space-1-5);
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* A bot shared with the team: a small mark at the tile's lower left (the right holds the unread badge). */
+.tile-shared {
+  position: absolute;
+  bottom: calc(var(--space-2) + var(--size-hairline));
+  left: calc(var(--space-2) + var(--size-hairline));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-icon-xs);
+  height: var(--size-icon-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  box-shadow: var(--shadow-badge);
+}
+
+.tile-shared svg {
+  width: 80%;
+  height: 80%;
+}
+
+/* Under the share switches in a bot's panel. */
+.panel-note {
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1-5);
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+.panel-note[data-tone="error"] {
+  color: var(--color-danger-text);
+}
+
+@media (max-width: 639px) {
+  .team-person {
+    flex-wrap: wrap;
+  }
+
+  .team-person .knowledge-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: calc(var(--size-avatar-sm) + var(--space-2));
+  }
+
+  .team-link {
+    flex-wrap: wrap;
+  }
+}

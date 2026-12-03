@@ -2,6 +2,7 @@
 // the connection status.
 import { roomBots, roomLabel } from "../rooms/room-view.ts";
 import "../rooms/rooms.css";
+import "../settings/team.css";
 import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { BotActivity, PublicBot, PublicRoom } from "../../../contracts/src/index.ts";
 import { botColor } from "../bot-colors.ts";
@@ -305,6 +306,7 @@ function BotTile({
   onSelect(botId: string): void;
   onMenu(botId: string, tile: HTMLElement): void;
 }) {
+  const shared = bot.sharing?.visibility === "team";
   return (
     <button
       type="button"
@@ -312,10 +314,10 @@ function BotTile({
       data-bot-id={bot.id}
       data-hidden={bot.hidden || undefined}
       aria-current={current ? "page" : undefined}
-      aria-label={tileLabel(bot.name, badge)}
+      aria-label={`${tileLabel(bot.name, badge)}${shared ? ", shared with the team" : ""}`}
       aria-haspopup="menu"
       aria-expanded={menuOpen}
-      title={bot.name}
+      title={shared ? `${bot.name} (shared)` : bot.name}
       data-bot-color={botColor(bot.avatar.color)}
       onClick={() => onSelect(bot.id)}
       onContextMenu={(e: MouseEvent<HTMLButtonElement>) => {
@@ -332,6 +334,21 @@ function BotTile({
     >
       <Avatar avatar={bot.avatar} botId={bot.id} />
       {badge && <span className="tile-badge" data-badge={badge} aria-hidden="true" />}
+      {shared && (
+        // Shared with the team (issue 286): a small two-people mark at the tile's lower corner.
+        <span className="tile-shared" aria-hidden="true">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M6 7.5a2.25 2.25 0 100-4.5 2.25 2.25 0 000 4.5zM2 13c0-2.2 1.8-3.8 4-3.8s4 1.6 4 3.8M11 7.2a1.9 1.9 0 100-3.8M11.5 9.3c1.5.3 2.5 1.6 2.5 3.2"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      )}
     </button>
   );
 }

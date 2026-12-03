@@ -9,7 +9,7 @@ appId: com.smartyprompts.app
 - extendedWaitUntil:
     visible: "Pair with your bots"
     timeout: 30000
-- tapOn: "Server address"
+- tapOn: "Server address or invite link"
 - waitForAnimationToEnd
 - inputText: ${GATEWAY}
 - tapOn: "Code"

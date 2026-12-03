@@ -830,7 +830,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       patch.provider = body.provider;
     }
     try {
-      return send(res, 200, publicBot(d.gateway.updateBot(bot.id, patch)));
+      return send(res, 200, withSharing(d.gateway.updateBot(bot.id, patch)));
     } catch (err) {
       if (err instanceof BotBusyError || err instanceof BotRuleError) return send(res, 409, { error: err.message });
       throw err;
@@ -1703,7 +1703,7 @@ async function handleAuth(
         if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can invite people." });
         const { invite, token } = auth.newInvite(mine);
         const gateway = d.publicUrl ?? `http://${req.headers.host ?? "127.0.0.1"}`;
-        return send(res, 201, { invite, token, url: `${gateway}/join#${token}` });
+        return send(res, 201, { invite, token, url: `${gateway}/#join=${token}` });
       }
       if (method === "DELETE" && parts[1] === "invites" && parts[2] && parts.length === 3) {
         if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can revoke invites." });

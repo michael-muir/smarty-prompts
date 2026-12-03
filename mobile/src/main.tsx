@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { startUi } from "../../packages/ui/src/main.tsx";
 import "../../packages/ui/src/styles.css";
 import "../../packages/ui/src/onboarding/onboarding.css";
-import { forgetPaired, loadPaired, redeem, type SecureStore, savePaired } from "./device.ts";
+import { forgetPaired, join, loadPaired, redeem, type SecureStore, savePaired } from "./device.ts";
 import { parseDeepLink } from "./links.ts";
 import { mobilePlatform } from "./mobile-platform.ts";
 import { OpenChats } from "./open-chats.ts";
@@ -51,8 +51,17 @@ function storage() {
   }
 }
 
+const phoneLabel = () => (platformName() === "ios" ? "iPhone" : "Phone");
+
 async function pairWith(gateway: string, code: string) {
-  const paired = await redeem(gateway, code, `${platformName() === "ios" ? "iPhone" : "Phone"}`, platformName());
+  const paired = await redeem(gateway, code, phoneLabel(), platformName());
+  await savePaired(secure, paired);
+  location.reload();
+}
+
+/** An invite link (#286): a new account on the team, and this phone signed in to it. */
+async function joinWith(gateway: string, token: string, name: string, password: string) {
+  const paired = await join(gateway, token, name, password, phoneLabel(), platformName());
   await savePaired(secure, paired);
   location.reload();
 }
@@ -98,7 +107,7 @@ async function start() {
   if (!root) throw new Error("index.html has no #root element");
   createRoot(root).render(
     <StrictMode>
-      <Pair scan={Capacitor.getPlatform() === "android" ? scan : undefined} onPair={pairWith} />
+      <Pair scan={Capacitor.getPlatform() === "android" ? scan : undefined} onPair={pairWith} onJoin={joinWith} />
     </StrictMode>,
   );
 }

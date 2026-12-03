@@ -87,6 +87,19 @@ export function signIn(
   return post(fetchFn, url, "/auth/sign-in", { name, password, device: { label, platform: "desktop" } }, signal);
 }
 
+/** Joins a team from an invite link (#286): a new account, signed in as this computer. */
+export function joinTeam(
+  url: string,
+  token: string,
+  name: string,
+  password: string,
+  label: string,
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<Issued> {
+  return post(fetchFn, url, "/auth/join", { token, name, password, device: { label, platform: "desktop" } }, signal);
+}
+
 /** Redeems a pairing code shown on another device. */
 export function redeemCode(
   url: string,

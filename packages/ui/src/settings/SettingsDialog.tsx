@@ -6,6 +6,7 @@ import "./settings.css";
 
 export type SettingsPage =
   | "general"
+  | "team"
   | "computer"
   | "permissions"
   | "models"
@@ -30,6 +31,20 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
         stroke="currentColor"
         strokeWidth="1.3"
         strokeLinecap="round"
+      />
+    ),
+  },
+  {
+    id: "team",
+    label: "Team",
+    icon: (
+      <path
+        d="M6 7.5a2.25 2.25 0 100-4.5 2.25 2.25 0 000 4.5zM2 13c0-2.2 1.8-3.8 4-3.8s4 1.6 4 3.8M11 7.2a1.9 1.9 0 100-3.8M11.5 9.3c1.5.3 2.5 1.6 2.5 3.2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     ),
   },
@@ -199,7 +214,10 @@ export function SettingsDialog({
   children,
   voice = false,
   knowledge = false,
+  team = false,
 }: {
+  /** The gateway has accounts (issue 286): only then is there a Team page. */
+  team?: boolean;
   /** The gateway keeps memory and skills (issue 262): only then are there Memory and Skills pages. */
   knowledge?: boolean;
   /** Voice chat is on here (#36): only then is there a Voice page. */
@@ -263,7 +281,10 @@ export function SettingsDialog({
       >
         <nav className="settings-nav" aria-label="Settings pages">
           {PAGES.filter(
-            (p) => (voice || p.id !== "voice") && (knowledge || (p.id !== "memory" && p.id !== "skills")),
+            (p) =>
+              (voice || p.id !== "voice") &&
+              (knowledge || (p.id !== "memory" && p.id !== "skills")) &&
+              (team || p.id !== "team"),
           ).map((p) => (
             <button
               key={p.id}

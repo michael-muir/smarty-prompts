@@ -49,6 +49,7 @@ import { PermissionsPage } from "./settings/PermissionsPage.tsx";
 import { RoutinesPage } from "./settings/RoutinesPage.tsx";
 import { SettingsDialog, type SettingsPage } from "./settings/SettingsDialog.tsx";
 import { SkillsPage, useKnowledge } from "./settings/SkillsPage.tsx";
+import { TeamPage } from "./settings/TeamPage.tsx";
 import { UpdatesPage } from "./settings/UpdatesPage.tsx";
 import { UsagePage } from "./settings/UsagePage.tsx";
 import { VaultPage } from "./settings/VaultPage.tsx";
@@ -67,6 +68,7 @@ import { afterDelete, freeColor, type MenuAction, nextUnread, sidebarLayout } fr
 import { UpdatePill } from "./shell/UpdatePill.tsx";
 import { TeachDialog } from "./teach/TeachDialog.tsx";
 import { teachInfo, useTeachAvailable } from "./teach/use-teach.ts";
+import { useTeam } from "./team/team-state.ts";
 import { useLayout } from "./theme/breakpoints.ts";
 import { useSpokenReply } from "./voice/use-spoken-reply.ts";
 import { useVoice } from "./voice/use-voice.ts";
@@ -136,6 +138,8 @@ export function App() {
   const [settingsError, setSettingsError] = useState<string>();
   /** Open Settings: which page, and for Models & keys, which bot. */
   const [settingsOpen, setSettingsOpen] = useState<{ page: SettingsPage; botId?: string }>();
+  // The team (issue 286), when the gateway has accounts: the Team page, share switches and author names.
+  const team = useTeam();
   // Settings › Voice is there only when voice chat works here (#36).
   const voiceOn = useVoice() !== undefined;
   const knowledgeOn = useKnowledge();
@@ -347,6 +351,32 @@ export function App() {
       throw err;
     }
   }, []);
+
+  /** Shares a bot or its computer with the team, or makes it private (issue 286). */
+  const share = useCallback(
+    async (botId: string, what: "bot" | "computer", shared: boolean) => {
+      const visibility = shared ? "team" : "private";
+      const sharing = await call(what === "bot" ? "setBotSharing" : "setComputerSharing", botId, visibility);
+      setBots((list) =>
+        list.map((b) =>
+          b.id !== botId
+            ? b
+            : what === "bot"
+              ? // A private bot's computer is private too: its switch goes off with it.
+                {
+                  ...b,
+                  sharing,
+                  ...(shared ? {} : { computerSharing: { ...sharing, visibility: "private" as const } }),
+                }
+              : { ...b, computerSharing: sharing },
+        ),
+      );
+      if (what === "bot" && !shared && bots.find((b) => b.id === botId)?.computerSharing?.visibility === "team") {
+        await call("setComputerSharing", botId, "private");
+      }
+    },
+    [bots],
+  );
 
   const mainId = bots[0]?.id;
   const replaceBot = useCallback((updated: PublicBot) => {
@@ -677,6 +707,7 @@ export function App() {
           onRename={(name) => rename(bot.id, name)}
           onAvatar={(avatar) => changeAvatar(bot.id, avatar)}
           onChangeModel={() => setSettingsOpen({ page: "models", botId: bot.id })}
+          {...(team?.me ? { onShare: (what, shared) => share(bot.id, what, shared) } : {})}
         />
       )}
       {creating && (
@@ -732,6 +763,7 @@ export function App() {
           page={settingsOpen.page}
           voice={voiceOn}
           knowledge={knowledgeOn}
+          team={!!team?.me}
           onPage={(page) => setSettingsOpen((open) => ({ ...open, page }))}
           onClose={() => {
             setSettingsOpen(undefined);
@@ -745,6 +777,8 @@ export function App() {
           )}
           {settingsOpen.page === "general" ? (
             <GeneralPage settings={settings} version={version} onChange={(patch) => void changeSettings(patch)} />
+          ) : settingsOpen.page === "team" ? (
+            <TeamPage />
           ) : settingsOpen.page === "computer" ? (
             <ComputerPage />
           ) : settingsOpen.page === "permissions" ? (

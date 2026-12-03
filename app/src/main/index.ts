@@ -24,7 +24,7 @@ import { allowPermission } from "./media-permission.ts";
 import { ownPageCheck } from "./own-page.ts";
 import { frameOptions, platformFor } from "./platform/index.ts";
 import { runtimeFor } from "./runtime-paths.ts";
-import { checkServerUrl, DeviceTokenStore, parsePairLink, redeemCode, signIn } from "./server-connect.ts";
+import { checkServerUrl, DeviceTokenStore, joinTeam, parsePairLink, redeemCode, signIn } from "./server-connect.ts";
 import { adoptOldSettings, SettingsStore } from "./settings.ts";
 import { bringToFront, takesLock } from "./single-instance.ts";
 import { captureScreen, electronIndicator } from "./teach-indicator.ts";
@@ -190,7 +190,9 @@ async function chooseWhere(choice: WhereChoice): Promise<{ ok: true } | { ok: fa
       const issued =
         choice.kind === "sign-in"
           ? await signIn(checked.url, choice.name, choice.password, label, fetch, signal)
-          : await redeemCode(checked.url, link?.code ?? choice.code, label, fetch, signal);
+          : choice.kind === "join"
+            ? await joinTeam(checked.url, choice.token, choice.name, choice.password, label, fetch, signal)
+            : await redeemCode(checked.url, link?.code ?? choice.code, label, fetch, signal);
       deviceTokens.save(issued.token);
       settings.set({ gateway: { mode: "server", url: checked.url, deviceId: issued.deviceId }, onboarded: true });
     }

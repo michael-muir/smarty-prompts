@@ -311,7 +311,11 @@ export interface ConversationSession {
 }
 
 /** A bot as the API shows it: the provider sessions are the gateway's business. */
-export type PublicBot = Omit<Bot, "sessionId" | "sessionProvider" | "sessionAt" | "threadSessions" | "secretNames">;
+export type PublicBot = Omit<Bot, "sessionId" | "sessionProvider" | "sessionAt" | "threadSessions" | "secretNames"> & {
+  /** Who owns it and who sees it (#284); the gateway's list always says. */
+  sharing?: Sharing;
+  computerSharing?: Sharing;
+};
 
 /** What a bot is doing right now, for the sidebar. Sent as a snapshot of every bot whenever one changes. */
 export interface BotActivity {
@@ -1015,6 +1019,9 @@ export interface PublicRoom {
   working: string | null;
   /** Answering a message: from the moment it's sent until its last turn (and hand-off) is done. */
   running: boolean;
+  /** On a team (#284, #285): who owns it, and the people in it. */
+  sharing?: Sharing;
+  members?: { id: string; name: string }[];
 }
 
 export interface NewRoom {
@@ -1096,6 +1103,20 @@ export interface InviteSummary {
   createdAt: string;
   expiresAt: string;
   createdBy: string | null;
+}
+
+/** A new invite (#283): the link carries the token, shown this once. */
+export interface NewInvite {
+  invite: InviteSummary;
+  token: string;
+  url: string;
+}
+
+/** Settings › Team (#286): me (null in local mode), everyone, and open invites (for owners and admins). */
+export interface TeamView {
+  me: Account | null;
+  people: Account[];
+  invites: InviteSummary[];
 }
 
 export interface DeviceSummary {
