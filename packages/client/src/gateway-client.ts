@@ -581,9 +581,15 @@ export class GatewayClient {
       if (err instanceof GatewayError && err.status === 404) return { account: null };
       throw err;
     });
-    if (!who.account) return { me: null, people: [], invites: [] };
-    const team = await this.request<{ people: Account[]; invites: InviteSummary[] }>("GET", "/team");
-    return { me: who.account, people: team.people, invites: team.invites };
+    const team = await this.request<{ people: Account[]; invites: InviteSummary[] }>("GET", "/team").catch(
+      (err: unknown) => {
+        if (err instanceof GatewayError && err.status === 404) return { people: [], invites: [] };
+        throw err;
+      },
+    );
+    // The app that launched the gateway (its launch token) has no account but acts as the team's owner.
+    const me = who.account ?? team.people.find((p) => p.role === "owner") ?? null;
+    return me ? { me, people: team.people, invites: team.invites } : { me: null, people: [], invites: [] };
   }
 
   createInvite(): Promise<NewInvite> {
