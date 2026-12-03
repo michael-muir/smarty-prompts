@@ -612,7 +612,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     const gone = new AbortController();
     res.on("close", () => gone.abort());
     const body = method === "POST" && parts.length === 1 ? await readJson(req) : {};
-    const r = await mailRoute(d.mail, personOf(who), method, parts.slice(1), body, gone.signal);
+    const r = await mailRoute(d.mail, mailOwner(who), method, parts.slice(1), body, gone.signal);
     if (r.status === 204) {
       res.writeHead(204).end();
       return;
@@ -2301,7 +2301,7 @@ async function readAudio(req: IncomingMessage): Promise<{ data: Uint8Array; mime
  * The person a request is for, for per-person stores (#280). One person until teams give each account its own (#285):
  * the app, a paired device and a signed-in account all act for the gateway's owner.
  */
-function personOf(_who: Who): string {
+function mailOwner(_who: Who): string {
   return "owner";
 }
 
