@@ -1,6 +1,7 @@
 // Integrations in runs (#171-#173): every source's tools for one bot's run, merged into the one ConnectorAccess the
 // gateway hands to the agent loop. Each call goes back to its source, which applies approvals, bots and redaction.
 import { runToolName, slugs } from "../connectors/tools.ts";
+import type { DataOwner } from "../teams/owner.ts";
 import type { ConnectorAccess, RunCallbacks, RunConnectorTool } from "../types.ts";
 import type { IntegrationProvider, RunPrepared, ToolResult, ToolSpec } from "./types.ts";
 
@@ -58,13 +59,19 @@ export class IntegrationRuns {
     this.providers = providers;
   }
 
-  async prepare(botId: string, signal: AbortSignal, waitMs = PREPARE_MS): Promise<RunPrepared> {
+  /**
+   * `owner` (#285): the person who started the run. Connected apps are theirs; the catalog connections and API
+   * sources are set up by the team's owner and admins as gateway settings, so only the owner's runs get them.
+   */
+  async prepare(botId: string, signal: AbortSignal, waitMs = PREPARE_MS, owner?: DataOwner): Promise<RunPrepared> {
     const budget = AbortSignal.any([signal, AbortSignal.timeout(waitMs)]);
     const results = await Promise.all(
       this.providers.map(async (p): Promise<RunPrepared> => {
         if (!p.prepare) return { missing: [] };
+        const personal = p.id === "builtin" || p.id === "mcp";
+        if (!personal && owner && !owner.teamOwner) return { missing: [] };
         try {
-          return await p.prepare(botId, budget);
+          return await p.prepare(botId, budget, owner);
         } catch (err) {
           if (signal.aborted) return { missing: [] };
           console.warn(`the ${p.id} source couldn't prepare a run`, err instanceof Error ? err.message : err);

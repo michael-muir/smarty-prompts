@@ -14,7 +14,7 @@ import { Credentials, MemoryKeyStore } from "../src/keys.ts";
 import { FakeProvider } from "../src/providers/fake.ts";
 import type { ProviderRegistry } from "../src/providers/index.ts";
 import { TranscriptStore } from "../src/transcript.ts";
-import type { ProviderId } from "../src/types.ts";
+import type { AgentProvider, ProviderId } from "../src/types.ts";
 
 export const PASSWORD = "correct horse battery";
 
@@ -30,6 +30,7 @@ export type TeamGateway = {
 export async function withTeamGateway(
   run: (g: TeamGateway) => Promise<void>,
   extra: (dir: string, bots: BotRegistry) => Partial<HttpDeps> = () => ({}),
+  provider: AgentProvider = new FakeProvider(1),
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "smarty-team-"));
   const auth = new AuthStore(":memory:");
@@ -42,7 +43,7 @@ export async function withTeamGateway(
       { id: "nova", name: "Nova", provider: "fake", avatar: { shape: "circle", color: "amber" } },
     ]);
     const store = new TranscriptStore(dir);
-    const providers: ProviderRegistry = new Map<ProviderId, FakeProvider>([["fake", new FakeProvider(1)]]);
+    const providers: ProviderRegistry = new Map<ProviderId, AgentProvider>([["fake", provider]]);
     const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(dir));
     server = createHttpServer({
       gateway,

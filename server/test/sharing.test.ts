@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { canAdmin, canEdit, canSee, type Person, TeamAccess } from "../src/auth/access.ts";
 import { LibraryStore } from "../src/library/store.ts";
+import { RoomStore } from "../src/rooms/store.ts";
 import { RoutineStore } from "../src/routines/store.ts";
 import { MemorySecretStore } from "../src/secrets.ts";
 import { TaskStore } from "../src/tasks/store.ts";
@@ -53,11 +54,12 @@ type Fixture = { library: LibraryStore; routines: RoutineStore; tasks: TaskStore
 async function withTeam(run: (t: { base: string; mia: Signed; bo: Signed } & Fixture) => Promise<void>) {
   let fx: Fixture | undefined;
   await withTeamGateway(
-    async ({ base, gateway }) => {
+    async ({ base, gateway, dir }) => {
       if (!fx) throw new Error("no fixture");
       gateway.useLibrary(fx.library);
       gateway.useTasks(fx.tasks);
       gateway.useRoutines(fx.routines);
+      gateway.useRooms(new RoomStore(dir));
       const m = await owner(base);
       const b = await member(base, m, "Bo");
       await run({ base, mia: m, bo: b, ...fx });
@@ -98,9 +100,15 @@ test("sharing http: a member can't read, list, stream or act on another person's
     const item = library.save("nova", { kind: "doc", title: "Plan", path: "plan.md", content: "# secret plan" });
     const routine = routines.create("nova", { name: "Daily", prompt: "secret routine", schedule: "0 9 * * *" });
     tasks.add("nova", { title: "secret task" });
-    const room = (await (
-      await fetch(`${base}/api/v1/rooms`, call(mia, "POST", { name: "Mia's room", botIds: ["nova"] }))
-    ).json()) as { id: string };
+    const echo = (await (await fetch(`${base}/api/v1/bots`, call(mia, "POST", { name: "Echo" }))).json()) as {
+      id: string;
+    };
+    const roomRes = await fetch(
+      `${base}/api/v1/rooms`,
+      call(mia, "POST", { name: "Mia's room", botIds: ["nova", echo.id] }),
+    );
+    assert.equal(roomRes.status, 201);
+    const room = (await roomRes.json()) as { id: string };
     await fetch(`${base}/api/v1/bots/nova/messages`, call(mia, "POST", { text: "secret words" }));
 
     // Every route that names the bot reads as if it didn't exist (or is refused), never 2xx.
@@ -251,9 +259,6 @@ test("sharing http: members can't change gateway settings or reach this computer
       ["PUT", "/providers/openai/key", { key: "sk-x" }],
       ["PUT", "/skills/x", {}],
       ["GET", "/local/status"],
-      ["GET", "/memory"],
-      ["GET", "/vault"],
-      ["GET", "/connectors"],
     ];
     for (const [method, path, body] of refused) {
       const res = await fetch(`${base}/api/v1${path}`, call(bo, method, body));

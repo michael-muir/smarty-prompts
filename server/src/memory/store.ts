@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redact } from "../secrets.ts";
+import { type DataOwner, owns, savedBy } from "../teams/owner.ts";
 import { type Memory, type MemoryAccess, type MemoryChange, SHARED_MEMORY } from "../types.ts";
 
 export class MemoryError extends Error {}
@@ -91,32 +92,39 @@ export class MemoryStore {
     this.off = new Set(this.readSettings());
   }
 
-  /** Every memory: each bot's and the shared ones. */
-  all(): Memory[] {
+  /** Every memory, each bot's and the shared ones; only `owner`'s on a team (#285). */
+  all(owner?: DataOwner): Memory[] {
     const out: Memory[] = [];
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith(".jsonl")) continue;
       out.push(...this.readFile(name));
     }
-    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+    return out.filter((m) => owns(owner, m.personId)).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /** The memories a bot sees: its own and the shared ones. */
-  visibleTo(botId: string): Memory[] {
-    return [...this.load(botId), ...this.load(SHARED_MEMORY)];
+  /** The memories a bot sees for `owner`: their own with this bot and their shared ones. */
+  visibleTo(botId: string, owner?: DataOwner): Memory[] {
+    return [...this.load(botId), ...this.load(SHARED_MEMORY)].filter((m) => owns(owner, m.personId));
   }
 
   get(id: string): Memory | undefined {
     return this.all().find((m) => m.id === id);
   }
 
-  add(botId: string, text: string, source?: string, secrets?: Readonly<Record<string, string>>): Memory {
+  add(
+    botId: string,
+    text: string,
+    source?: string,
+    secrets?: Readonly<Record<string, string>>,
+    owner?: DataOwner,
+  ): Memory {
     const problem = memoryProblem(text, secrets);
     if (problem) throw new MemoryError(problem);
     const now = Date.now();
     const memory: Memory = {
       id: randomUUID().slice(0, 8),
       botId,
+      ...savedBy(owner),
       text: text.trim(),
       ...(source ? { source } : {}),
       createdAt: now,
@@ -188,17 +196,30 @@ export class MemoryStore {
     this.saveSettings();
   }
 
-  /** A run's access to its bot's memory, or undefined when the bot's memory is off. */
-  access(botId: string, source: string, secrets: () => Readonly<Record<string, string>>): MemoryAccess | undefined {
+  /**
+   * A run's access to its bot's memory, or undefined when the bot's memory is off. On a team it is the memory of
+   * `owner`, the person who started the run (#285): nobody else's is read, written or forgotten.
+   */
+  access(
+    botId: string,
+    source: string,
+    secrets: () => Readonly<Record<string, string>>,
+    owner?: DataOwner,
+  ): MemoryAccess | undefined {
     if (!this.enabled(botId)) return undefined;
     return {
-      remember: (text, shared) => this.add(shared ? SHARED_MEMORY : botId, text, source, secrets()),
-      recall: (query, limit) => rank(this.visibleTo(botId), query).slice(0, limit),
+      remember: (text, shared) => this.add(shared ? SHARED_MEMORY : botId, text, source, secrets(), owner),
+      recall: (query, limit) => rank(this.visibleTo(botId, owner), query).slice(0, limit),
       forget: (id) => {
         const m = this.get(id);
-        return m !== undefined && (m.botId === botId || m.botId === SHARED_MEMORY) && this.remove(id);
+        return (
+          m !== undefined &&
+          (m.botId === botId || m.botId === SHARED_MEMORY) &&
+          owns(owner, m.personId) &&
+          this.remove(id)
+        );
       },
-      context: (prompt) => contextBlock(this.visibleTo(botId), prompt),
+      context: (prompt) => contextBlock(this.visibleTo(botId, owner), prompt),
     };
   }
 

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type SecretStore, secretNameProblem } from "../secrets.ts";
+import { type DataOwner, owns } from "../teams/owner.ts";
 import type { Connector, ConnectorChange, NewConnector, ToolPermission } from "../types.ts";
 
 export const MAX_CONNECTOR_NAME = 60;
@@ -91,12 +92,15 @@ export class ConnectorStore {
     return this.connectors.get(id);
   }
 
-  /** The connectors a bot gets: enabled ones for every bot or for this one. */
-  forBot(botId: string): Connector[] {
-    return this.list().filter((c) => c.enabled && (c.bots === "all" || c.bots.includes(botId)));
+  /** The enabled connectors a bot gets; on a team only those of `owner`, who started the run (#285). */
+  forBot(botId: string, owner?: DataOwner): Connector[] {
+    return this.list().filter(
+      (c) => c.enabled && (c.bots === "all" || c.bots.includes(botId)) && owns(owner, c.personId),
+    );
   }
 
-  create(input: NewConnector): Connector {
+  /** A new connected app; on a team it is `personId`'s alone (#285). */
+  create(input: NewConnector, personId?: string): Connector {
     const name = cleanName(input.name);
     const id = randomUUID();
     const env = checkValues(input.env ?? {}, "env");
@@ -119,6 +123,7 @@ export class ConnectorStore {
     }
     const connector: Connector = {
       id,
+      ...(personId ? { personId } : {}),
       name,
       ...(input.catalogId ? { catalogId: input.catalogId } : {}),
       transport,
