@@ -524,7 +524,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[0] === "integrations") {
     if (!d.integrations) return send(res, 404, { error: "There are no integrations here." });
     const r = await integrationRoute(
-      { ...d.integrations, isBot: (id) => d.bots.get(id) !== undefined && acl.bot(id) },
+      { ...d.integrations, isBot: (id) => d.bots.get(id) !== undefined && acl.bot(id), seesBot: (id) => acl.bot(id) },
       method,
       parts.slice(1),
       url.searchParams,
