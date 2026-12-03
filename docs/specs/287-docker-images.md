@@ -33,7 +33,7 @@ script that sets up Docker Compose with random secrets.
 - **Installer** (`infra/compose/install.sh`, POSIX sh): makes `SMARTY_DIR` (default `./smartyprompts`), keeps an
   existing `compose.yaml` or downloads it from `main` (`SMARTY_COMPOSE_FILE` copies a local one), writes `.env`
   only if there is none: `GATEWAY_TOKEN` from 32 bytes of `/dev/urandom`, mode 600, written to a temp name and
-  moved into place. Then `docker compose pull` and `up -d`, unless `SMARTY_NO_START=1`.
+  moved into place. Then `docker compose up -d` (which pulls a missing image), unless `SMARTY_NO_START=1`.
 - **CI** (`.github/workflows/gateway-image.yml`): on pull requests touching the image's inputs, weekly and by
   hand. ShellCheck job; image job on `ubuntu-latest` and `ubuntu-24.04-arm` that builds (never pushes), runs
   `install.sh` twice (token format, mode 600, second run leaves `.env` unchanged), `docker compose up --wait`

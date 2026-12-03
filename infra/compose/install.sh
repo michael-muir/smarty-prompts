@@ -67,7 +67,7 @@ if [ "${SMARTY_NO_START:-}" = "1" ]; then
 fi
 
 command -v docker >/dev/null 2>&1 || fail "Docker isn't installed. See https://docs.docker.com/engine/install/"
-compose pull
+# up pulls the image when it isn't here; updating is `docker compose pull && docker compose up -d` (docs/self-host.md).
 compose up -d
 say "SmartyPrompts is starting on http://127.0.0.1:${SMARTY_PORT:-8787}"
 say "The gateway token is in $(pwd)/.env (GATEWAY_TOKEN)."
