@@ -1,0 +1,21 @@
+Message-ID: <invoice-42@billing.example.com>
+From: Billing Team <Billing@Example.com>
+To: sam@example.com
+Subject: Invoice 42 is ready
+Date: Tue, 01 Dec 2026 09:00:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Hello Sam, your invoice 42 is attached. Total: $120.
+
+--b1
+Content-Type: text/csv; name="invoice-42.csv"
+Content-Disposition: attachment; filename="invoice-42.csv"
+Content-Transfer-Encoding: base64
+
+aXRlbSxhbW91bnQKaG9zdGluZywxMjAK
+
+--b1--

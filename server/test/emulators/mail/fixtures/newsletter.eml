@@ -1,0 +1,9 @@
+Message-ID: <weekly-7@news.example.org>
+From: "News" <news@example.org>
+To: sam@example.com
+Subject: This week
+Date: Tue, 01 Dec 2026 09:30:00 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<p>Five <b>things</b> to read this week.</p>

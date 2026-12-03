@@ -1246,3 +1246,59 @@ export interface SubagentResult {
 export interface SubagentAccess {
   run(goal: string, tools: readonly string[], signal: AbortSignal): Promise<SubagentResult>;
 }
+
+// ---------- mailboxes (#280) ----------
+
+export const MAILBOX_KINDS = ["imap", "gmail", "outlook"] as const;
+export type MailboxKind = (typeof MAILBOX_KINDS)[number];
+
+/** A mailbox a person connected for routines to watch. Its password or token is in the secret store, never here. */
+export interface Mailbox {
+  id: string;
+  /** The person it belongs to: only they see it, and only their routines read it. */
+  ownerId: string;
+  kind: MailboxKind;
+  address: string;
+  /** Where the credential is: `mailbox:<id>` (an IMAP password in the secret store) or `connector:<connectorId>`. */
+  secretRef: string;
+  /** IMAP only. */
+  host?: string;
+  port?: number;
+  username?: string;
+  createdAt: number;
+  /** The last time it signed in. */
+  checkedAt?: number;
+}
+
+/** A mailbox as the API shows it. */
+export type PublicMailbox = Omit<Mailbox, "secretRef">;
+
+export type NewMailbox =
+  | { kind: "imap"; address: string; host: string; port?: number; username?: string; password: string }
+  | { kind: "gmail" | "outlook"; connectorId: string };
+
+/** An email as a list shows it. `id` is the source's own id, used to fetch it. */
+export interface MailSummary {
+  id: string;
+  /** The Message-ID header, or the source's id when there's none. */
+  messageId: string;
+  /** The sender's address, lower case. */
+  from: string;
+  fromName?: string;
+  subject: string;
+  /** When it arrived (ms). */
+  date: number;
+}
+
+export interface MailAttachment {
+  name: string;
+  size: number;
+  contentType: string;
+  content: Uint8Array;
+}
+
+/** An email, parsed. Everything in it is untrusted input. */
+export interface MailMessage extends MailSummary {
+  text: string;
+  attachments: MailAttachment[];
+}

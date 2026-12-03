@@ -1,0 +1,67 @@
+{
+  "source": "Transcribed from Google's Gmail API reference (users.getProfile, users.messages.list, users.messages.get with format metadata and raw, and the error format), read 2026-12-02. Not captured live. raw is filled from the .eml named by rawFrom.",
+  "profile": { "emailAddress": "sam@example.com", "messagesTotal": 2, "threadsTotal": 2, "historyId": "48213" },
+  "list": {
+    "messages": [
+      { "id": "18d0c2b7e5a1f002", "threadId": "18d0c2b7e5a1f002" },
+      { "id": "18d0c2b7e5a1f001", "threadId": "18d0c2b7e5a1f001" }
+    ],
+    "resultSizeEstimate": 2
+  },
+  "messages": {
+    "18d0c2b7e5a1f001": {
+      "id": "18d0c2b7e5a1f001",
+      "threadId": "18d0c2b7e5a1f001",
+      "labelIds": ["INBOX", "UNREAD"],
+      "snippet": "Hello Sam, your invoice 42 is attached.",
+      "sizeEstimate": 812,
+      "historyId": "48210",
+      "internalDate": "1796115600000",
+      "payload": {
+        "mimeType": "multipart/mixed",
+        "headers": [
+          { "name": "Message-ID", "value": "<invoice-42@billing.example.com>" },
+          { "name": "From", "value": "Billing Team <Billing@Example.com>" },
+          { "name": "Subject", "value": "Invoice 42 is ready" },
+          { "name": "Date", "value": "Tue, 01 Dec 2026 09:00:00 +0000" }
+        ]
+      },
+      "rawFrom": "invoice.eml"
+    },
+    "18d0c2b7e5a1f002": {
+      "id": "18d0c2b7e5a1f002",
+      "threadId": "18d0c2b7e5a1f002",
+      "labelIds": ["INBOX", "UNREAD"],
+      "snippet": "Five things to read this week.",
+      "sizeEstimate": 402,
+      "historyId": "48213",
+      "internalDate": "1796117400000",
+      "payload": {
+        "mimeType": "text/html",
+        "headers": [
+          { "name": "Message-ID", "value": "<weekly-7@news.example.org>" },
+          { "name": "From", "value": "\"News\" <news@example.org>" },
+          { "name": "Subject", "value": "This week" },
+          { "name": "Date", "value": "Tue, 01 Dec 2026 09:30:00 +0000" }
+        ]
+      },
+      "rawFrom": "newsletter.eml"
+    }
+  },
+  "unauthenticated": {
+    "error": {
+      "code": 401,
+      "message": "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.",
+      "errors": [
+        {
+          "message": "Invalid Credentials",
+          "domain": "global",
+          "reason": "authError",
+          "location": "Authorization",
+          "locationType": "header"
+        }
+      ],
+      "status": "UNAUTHENTICATED"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "source": "Transcribed from Microsoft Graph v1.0 reference (Get user, List messages in a mail folder, Get MIME content of a message, error responses), read 2026-12-02. Not captured live. $value is served from the .eml named by rawFrom.",
+  "me": {
+    "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users(mail,userPrincipalName)/$entity",
+    "mail": "sam@contoso.com",
+    "userPrincipalName": "sam@contoso.com"
+  },
+  "list": {
+    "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users('sam%40contoso.com')/mailFolders('inbox')/messages(id,internetMessageId,from,subject,receivedDateTime)",
+    "value": [
+      {
+        "@odata.etag": "W/\"CQAAABYAAAAiIsqMbYjsT5e/T7KzowPTAAABZ5aH\"",
+        "id": "AAMkAGVmMDEzMTM4LTZmYWUtNDdkNC1hMDZiLTU1OGY5OTZhYmY4OABGAAAAAAAiQ8W967B7TKBjgx9rVEURBwAiIsqMbYjsT5e-T7KzowPTAAAAAAEMAAAiIsqMbYjsT5e-T7KzowPTAAABAAA=",
+        "receivedDateTime": "2026-12-01T09:00:00Z",
+        "subject": "Invoice 42 is ready",
+        "internetMessageId": "<invoice-42@billing.example.com>",
+        "from": { "emailAddress": { "name": "Billing Team", "address": "Billing@Example.com" } },
+        "rawFrom": "invoice.eml"
+      },
+      {
+        "@odata.etag": "W/\"CQAAABYAAAAiIsqMbYjsT5e/T7KzowPTAAABZ5aI\"",
+        "id": "AAMkAGVmMDEzMTM4LTZmYWUtNDdkNC1hMDZiLTU1OGY5OTZhYmY4OABGAAAAAAAiQ8W967B7TKBjgx9rVEURBwAiIsqMbYjsT5e-T7KzowPTAAAAAAEMAAAiIsqMbYjsT5e-T7KzowPTAAACAAA=",
+        "receivedDateTime": "2026-12-01T09:30:00Z",
+        "subject": "This week",
+        "internetMessageId": "<weekly-7@news.example.org>",
+        "from": { "emailAddress": { "name": "News", "address": "news@example.org" } },
+        "rawFrom": "newsletter.eml"
+      }
+    ]
+  },
+  "unauthenticated": {
+    "error": {
+      "code": "InvalidAuthenticationToken",
+      "message": "Access token has expired or is not yet valid.",
+      "innerError": { "date": "2026-12-02T10:00:00", "request-id": "94fb3b52-452a-4535-a601-69e0a90e3aa2" }
+    }
+  }
+}

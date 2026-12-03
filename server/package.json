@@ -20,6 +20,8 @@
     "@mariozechner/pi-ai": "0.73.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "2.1.2",
+    "imapflow": "2.12.1",
+    "mailparser": "3.14.4",
     "zod": "4.6.7"
   },
   "devDependencies": {
