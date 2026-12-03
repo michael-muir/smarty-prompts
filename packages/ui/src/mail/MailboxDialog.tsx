@@ -4,17 +4,25 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { MailboxKind, NewMailbox } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { Select } from "../settings/controls.tsx";
-import { emptyMailbox, KIND_NAMES, type MailboxForm, mailboxProblems, mailboxToNew } from "./mailbox-view.ts";
+import {
+  accountsFor,
+  emptyMailbox,
+  KIND_NAMES,
+  type MailAccount,
+  type MailboxForm,
+  mailboxProblems,
+  mailboxToNew,
+} from "./mailbox-view.ts";
 
 const KINDS: readonly MailboxKind[] = ["imap", "gmail", "outlook"];
 
 export function MailboxDialog({
-  accounts,
+  accounts: allAccounts,
   onAdd,
   onClose,
 }: {
-  /** Connected apps a Gmail or Outlook mailbox can use (issue 289, issue 290 sign them in). */
-  accounts: readonly { id: string; name: string }[];
+  /** Accounts a Gmail or Outlook mailbox can use (issue 289, issue 290 sign them in). */
+  accounts: readonly MailAccount[];
   /** Rejects with the gateway's reason, which the dialog shows. */
   onAdd(input: NewMailbox): Promise<void>;
   onClose(): void;
@@ -29,6 +37,7 @@ export function MailboxDialog({
   const problems = mailboxProblems(form);
   const shown = tried ? problems : {};
   const set = (patch: Partial<MailboxForm>) => setForm((f) => ({ ...f, ...patch }));
+  const accounts = form.kind === "imap" ? [] : accountsFor(allAccounts, form.kind);
 
   useEffect(() => {
     first.current?.focus();
@@ -131,7 +140,12 @@ export function MailboxDialog({
             <legend className="connector-form-label">Kind</legend>
             {KINDS.map((k) => (
               <label key={k} className="connector-check">
-                <input type="radio" name={`${id}-kind`} checked={form.kind === k} onChange={() => set({ kind: k })} />
+                <input
+                  type="radio"
+                  name={`${id}-kind`}
+                  checked={form.kind === k}
+                  onChange={() => set({ kind: k, connectorId: "" })}
+                />
                 {KIND_NAMES[k]}
               </label>
             ))}

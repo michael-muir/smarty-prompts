@@ -1,6 +1,35 @@
 // What Settings › Mailboxes shows and sends (issue 282): the add dialog's form, its checks, and each row's line.
 import type { MailboxKind, NewMailbox, PublicMailbox } from "../../../contracts/src/index.ts";
 
+/** An account a Gmail or Outlook mailbox can use; `kind` undefined for a connected app that could be either. */
+export interface MailAccount {
+  id: string;
+  name: string;
+  kind?: "gmail" | "outlook";
+}
+
+/**
+ * The accounts the add dialog offers: Google and Microsoft connections with the mail group (issue 289, issue 290),
+ * named by their address, then the other connected apps.
+ */
+export function mailAccounts(
+  own: readonly { id: string; provider: string; name: string; groups?: readonly string[]; account?: string }[],
+  apps: readonly { id: string; name: string }[],
+): MailAccount[] {
+  const mail = own
+    .filter((c) => (c.provider === "google" || c.provider === "microsoft") && c.groups?.includes("mail"))
+    .map((c) => ({
+      id: c.id,
+      name: c.account ? `${c.account} (${c.name})` : c.name,
+      kind: c.provider === "google" ? ("gmail" as const) : ("outlook" as const),
+    }));
+  return [...mail, ...apps.map((a) => ({ id: a.id, name: a.name }))];
+}
+
+/** The accounts for one kind: its own, and the connected apps. */
+export const accountsFor = (accounts: readonly MailAccount[], kind: "gmail" | "outlook"): MailAccount[] =>
+  accounts.filter((a) => a.kind === undefined || a.kind === kind);
+
 export const KIND_NAMES: Record<MailboxKind, string> = { imap: "IMAP", gmail: "Gmail", outlook: "Outlook" };
 
 export interface MailboxForm {

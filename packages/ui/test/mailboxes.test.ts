@@ -3,7 +3,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PublicMailbox, PublicRoutine } from "../../contracts/src/index.ts";
-import { checkedText, emptyMailbox, mailboxLine, mailboxProblems, mailboxToNew } from "../src/mail/mailbox-view.ts";
+import {
+  accountsFor,
+  checkedText,
+  emptyMailbox,
+  mailAccounts,
+  mailboxLine,
+  mailboxProblems,
+  mailboxToNew,
+} from "../src/mail/mailbox-view.ts";
 import {
   emailText,
   formFrom,
@@ -43,6 +51,31 @@ test("the add form: Gmail and Outlook pick a connected account", () => {
     kind: "gmail",
     connectorId: "c1",
   });
+});
+
+test("the account picker: Google and Microsoft with mail, by address and kind, then connected apps", () => {
+  const all = mailAccounts(
+    [
+      { id: "g1", provider: "google", name: "Google (work)", groups: ["mail", "files"], account: "sam@example.com" },
+      { id: "g2", provider: "google", name: "Google (files)", groups: ["files"] },
+      { id: "m1", provider: "microsoft", name: "Microsoft", groups: ["mail"] },
+      { id: "o1", provider: "openapi", name: "Billing API" },
+    ],
+    [{ id: "c1", name: "My MCP mail" }],
+  );
+  assert.deepEqual(all, [
+    { id: "g1", name: "sam@example.com (Google (work))", kind: "gmail" },
+    { id: "m1", name: "Microsoft", kind: "outlook" },
+    { id: "c1", name: "My MCP mail" },
+  ]);
+  assert.deepEqual(
+    accountsFor(all, "gmail").map((a) => a.id),
+    ["g1", "c1"],
+  );
+  assert.deepEqual(
+    accountsFor(all, "outlook").map((a) => a.id),
+    ["m1", "c1"],
+  );
 });
 
 test("a mailbox's row line names its kind, server and last check", () => {

@@ -4,7 +4,7 @@ import type { PublicConnector, PublicMailbox } from "../../../contracts/src/inde
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
 import { MailboxDialog } from "../mail/MailboxDialog.tsx";
-import { mailboxLine } from "../mail/mailbox-view.ts";
+import { type MailAccount, mailAccounts, mailboxLine } from "../mail/mailbox-view.ts";
 import "../mail/mail.css";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 
@@ -15,7 +15,7 @@ export const MAIL_ICON = <path d="M2.5 4h11v8h-11zM2.5 4.5 8 9l5.5-4.5" />;
 
 export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
   const [mailboxes, setMailboxes] = useState<PublicMailbox[]>();
-  const [accounts, setAccounts] = useState<readonly { id: string; name: string }[]>([]);
+  const [accounts, setAccounts] = useState<readonly MailAccount[]>([]);
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState<{ id: string; text: string; tone?: "error" }>();
   const [checking, setChecking] = useState<string>();
@@ -37,10 +37,18 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
 
   useEffect(() => {
     void reload();
-    // Gmail and Outlook mailboxes use an app already connected (its sign-in comes with issue 289 and issue 290).
-    call("listConnectors")
-      .then((list: PublicConnector[]) => setAccounts(list.map((c) => ({ id: c.id, name: c.name }))))
-      .catch((err: unknown) => console.warn("Couldn't read the connected apps:", err));
+    // Gmail and Outlook mailboxes use an account already connected: Google or Microsoft with mail (issue 289, issue
+    // 290), else a connected app.
+    Promise.all([
+      call("integrationConnections").catch((err: unknown) => {
+        console.warn("Couldn't read the connected accounts:", err);
+        return [];
+      }),
+      call("listConnectors").catch((err: unknown) => {
+        console.warn("Couldn't read the connected apps:", err);
+        return [] as PublicConnector[];
+      }),
+    ]).then(([own, apps]) => setAccounts(mailAccounts(own, apps)));
   }, [reload]);
 
   const check = async (m: PublicMailbox) => {
