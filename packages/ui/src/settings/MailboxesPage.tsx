@@ -1,4 +1,4 @@
-// Settings › Mailboxes (#282): the mailboxes routines can watch, each with Check and Remove, and Add mailbox.
+// Settings › Mailboxes (issue 282): the mailboxes routines can watch, each with Check and Remove, and Add mailbox.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicConnector, PublicMailbox } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
@@ -37,7 +37,7 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
 
   useEffect(() => {
     void reload();
-    // Gmail and Outlook mailboxes use an app already connected (its sign-in comes with #289 and #290).
+    // Gmail and Outlook mailboxes use an app already connected (its sign-in comes with issue 289 and issue 290).
     call("listConnectors")
       .then((list: PublicConnector[]) => setAccounts(list.map((c) => ({ id: c.id, name: c.name }))))
       .catch((err: unknown) => console.warn("Couldn't read the connected apps:", err));

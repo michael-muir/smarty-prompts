@@ -1,4 +1,4 @@
-// Adding a mailbox (#282): IMAP with an app password, or a Gmail or Outlook account already connected. The gateway
+// Adding a mailbox (issue 282): IMAP with an app password, or a Gmail or Outlook account already connected. The gateway
 // signs in before it keeps anything, so Add waits for that and shows its answer.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { MailboxKind, NewMailbox } from "../../../contracts/src/index.ts";
@@ -13,7 +13,7 @@ export function MailboxDialog({
   onAdd,
   onClose,
 }: {
-  /** Connected apps a Gmail or Outlook mailbox can use (#289, #290 sign them in). */
+  /** Connected apps a Gmail or Outlook mailbox can use (issue 289, issue 290 sign them in). */
   accounts: readonly { id: string; name: string }[];
   /** Rejects with the gateway's reason, which the dialog shows. */
   onAdd(input: NewMailbox): Promise<void>;

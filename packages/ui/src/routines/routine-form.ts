@@ -46,7 +46,7 @@ export interface RoutineForm {
   day: number;
   cron: string;
   webhook: boolean;
-  /** "When an email arrives" (#282), and its fields, kept while it's off. */
+  /** "When an email arrives" (issue 282), and its fields, kept while it's off. */
   email: boolean;
   mailboxId: string;
   /** Addresses and @domains, comma-separated, as typed. */

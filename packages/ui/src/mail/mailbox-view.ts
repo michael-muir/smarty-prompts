@@ -1,4 +1,4 @@
-// What Settings › Mailboxes shows and sends (#282): the add dialog's form, its checks, and each row's line.
+// What Settings › Mailboxes shows and sends (issue 282): the add dialog's form, its checks, and each row's line.
 import type { MailboxKind, NewMailbox, PublicMailbox } from "../../../contracts/src/index.ts";
 
 export const KIND_NAMES: Record<MailboxKind, string> = { imap: "IMAP", gmail: "Gmail", outlook: "Outlook" };

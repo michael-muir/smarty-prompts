@@ -1,4 +1,4 @@
-// The routine editor (#33): name, task, schedule with its next run, webhook and email trigger (#282), and recent
+// The routine editor (#33): name, task, schedule with its next run, webhook and email trigger (issue 282), and recent
 // runs, for new routines and changes.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { PublicMailbox, PublicRoutine } from "../../../contracts/src/index.ts";
@@ -63,7 +63,7 @@ export function RoutineEditor({
     nameField.current?.focus();
   }, []);
 
-  // The connected mailboxes, for the email trigger (#282). Without them the trigger says where to connect one.
+  // The connected mailboxes, for the email trigger (issue 282). Without them the trigger says where to connect one.
   const [mailboxes, setMailboxes] = useState<PublicMailbox[]>();
   useEffect(() => {
     let live = true;
