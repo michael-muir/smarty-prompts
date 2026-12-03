@@ -1,4 +1,4 @@
-/* Settings › Team (#286), the people's avatars, author names on messages and the shared badge. */
+/* Settings › Team (issue 286), the people's avatars, author names on messages and the shared badge. */
 
 .team-avatar,
 .author-avatar {
@@ -13,7 +13,6 @@
   color: var(--color-text-secondary);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
-  line-height: 1;
 }
 
 .team-you,

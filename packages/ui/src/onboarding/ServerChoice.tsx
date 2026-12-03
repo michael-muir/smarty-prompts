@@ -59,7 +59,7 @@ export function ServerChoice({
     }
   };
 
-  // An invite link pasted as the address (#286): joining the team instead of signing in.
+  // An invite link pasted as the address (issue 286): joining the team instead of signing in.
   const invite = form === "server" ? parseInviteLink(url) : undefined;
 
   const submit = async (e: FormEvent) => {

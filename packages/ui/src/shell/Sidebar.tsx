@@ -335,7 +335,7 @@ function BotTile({
       <Avatar avatar={bot.avatar} botId={bot.id} />
       {badge && <span className="tile-badge" data-badge={badge} aria-hidden="true" />}
       {shared && (
-        // Shared with the team (#286): a small two-people mark at the tile's lower corner.
+        // Shared with the team (issue 286): a small two-people mark at the tile's lower corner.
         <span className="tile-shared" aria-hidden="true">
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path

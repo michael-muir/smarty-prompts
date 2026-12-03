@@ -216,7 +216,7 @@ export function SettingsDialog({
   knowledge = false,
   team = false,
 }: {
-  /** The gateway has accounts (#286): only then is there a Team page. */
+  /** The gateway has accounts (issue 286): only then is there a Team page. */
   team?: boolean;
   /** The gateway keeps memory and skills (issue 262): only then are there Memory and Skills pages. */
   knowledge?: boolean;

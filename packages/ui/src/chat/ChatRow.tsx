@@ -154,7 +154,7 @@ function EntryRow({ row, context }: { row: Extract<Row, { entry: TranscriptEntry
 }
 
 /**
- * A message someone on the team sent (#286): their name and initials above it, when more than one person uses
+ * A message someone on the team sent (issue 286): their name and initials above it, when more than one person uses
  * this gateway and it isn't the viewer's own message.
  */
 function Authored({ authorId, children }: { authorId: string; children: ReactNode }) {

@@ -1,4 +1,4 @@
-// Settings › Team (#286): the people on this gateway, their roles, invite links, and removing someone.
+// Settings › Team (issue 286): the people on this gateway, their roles, invite links, and removing someone.
 import { useId, useState } from "react";
 import type { Account, NewInvite, Role } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";

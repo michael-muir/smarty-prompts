@@ -138,7 +138,7 @@ export function App() {
   const [settingsError, setSettingsError] = useState<string>();
   /** Open Settings: which page, and for Models & keys, which bot. */
   const [settingsOpen, setSettingsOpen] = useState<{ page: SettingsPage; botId?: string }>();
-  // The team (#286), when the gateway has accounts: the Team page, share switches and author names.
+  // The team (issue 286), when the gateway has accounts: the Team page, share switches and author names.
   const team = useTeam();
   // Settings › Voice is there only when voice chat works here (#36).
   const voiceOn = useVoice() !== undefined;
@@ -352,7 +352,7 @@ export function App() {
     }
   }, []);
 
-  /** Shares a bot or its computer with the team, or makes it private (#286). */
+  /** Shares a bot or its computer with the team, or makes it private (issue 286). */
   const share = useCallback(
     async (botId: string, what: "bot" | "computer", shared: boolean) => {
       const visibility = shared ? "team" : "private";

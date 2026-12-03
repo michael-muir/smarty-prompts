@@ -1,4 +1,4 @@
-// The team as the UI knows it (#286): read once, read again after a change. `me` is null in local mode (no accounts).
+// The team as the UI knows it (issue 286): read once, read again after a change. `me` is null in local mode (no accounts).
 import { useEffect, useSyncExternalStore } from "react";
 import type { Account, TeamView } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";

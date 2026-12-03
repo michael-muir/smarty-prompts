@@ -46,7 +46,7 @@ export function BotPanel({
   onShare,
 }: {
   bot: PublicBot;
-  /** Shares the bot or its computer with the team, or makes it private (#286); rejects with the gateway's words. */
+  /** Shares the bot or its computer with the team, or makes it private (issue 286); rejects with the gateway's words. */
   onShare?: (what: "bot" | "computer", shared: boolean) => Promise<void>;
   /** The bot is working; its routines are read again when that ends (it may have made one in chat). */
   running: boolean;
@@ -355,7 +355,7 @@ export function BotPanel({
   );
 }
 
-/** Who sees the bot and its computer (#286). Only the bot's owner can change it; others see who owns it. */
+/** Who sees the bot and its computer (issue 286). Only the bot's owner can change it; others see who owns it. */
 function SharingSection({
   bot,
   onShare,
