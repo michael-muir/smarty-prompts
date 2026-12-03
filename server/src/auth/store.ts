@@ -462,10 +462,17 @@ export class AuthStore {
     this.db.prepare("DELETE FROM push_registrations WHERE device_id = ?").run(deviceId);
   }
 
-  pushTargets(): { deviceId: string; kind: PushKind; target: string }[] {
-    return (this.db.prepare("SELECT * FROM push_registrations ORDER BY created_at").all() as Row[]).flatMap((r) => {
+  /** Where pushes go, with each device's account (#285: a person is told only about bots they see). */
+  pushTargets(): { deviceId: string; kind: PushKind; target: string; accountId: string | undefined }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT p.*, d.account_id FROM push_registrations p JOIN devices d ON d.id = p.device_id
+         ORDER BY p.created_at`,
+      )
+      .all() as Row[];
+    return rows.flatMap((r) => {
       const kind = PUSH_KINDS.find((k) => k === r.kind);
-      return kind ? [{ deviceId: str(r.device_id), kind, target: str(r.target) }] : [];
+      return kind ? [{ deviceId: str(r.device_id), kind, target: str(r.target), accountId: optStr(r.account_id) }] : [];
     });
   }
 

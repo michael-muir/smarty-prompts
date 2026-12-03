@@ -195,7 +195,9 @@ test("push: registering needs a device session; removing the device removes it",
       (await call("PUT", "/devices/current/push", phone.token, { kind: "ntfy", target: `${ntfyUrl}/t1` })).status,
       204,
     );
-    assert.deepEqual(auth.pushTargets(), [{ deviceId: phone.deviceId, kind: "ntfy", target: `${ntfyUrl}/t1` }]);
+    assert.deepEqual(auth.pushTargets(), [
+      { deviceId: phone.deviceId, kind: "ntfy", target: `${ntfyUrl}/t1`, accountId: undefined },
+    ]);
     auth.removeDevice(phone.deviceId);
     assert.deepEqual(auth.pushTargets(), [], "gone with the device");
 

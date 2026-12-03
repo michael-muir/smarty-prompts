@@ -6,6 +6,7 @@ import { ConnectorStore } from "../src/connectors/store.ts";
 import type { MailDeps } from "../src/mail/mailboxes.ts";
 import { MailboxStore } from "../src/mail/store.ts";
 import { MemoryStore } from "../src/memory/store.ts";
+import { PushNotifier } from "../src/push/notifier.ts";
 import { RoomStore } from "../src/rooms/store.ts";
 import { RoutineStore } from "../src/routines/store.ts";
 import { MemorySecretStore } from "../src/secrets.ts";
@@ -40,6 +41,33 @@ test("data owner: records from before teams are the team owner's; local mode see
   assert.equal(owns(dataOwner(undefined, undefined), "anyone"), true);
   // The launch token on a gateway with accounts acts as the team's owner.
   assert.deepEqual(dataOwner(undefined, "mia"), { id: "mia", teamOwner: true });
+});
+
+test("team data: a push about a bot reaches only the devices of people who can see it", async () => {
+  const sent: string[] = [];
+  const notifier = new PushNotifier(
+    {
+      pushTargets: () => [
+        { deviceId: "d1", kind: "ntfy", target: "mia-phone", accountId: "mia" },
+        { deviceId: "d2", kind: "ntfy", target: "bo-phone", accountId: "bo" },
+      ],
+      clearPush: () => {},
+    },
+    [
+      {
+        kind: "ntfy",
+        enabled: () => true,
+        send: async (target) => {
+          sent.push(target);
+          return { ok: true };
+        },
+      },
+    ],
+    (accountId, botId) => accountId === "mia" || botId === "shared",
+  );
+  notifier.notify({ event: "run_finished", botId: "nova" });
+  await notifier.settled();
+  assert.deepEqual(sent, ["mia-phone"]);
 });
 
 type T = {

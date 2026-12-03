@@ -209,11 +209,16 @@ const skills = new SkillStore(dataDir);
 gateway.useSkills(skills);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
 gateway.usePush(
-  new PushNotifier(auth, [
-    ntfySender,
-    apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
-    fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
-  ]),
+  new PushNotifier(
+    auth,
+    [
+      ntfySender,
+      apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
+      fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
+    ],
+    // A device is told only about bots its person can see (#285). A device with no account is local mode.
+    (accountId, botId) => accountId === undefined || teamInfo(auth).seesBot(accountId, botId),
+  ),
 );
 // Account-level model roles and approval mode (#165).
 const modelRoles = new RolesStore(dataDir);
