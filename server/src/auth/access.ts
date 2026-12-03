@@ -1,4 +1,5 @@
 // Who a request is (#160), decided from what it carries and the gateway's state. Pure: http.ts gathers the inputs.
+import type { Role } from "../types.ts";
 import type { Session } from "./store.ts";
 
 export type Who =
@@ -34,7 +35,36 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 /** The routes that make credentials, open to anyone; each checks its own conditions. */
 export function isPublicRoute(method: string, path: string): boolean {
   if (method !== "POST") return false;
-  return path === "/auth/setup" || path === "/auth/sign-in" || path === "/pairing/redeem";
+  return (
+    path === "/auth/setup" ||
+    path === "/auth/sign-in" ||
+    path === "/pairing/redeem" ||
+    path === "/auth/join" ||
+    path === "/auth/invite"
+  );
+}
+
+/**
+ * Who is acting, for permissions (#283). "local" is everything that isn't a team account: the launch token, the
+ * open loopback gateway, and a device paired before any account existed. It has the owner's rights, as today.
+ */
+export type Person = { kind: "local" } | { kind: "person"; id: string; role: Role };
+
+export function personOf(who: Who, roleOf: (accountId: string) => Role | undefined): Person | undefined {
+  if (who.kind !== "session" || who.session.accountId === undefined) return { kind: "local" };
+  const role = roleOf(who.session.accountId);
+  // A session whose account is gone is nobody.
+  return role ? { kind: "person", id: who.session.accountId, role } : undefined;
+}
+
+/** Owners and admins invite and remove people. */
+export function canManageTeam(p: Person): boolean {
+  return p.kind === "local" || p.role === "owner" || p.role === "admin";
+}
+
+/** Only the owner changes roles. */
+export function canChangeRoles(p: Person): boolean {
+  return p.kind === "local" || p.role === "owner";
 }
 
 export function decideAccess(i: AccessInput): Access {

@@ -1009,10 +1009,23 @@ export interface ModelConnection {
 export const DEVICE_PLATFORMS = ["desktop", "web", "ios", "android", "other"] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
+/** Team roles (#283): one owner; admins invite and remove; members use what's shared. */
+export const ROLES = ["owner", "admin", "member"] as const;
+export type Role = (typeof ROLES)[number];
+
 export interface Account {
   id: string;
   name: string;
   createdAt: string;
+  role: Role;
+}
+
+/** An open invite link (#283); the token itself is shown once, when it's made. */
+export interface InviteSummary {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  createdBy: string | null;
 }
 
 export interface DeviceSummary {

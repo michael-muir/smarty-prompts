@@ -128,7 +128,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { isApprovalMode, parseRoles, type RolesStore } from "./agent/roles-store.ts";
-import { decideAccess, isPublicRoute, type Who } from "./auth/access.ts";
+import { canChangeRoles, canManageTeam, decideAccess, isPublicRoute, personOf, type Who } from "./auth/access.ts";
 import { SignInLimiter } from "./auth/limits.ts";
 import { hashPassword, passwordProblem, verifyPassword } from "./auth/passwords.ts";
 import { AuthError, type AuthStore, COOKIE_SESSION_MS } from "./auth/store.ts";
@@ -176,6 +176,7 @@ import type { TaskStore } from "./tasks/store.ts";
 import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
+  type Account,
   type AvatarColor,
   type AvatarShape,
   type Bot,
@@ -196,6 +197,7 @@ import {
   type PairingOffer,
   type ProviderSummary,
   type PublicBot,
+  ROLES,
   type RoomChange,
   type RoutineChange,
   TOOL_PERMISSIONS,
@@ -439,7 +441,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     d.onShutdown();
     return;
   }
-  if (parts[0] === "auth" || parts[0] === "devices" || parts[0] === "pairing") {
+  if (parts[0] === "auth" || parts[0] === "devices" || parts[0] === "pairing" || parts[0] === "team") {
     return handleAuth(req, res, d, who, parts, method);
   }
 
@@ -1372,7 +1374,7 @@ async function handleAuth(
         return send(res, 401, { error: "That name and password don't match." });
       }
       d.limiter.succeeded(keys);
-      const pub = { id: account.id, name: account.name, createdAt: account.createdAt };
+      const pub = { id: account.id, name: account.name, createdAt: account.createdAt, role: account.role };
       const device = body.device as { label?: unknown; platform?: unknown } | undefined;
       if (device !== undefined) {
         if (typeof device !== "object" || device === null || typeof device.label !== "string") {
@@ -1405,7 +1407,88 @@ async function handleAuth(
         throw err;
       }
     }
+    if (method === "POST" && (path === "/auth/join" || path === "/auth/invite")) {
+      // Invite links (#283): checking one and spending one share a rate limit, so tokens can't be guessed at.
+      const body = await readJson(req);
+      const token = typeof body.token === "string" ? body.token : "";
+      const keys = [`invite:${req.socket.remoteAddress ?? ""}`];
+      const wait = d.limiter.waitFor(keys);
+      if (wait > 0) {
+        return send(res, 429, { error: `Too many tries. Wait ${Math.ceil(wait / 1000)} seconds and try again.` });
+      }
+      if (path === "/auth/invite") {
+        const open = token !== "" && auth.inviteOpen(token);
+        if (!open) d.limiter.failed(keys);
+        return send(res, 200, { open });
+      }
+      const name = typeof body.name === "string" ? body.name : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      const problem = passwordProblem(password);
+      if (problem) return send(res, 400, { error: problem });
+      const device = body.device as { label?: unknown; platform?: unknown } | undefined;
+      if (device !== undefined) {
+        if (typeof device !== "object" || device === null || typeof device.label !== "string") {
+          return send(res, 400, { error: "device must be {label, platform}" });
+        }
+        if (!isDevicePlatform(device.platform)) return send(res, 400, { error: "Unknown device platform" });
+      }
+      let account: Account;
+      try {
+        account = auth.joinWithInvite(token, name, await hashPassword(password));
+      } catch (err) {
+        if (err instanceof AuthError && err.status === 400 && !auth.inviteOpen(token)) d.limiter.failed(keys);
+        throw err;
+      }
+      d.limiter.succeeded(keys);
+      if (device && typeof device.label === "string" && isDevicePlatform(device.platform)) {
+        const made = auth.addDevice(account.id, device.label, device.platform);
+        return send(res, 201, { account, deviceId: made.deviceId, token: made.token });
+      }
+      const { token: cookieToken } = auth.startCookieSession(account.id);
+      return sendWithCookie(res, 201, { account }, sessionCookie(req, cookieToken, COOKIE_SESSION_MS / 1000));
+    }
     if (!trusted) return send(res, 401, { error: "Unauthorized" });
+    const person = personOf(who, (id) => auth.account(id)?.role);
+    if (!person) return send(res, 401, { error: "Unauthorized" });
+    // A person sees and removes only their own devices; local mode sees them all, as before.
+    const mine = person.kind === "person" ? person.id : undefined;
+
+    if (parts[0] === "team") {
+      if (method === "GET" && path === "/team") {
+        const people = auth.people();
+        return send(res, 200, { people, invites: canManageTeam(person) ? auth.invites() : [] });
+      }
+      if (method === "POST" && path === "/team/invites") {
+        if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can invite people." });
+        const { invite, token } = auth.newInvite(mine);
+        const gateway = d.publicUrl ?? `http://${req.headers.host ?? "127.0.0.1"}`;
+        return send(res, 201, { invite, token, url: `${gateway}/join#${token}` });
+      }
+      if (method === "DELETE" && parts[1] === "invites" && parts[2] && parts.length === 3) {
+        if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can revoke invites." });
+        if (!auth.revokeInvite(parts[2])) return send(res, 404, { error: "No open invite with that id" });
+        return send(res, 204, undefined);
+      }
+      if (method === "DELETE" && parts[1] === "people" && parts[2] && parts.length === 3) {
+        if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can remove people." });
+        const target = auth.account(parts[2]);
+        if (!target) return send(res, 404, { error: "No such person." });
+        if (target.role === "admin" && !canChangeRoles(person)) {
+          return send(res, 403, { error: "Only the owner can remove an admin." });
+        }
+        const ended = auth.removePerson(parts[2]);
+        d.open.end(ended, res);
+        return send(res, 204, undefined);
+      }
+      if (method === "PUT" && parts[1] === "people" && parts[2] && parts[3] === "role" && parts.length === 4) {
+        if (!canChangeRoles(person)) return send(res, 403, { error: "Only the owner can change roles." });
+        const body = await readJson(req);
+        const role = ROLES.find((r) => r === body.role);
+        if (!role) return send(res, 400, { error: "role must be admin or member" });
+        return send(res, 200, auth.setRole(parts[2], role));
+      }
+      return send(res, 404, { error: "Not found" });
+    }
 
     if (method === "POST" && path === "/auth/sign-out") {
       if (!session) return send(res, 204, undefined);
@@ -1417,7 +1500,9 @@ async function handleAuth(
     if (method === "GET" && path === "/auth/me") {
       const account = session?.accountId ? auth.account(session.accountId) : undefined;
       return send(res, 200, {
-        account: account ? { id: account.id, name: account.name, createdAt: account.createdAt } : null,
+        account: account
+          ? { id: account.id, name: account.name, createdAt: account.createdAt, role: account.role }
+          : null,
         session: session ? { kind: session.kind, deviceId: session.deviceId ?? null } : { kind: who.kind },
       });
     }
@@ -1436,7 +1521,7 @@ async function handleAuth(
       d.open.end(ended);
       return send(res, 204, undefined);
     }
-    if (method === "GET" && path === "/devices") return send(res, 200, auth.devices(session?.deviceId));
+    if (method === "GET" && path === "/devices") return send(res, 200, auth.devices(session?.deviceId, mine));
     if (path === "/devices/current/push" && (method === "PUT" || method === "DELETE")) {
       // Only a paired device has a device to register (#177).
       const deviceId = session?.deviceId;
@@ -1458,7 +1543,7 @@ async function handleAuth(
       return send(res, 204, undefined);
     }
     if (method === "DELETE" && parts[0] === "devices" && parts[1] && parts.length === 2) {
-      const ended = auth.removeDevice(parts[1]);
+      const ended = auth.removeDevice(parts[1], mine);
       if (!ended) return send(res, 404, { error: "No device with that id" });
       d.open.end(ended, res);
       return send(res, 204, undefined);
