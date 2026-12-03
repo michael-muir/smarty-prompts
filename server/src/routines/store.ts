@@ -3,11 +3,25 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SecretStore } from "../secrets.ts";
-import type { NewRoutine, PublicRoutine, Routine, RoutineChange, RoutineTrigger } from "../types.ts";
+import type {
+  EmailTrigger,
+  NewRoutine,
+  PublicRoutine,
+  Routine,
+  RoutineChange,
+  RoutineEmail,
+  RoutineEvent,
+  RoutineTrigger,
+} from "../types.ts";
 import { describeSchedule, nextRun, parseSchedule } from "./schedule.ts";
 
 export const MAX_ROUTINE_NAME = 60;
 export const MAX_ROUTINE_PROMPT = 4000;
+export const MAX_SENDERS = 20;
+export const MAX_SUBJECT_FILTER = 200;
+/** How many events a routine keeps in its history. */
+export const MAX_HISTORY = 20;
+const SENDER = /^([^\s@]+)?@[^\s@]+\.[^\s@]+$/;
 
 /** A change the store refuses, with a message for the user (or the bot). */
 export class RoutineError extends Error {}
@@ -25,6 +39,8 @@ export class RoutineStore {
   private readonly routines = new Map<string, Routine>();
   private port: number | undefined;
   private readonly now: () => number;
+  /** Whether a mailbox is connected (#280); without it, no email trigger can be set. */
+  private mailboxOk: ((id: string) => boolean) | undefined;
 
   constructor(dataDir: string, secrets: SecretStore, now: () => number = Date.now) {
     mkdirSync(dataDir, { recursive: true });
@@ -36,6 +52,11 @@ export class RoutineStore {
       this.port = typeof saved.webhookPort === "number" ? saved.webhookPort : undefined;
       for (const r of saved.routines ?? []) this.routines.set(r.id, r);
     }
+  }
+
+  /** Lets email triggers name the connected mailboxes (#281). */
+  useMailboxes(isConnected: (id: string) => boolean): void {
+    this.mailboxOk = isConnected;
   }
 
   list(botId?: string): Routine[] {
@@ -59,6 +80,7 @@ export class RoutineStore {
     const name = cleanName(input.name);
     const prompt = cleanPrompt(input.prompt);
     const schedule = input.schedule === undefined || input.schedule.trim() === "" ? undefined : cron(input.schedule);
+    const email = input.email === undefined ? undefined : this.cleanEmail(input.email);
     const now = this.now();
     const routine: Routine = {
       id: randomUUID(),
@@ -70,6 +92,7 @@ export class RoutineStore {
       paused: false,
       createdAt: now,
       lastDueAt: now,
+      ...(email ? { email, emailSince: now } : {}),
     };
     this.checkWhole(routine);
     return routine;
@@ -92,10 +115,21 @@ export class RoutineStore {
     }
     if (change.paused !== undefined) {
       // Resuming starts from now: the times it was paused for don't fire.
-      if (routine.paused && !change.paused) next.lastDueAt = now;
+      if (routine.paused && !change.paused) {
+        next.lastDueAt = now;
+        if (next.email) next.emailSince = now;
+      }
       next.paused = change.paused;
     }
     if (change.webhook !== undefined) next.webhook = change.webhook;
+    if (change.email === null) {
+      delete next.email;
+      delete next.emailSince;
+    } else if (change.email !== undefined) {
+      // A new or changed trigger starts from now: mail already there doesn't fire.
+      next.email = this.cleanEmail(change.email);
+      next.emailSince = now;
+    }
     if (change.roles === null) delete next.roles;
     else if (change.roles !== undefined) next.roles = change.roles;
     this.checkWhole(next);
@@ -133,8 +167,8 @@ export class RoutineStore {
 
   /** Rules about the routine as a whole: something must start it, and a bot's routines have different names. */
   private checkWhole(r: Routine): void {
-    if (!r.schedule && !r.webhook) {
-      throw new RoutineError("Give the routine a schedule or a webhook, or it would never run.");
+    if (!r.schedule && !r.webhook && !r.email) {
+      throw new RoutineError("Give the routine a schedule, a webhook or an email trigger, or it would never run.");
     }
     const lower = r.name.toLowerCase();
     if (this.list(r.botId).some((o) => o.id !== r.id && o.name.toLowerCase() === lower)) {
@@ -160,11 +194,56 @@ export class RoutineStore {
   }
 
   /** Records a run the routine started. */
-  markRun(id: string, run: { at: number; trigger: RoutineTrigger; runId: string; late?: true }): void {
+  markRun(
+    id: string,
+    run: { at: number; trigger: RoutineTrigger; runId: string; late?: true; email?: RoutineEmail },
+  ): void {
     const r = this.routines.get(id);
     if (!r) return;
-    this.routines.set(id, { ...r, lastRun: run });
+    const { email, ...last } = run;
+    this.routines.set(id, { ...r, lastRun: last, history: withEvent(r, { ...last, ...(email ? { email } : {}) }) });
     this.save();
+  }
+
+  /** Records an email the routine skipped (#281). */
+  markSkipped(id: string, event: RoutineEvent): void {
+    const r = this.routines.get(id);
+    if (!r) return;
+    this.routines.set(id, { ...r, history: withEvent(r, event) });
+    this.save();
+  }
+
+  /** An email trigger, checked: a connected mailbox and at least one sender. */
+  private cleanEmail(v: EmailTrigger): EmailTrigger {
+    if (typeof v !== "object" || v === null) throw new RoutineError("The email trigger must be an object.");
+    const mailboxId = typeof v.mailboxId === "string" ? v.mailboxId : "";
+    if (!mailboxId || !this.mailboxOk?.(mailboxId)) {
+      throw new RoutineError("Pick a connected mailbox for the email trigger (Settings › Mailboxes).");
+    }
+    if (!Array.isArray(v.from)) throw new RoutineError("Senders are a list of addresses.");
+    const from: string[] = [];
+    for (const raw of v.from) {
+      const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+      if (s === "") continue;
+      if (!SENDER.test(s) || s.length > 254) {
+        throw new RoutineError(`"${s.slice(0, 60)}" isn't an email address or a domain like @example.com.`);
+      }
+      if (!from.includes(s)) from.push(s);
+    }
+    if (from.length === 0) {
+      throw new RoutineError("Give at least one sender: an address, or a domain like @example.com.");
+    }
+    if (from.length > MAX_SENDERS) throw new RoutineError(`An email trigger has ${MAX_SENDERS} senders at most.`);
+    const subject = typeof v.subjectContains === "string" ? v.subjectContains.trim() : "";
+    if (subject.length > MAX_SUBJECT_FILTER) {
+      throw new RoutineError(`The subject filter is ${MAX_SUBJECT_FILTER} characters at most.`);
+    }
+    return {
+      mailboxId,
+      from,
+      ...(subject ? { subjectContains: subject } : {}),
+      ...(v.saveAttachments === true ? { saveAttachments: true } : {}),
+    };
   }
 
   /** Whether `token` is this routine's webhook token, compared in constant time. */
@@ -226,6 +305,11 @@ export class RoutineStore {
     writeFileSync(temp, JSON.stringify(data, null, 2));
     renameSync(temp, this.file);
   }
+}
+
+/** The routine's history with `event` first, cut to MAX_HISTORY. */
+function withEvent(r: Routine, event: RoutineEvent): RoutineEvent[] {
+  return [event, ...(r.history ?? [])].slice(0, MAX_HISTORY);
 }
 
 function cleanName(v: unknown): string {

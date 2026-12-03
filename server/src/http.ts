@@ -68,8 +68,11 @@
 //   PUT   /skills/:slug                  {name, description, instructions} -> the skill; 400 with why
 //   DELETE /skills/:slug                 -> {ok: true}
 //   GET   /bots/:id/routines             one bot's routines
-//   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?} -> 201 with the routine; 400 with why not
-//   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?, roles?}
+//   POST  /bots/:id/routines             {name, prompt, schedule?, webhook?, email?} -> 201 with the routine; 400 why not
+//                                         (email: {mailboxId, from: [address or @domain], subjectContains?,
+//                                         saveAttachments?}, #281)
+//   PATCH /bots/:id/routines/:rid        {name?, prompt?, schedule? (null removes it), webhook?, paused?, roles?,
+//                                         email? (null removes it)}
 //   DELETE /bots/:id/routines/:rid                      -> 204
 //   POST  /bots/:id/routines/:rid/run                   -> 202 {runId}; 409 while the bot is busy
 //   GET   /bots/:id/library                            the bot's Library items, pinned first (#258)
@@ -204,6 +207,7 @@ import {
   type ConnectorChange,
   DEVICE_PLATFORMS,
   type DevicePlatform,
+  type EmailTrigger,
   isAvatarColor,
   isAvatarShape,
   isCardKind,
@@ -1862,11 +1866,14 @@ async function handleRoutines(
       if (b.webhook !== undefined && typeof b.webhook !== "boolean") {
         return send(res, 400, { error: "webhook must be true or false" });
       }
+      const email = b.email === undefined ? undefined : readEmailTrigger(b.email);
+      if (typeof email === "string") return send(res, 400, { error: email });
       const created = routines.create(bot.id, {
         name: typeof b.name === "string" ? b.name : "",
         prompt: typeof b.prompt === "string" ? b.prompt : "",
         ...(typeof b.schedule === "string" ? { schedule: b.schedule } : {}),
         ...(b.webhook === true ? { webhook: true } : {}),
+        ...(email ? { email } : {}),
       });
       d.auth?.setOwnership("routine", created.id, { ownerId: acl.ownerForNew(), visibility: "private" });
       return send(res, 201, view(created));
@@ -1922,7 +1929,32 @@ function readRoutineChange(b: Record<string, unknown>): RoutineChange | string {
     if (typeof roles === "string") return roles;
     change.roles = roles && Object.keys(roles).length ? roles : null;
   }
+  if (b.email !== undefined) {
+    const email = b.email === null ? null : readEmailTrigger(b.email);
+    if (typeof email === "string") return email;
+    change.email = email;
+  }
   return change;
+}
+
+/** A posted email trigger's shape (#281), or what's wrong with it; the store checks the values. */
+function readEmailTrigger(v: unknown): EmailTrigger | string {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return "email must be an object";
+  const e = v as Record<string, unknown>;
+  if (typeof e.mailboxId !== "string") return "email.mailboxId must be text";
+  if (!Array.isArray(e.from) || !e.from.every((f) => typeof f === "string")) return "email.from must be a list of text";
+  if (e.subjectContains !== undefined && typeof e.subjectContains !== "string") {
+    return "email.subjectContains must be text";
+  }
+  if (e.saveAttachments !== undefined && typeof e.saveAttachments !== "boolean") {
+    return "email.saveAttachments must be true or false";
+  }
+  return {
+    mailboxId: e.mailboxId,
+    from: e.from as string[],
+    ...(typeof e.subjectContains === "string" ? { subjectContains: e.subjectContains } : {}),
+    ...(e.saveAttachments === true ? { saveAttachments: true } : {}),
+  };
 }
 
 /** The vault's routes (#35): `rest` is what follows /vault. */

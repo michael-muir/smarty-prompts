@@ -42,6 +42,8 @@ import { PushNotifier } from "./push/notifier.ts";
 import { ntfySender } from "./push/ntfy.ts";
 import { APNS_SECRET, FCM_SECRET } from "./push/types.ts";
 import { RoomStore } from "./rooms/store.ts";
+import { EmailLog } from "./routines/email-log.ts";
+import { EmailWatcher } from "./routines/email-watcher.ts";
 import { RoutineScheduler } from "./routines/scheduler.ts";
 import { RoutineStore } from "./routines/store.ts";
 import { BoatBackend } from "./sandbox/boat.ts";
@@ -307,6 +309,25 @@ const mail: MailDeps = {
     "",
   ),
 };
+// Email triggers (#281): routines name the owner's mailboxes (one person until #285), and a watcher per mailbox in
+// use starts them.
+routines.useMailboxes((id) => mail.store.get("owner", id) !== undefined);
+gateway.useRoutines(routines, () => mail.store.list("owner"));
+const emailWatcher = new EmailWatcher({
+  routines,
+  mail,
+  log: new EmailLog(join(dataDir, "gateway.db")),
+  run: (routine, opts) => {
+    try {
+      const { done } = gateway.runRoutine(routine, "email", opts);
+      done.catch((err: unknown) => console.error(`Routine ${routine.id}'s run failed:`, err));
+      return "started";
+    } catch (err) {
+      if (err instanceof BotBusyError) return "busy";
+      throw err;
+    }
+  },
+});
 // Group chats (#37).
 gateway.useRooms(new RoomStore(dataDir));
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
@@ -452,7 +473,10 @@ server.listen(port, host, () => {
     .finally(() => {
       // Quitting meanwhile: nothing starts, and a listener that came up after the close goes.
       if (shuttingDown) webhooks.close();
-      else scheduler.start();
+      else {
+        scheduler.start();
+        emailWatcher.start();
+      }
     });
 });
 
@@ -466,6 +490,8 @@ function shutdown(reason: string) {
   console.log(`Shutting down (${reason})`);
   // Nothing new starts: no routine, no webhook.
   scheduler.stop();
+  // Mailbox connections close at once.
+  void emailWatcher.stop();
   webhooks.close();
   webhooks.closeAllConnections();
   server.close();
