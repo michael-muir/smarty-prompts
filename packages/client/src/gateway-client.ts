@@ -27,12 +27,14 @@ import type {
   ModelRoles,
   NewBot,
   NewConnector,
+  NewMailbox,
   NewRoom,
   NewRoutine,
   ProviderId,
   ProviderSummary,
   PublicBot,
   PublicConnector,
+  PublicMailbox,
   PublicRoom,
   PublicRoutine,
   RoomChange,
@@ -393,6 +395,24 @@ export class GatewayClient {
 
   async removeVaultItem(id: string): Promise<void> {
     await this.request("DELETE", `/vault/${enc(id)}`);
+  }
+
+  /** Mailboxes (#280): none of these answers holds a password or token. */
+  listMailboxes(): Promise<PublicMailbox[]> {
+    return this.request("GET", "/mailboxes");
+  }
+
+  /** Signs in first; the gateway answers within about 20 s. */
+  addMailbox(input: NewMailbox): Promise<PublicMailbox> {
+    return this.request("POST", "/mailboxes", input);
+  }
+
+  checkMailbox(id: string): Promise<PublicMailbox> {
+    return this.request("POST", `/mailboxes/${enc(id)}/check`, {});
+  }
+
+  async removeMailbox(id: string): Promise<void> {
+    await this.request("DELETE", `/mailboxes/${enc(id)}`);
   }
 
   /** Group chats (#37). A room's chat reads and streams like a bot's, under /rooms/:id. */

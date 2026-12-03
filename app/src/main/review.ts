@@ -15,10 +15,12 @@ import {
   REVIEW_BOTS,
   REVIEW_CATALOG,
   REVIEW_CONNECTORS,
+  REVIEW_EMAIL_ROUTINE,
   REVIEW_INTEGRATION_CONNECTIONS,
   REVIEW_INTEGRATION_SOURCES,
   REVIEW_LANGUAGES,
   REVIEW_LIBRARY,
+  REVIEW_MAILBOXES,
   REVIEW_MEMORIES,
   REVIEW_MODELS,
   REVIEW_PAGE,
@@ -145,8 +147,11 @@ function answer(name: string, args: readonly unknown[]): unknown {
   }
   if (name === "listRoutines") {
     const [botId] = args as [string?];
-    return REVIEW_ROUTINES.filter((r) => botId === undefined || r.botId === botId);
+    // The email routine only in its scene (#282), so earlier captures don't change.
+    const all = scene.id === "routine-email" ? [REVIEW_EMAIL_ROUTINE, ...REVIEW_ROUTINES] : REVIEW_ROUTINES;
+    return all.filter((r) => botId === undefined || r.botId === botId);
   }
+  if (name === "listMailboxes") return REVIEW_MAILBOXES;
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };

@@ -11,6 +11,7 @@ export type SettingsPage =
   | "models"
   | "apps"
   | "vault"
+  | "mailboxes"
   | "routines"
   | "memory"
   | "skills"
@@ -92,6 +93,20 @@ const PAGES: readonly { id: SettingsPage; label: string; icon: ReactNode }[] = [
     icon: (
       <path
         d="M2.5 3h11v10h-11zM8 6a2 2 0 100 4 2 2 0 000-4zM8 6V5M8 11v-1M10 8h1M5 8h1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ),
+  },
+  {
+    id: "mailboxes",
+    label: "Mailboxes",
+    icon: (
+      <path
+        d="M2.5 4h11v8h-11zM2.5 4.5 8 9l5.5-4.5"
         fill="none"
         stroke="currentColor"
         strokeWidth="1.3"

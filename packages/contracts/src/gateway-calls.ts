@@ -47,12 +47,14 @@ import type {
   ModelRoles,
   NewBot,
   NewConnector,
+  NewMailbox,
   NewRoom,
   NewRoutine,
   ProviderId,
   ProviderSummary,
   PublicBot,
   PublicConnector,
+  PublicMailbox,
   PublicRoom,
   PublicRoutine,
   RoomChange,
@@ -136,6 +138,11 @@ export interface Calls {
   addVaultItem: { args: [input: VaultInput]; result: VaultItem };
   updateVaultItem: { args: [id: string, input: VaultInput]; result: VaultItem };
   removeVaultItem: { args: [id: string]; result: undefined };
+  /** Mailboxes routines can watch (#280, #282): adding and checking sign in first. */
+  listMailboxes: { args: []; result: PublicMailbox[] };
+  addMailbox: { args: [input: NewMailbox]; result: PublicMailbox };
+  checkMailbox: { args: [id: string]; result: PublicMailbox };
+  removeMailbox: { args: [id: string]; result: undefined };
   /** Routines (#33): one bot's, or every bot's without an id. */
   listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
   createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };

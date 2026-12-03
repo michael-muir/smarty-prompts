@@ -7,7 +7,15 @@ import {
   parseSchedule,
   presetToCron,
 } from "../../../../server/src/routines/schedule.ts";
-import type { EntryBody, NewRoutine, PublicRoutine, RoutineChange, RoutineMark } from "../../../contracts/src/index.ts";
+import type {
+  EmailTrigger,
+  EntryBody,
+  NewRoutine,
+  PublicRoutine,
+  RoutineChange,
+  RoutineEvent,
+  RoutineMark,
+} from "../../../contracts/src/index.ts";
 
 export type ScheduleKind = Preset["kind"];
 
@@ -38,11 +46,18 @@ export interface RoutineForm {
   day: number;
   cron: string;
   webhook: boolean;
+  /** "When an email arrives" (#282), and its fields, kept while it's off. */
+  email: boolean;
+  mailboxId: string;
+  /** Addresses and @domains, comma-separated, as typed. */
+  senders: string;
+  subject: string;
+  saveAttachments: boolean;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export function formFrom(r?: Pick<PublicRoutine, "name" | "prompt" | "schedule" | "webhook">): RoutineForm {
+export function formFrom(r?: Pick<PublicRoutine, "name" | "prompt" | "schedule" | "webhook" | "email">): RoutineForm {
   const form: RoutineForm = {
     name: r?.name ?? "",
     prompt: r?.prompt ?? "",
@@ -53,6 +68,11 @@ export function formFrom(r?: Pick<PublicRoutine, "name" | "prompt" | "schedule" 
     day: 1,
     cron: r?.schedule ?? "",
     webhook: r?.webhook ?? false,
+    email: r?.email !== undefined,
+    mailboxId: r?.email?.mailboxId ?? "",
+    senders: r?.email?.from.join(", ") ?? "",
+    subject: r?.email?.subjectContains ?? "",
+    saveAttachments: r?.email?.saveAttachments ?? false,
   };
   const p = cronToPreset(r?.schedule);
   if (r) form.kind = p.kind;
@@ -83,9 +103,50 @@ export function formCron(f: RoutineForm): string | undefined {
   return presetToCron({ kind: f.kind, ...at });
 }
 
+/** The senders as typed, one each, lower case; commas, semicolons and spaces split them. */
+export const senderList = (text: string): string[] => [
+  ...new Set(
+    text
+      .split(/[,;\s]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+];
+
+const SENDER = /^([^\s@]+)?@[^\s@]+\.[^\s@]+$/;
+
+/** The form's email trigger, when it's on. */
+export function formEmail(f: RoutineForm): EmailTrigger | undefined {
+  if (!f.email) return undefined;
+  const subject = f.subject.trim();
+  return {
+    mailboxId: f.mailboxId,
+    from: senderList(f.senders),
+    ...(subject ? { subjectContains: subject } : {}),
+    ...(f.saveAttachments ? { saveAttachments: true } : {}),
+  };
+}
+
+export interface FormProblems {
+  name?: string;
+  prompt?: string;
+  schedule?: string;
+  mailbox?: string;
+  senders?: string;
+}
+
 /** What's wrong with the form, field by field, before it goes to the gateway (which checks again). */
-export function formProblems(f: RoutineForm): { name?: string; prompt?: string; schedule?: string } {
-  const out: { name?: string; prompt?: string; schedule?: string } = {};
+export function formProblems(f: RoutineForm): FormProblems {
+  const out: FormProblems = {};
+  if (f.email) {
+    if (f.mailboxId === "") out.mailbox = "Pick a mailbox.";
+    const senders = senderList(f.senders);
+    const bad = senders.find((s) => !SENDER.test(s));
+    if (senders.length === 0)
+      out.senders = "Add who the email comes from: an address, or @domain.com for anyone there.";
+    else if (bad) out.senders = `"${bad.slice(0, 60)}" isn't an address or a domain like @example.com.`;
+    else if (senders.length > 20) out.senders = "20 senders at most.";
+  }
   if (f.name.trim() === "") out.name = "Give the routine a name.";
   if (f.prompt.trim() === "") out.prompt = "Say what the routine should do.";
   const cron = formCron(f);
@@ -94,18 +155,22 @@ export function formProblems(f: RoutineForm): { name?: string; prompt?: string; 
   else if (cron !== undefined) {
     const parsed = parseSchedule(cron);
     if (!parsed.ok) out.schedule = parsed.error;
-  } else if (!f.webhook) out.schedule = "Give it a schedule or turn on its webhook, or it would never run.";
+  } else if (!f.webhook && !f.email) {
+    out.schedule = "Give it a schedule, a webhook or an email to start on, or it would never run.";
+  }
   return out;
 }
 
 /** The new routine the form describes. */
 export function formToNew(f: RoutineForm): NewRoutine {
   const schedule = formCron(f);
+  const email = formEmail(f);
   return {
     name: f.name.trim(),
     prompt: f.prompt.trim(),
     ...(schedule ? { schedule } : {}),
     ...(f.webhook ? { webhook: true } : {}),
+    ...(email ? { email } : {}),
   };
 }
 
@@ -119,7 +184,20 @@ export function formToChange(f: RoutineForm, saved: PublicRoutine): RoutineChang
   const after = schedule ? normalized(schedule) : undefined;
   if (after !== before) change.schedule = schedule ?? null;
   if (f.webhook !== saved.webhook) change.webhook = f.webhook;
+  const email = formEmail(f);
+  if (!email && saved.email) change.email = null;
+  else if (email && !sameEmail(email, saved.email)) change.email = email;
   return change;
+}
+
+function sameEmail(a: EmailTrigger, b: EmailTrigger | undefined): boolean {
+  return (
+    b !== undefined &&
+    a.mailboxId === b.mailboxId &&
+    a.from.join(",") === b.from.join(",") &&
+    (a.subjectContains ?? "") === (b.subjectContains ?? "") &&
+    (a.saveAttachments ?? false) === (b.saveAttachments ?? false)
+  );
 }
 
 /** A schedule by what it matches, so "MON-FRI" and "1-5" are the same; text that doesn't read stays as it is. */
@@ -161,15 +239,47 @@ export function routineSubtitle(r: PublicRoutine, now: number): string {
     const when = whenText(r.nextRunAt, now);
     parts.push(`next ${when.startsWith("To") ? when[0]?.toLowerCase() + when.slice(1) : when}`);
   }
-  if (!r.schedule) parts.push(r.webhook ? "Webhook only" : "Not scheduled");
+  if (r.email) parts.push(emailText(r.email));
+  if (!r.schedule && !r.email) parts.push(r.webhook ? "Webhook only" : "Not scheduled");
   else if (r.webhook) parts.push("webhook");
   return parts.join(" · ");
 }
 
-/** The line over a message a routine started: "Routine · Inbox", "· late", "· webhook" or "· run now". */
+/** An email trigger, short: "When email from bills@example.com arrives", "… from 3 senders …". */
+export function emailText(e: EmailTrigger): string {
+  const who = e.from.length === 1 ? e.from[0] : `${e.from.length} senders`;
+  return `When email from ${who} arrives`;
+}
+
+/** The line over a message a routine started: "Routine · Inbox", "· late", "· webhook", "· email" or "· run now". */
 export function routineLabel(mark: RoutineMark): string {
-  const how = mark.trigger === "webhook" ? " · webhook" : mark.trigger === "manual" ? " · run now" : "";
+  const how =
+    mark.trigger === "webhook"
+      ? " · webhook"
+      : mark.trigger === "manual"
+        ? " · run now"
+        : mark.trigger === "email"
+          ? " · email"
+          : "";
   return `Routine · ${mark.name}${how}${mark.late ? " · late" : ""}`;
+}
+
+const TRIGGER_WORDS: Record<RoutineEvent["trigger"], string> = {
+  schedule: "On schedule",
+  webhook: "From its webhook",
+  manual: "Run now",
+  email: "Email",
+};
+
+/** A routine's recent runs and skipped emails, newest first, as the editor lists them. */
+export function historyLines(events: readonly RoutineEvent[] | undefined, now: number, max = 5): string[] {
+  return (events ?? []).slice(0, max).map((e) => {
+    const when = whenText(e.at, now);
+    const mail = e.email ? `from ${e.email.from} · ${e.email.subject || "(no subject)"}` : "";
+    if (e.skipped) return `${when} · Skipped: 20 runs this hour · ${mail}`;
+    const how = e.trigger === "email" ? `Email ${mail}` : TRIGGER_WORDS[e.trigger];
+    return `${when} · ${how}${e.late ? " · late" : ""}`;
+  });
 }
 
 const ROUTINE_TOOLS = new Set(["create_routine", "update_routine", "delete_routine"]);

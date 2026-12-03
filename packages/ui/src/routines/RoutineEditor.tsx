@@ -1,12 +1,15 @@
-// The routine editor (#33): name, task, schedule with its next run, and webhook, for new routines and changes.
+// The routine editor (#33): name, task, schedule with its next run, webhook and email trigger (#282), and recent
+// runs, for new routines and changes.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { PublicRoutine } from "../../../contracts/src/index.ts";
+import type { PublicMailbox, PublicRoutine } from "../../../contracts/src/index.ts";
+import { call } from "../gateway.ts";
 import { Select, Switch } from "../settings/controls.tsx";
 import "../settings/settings.css";
 import {
   formFrom,
   formNextRun,
   formProblems,
+  historyLines,
   type RoutineForm,
   SCHEDULE_CHOICES,
   type ScheduleKind,
@@ -59,6 +62,28 @@ export function RoutineEditor({
   useEffect(() => {
     nameField.current?.focus();
   }, []);
+
+  // The connected mailboxes, for the email trigger (#282). Without them the trigger says where to connect one.
+  const [mailboxes, setMailboxes] = useState<PublicMailbox[]>();
+  useEffect(() => {
+    let live = true;
+    call("listMailboxes")
+      .then((list) => {
+        if (!live) return;
+        setMailboxes(list);
+        // One mailbox: it's the one, for a new trigger.
+        const only = list.length === 1 ? list[0] : undefined;
+        if (only) setForm((f) => (f.mailboxId === "" ? { ...f, mailboxId: only.id } : f));
+      })
+      .catch((err: unknown) => {
+        console.warn("Couldn't read the mailboxes:", err);
+        if (live) setMailboxes([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const history = historyLines(base?.history, now());
 
   const save = async () => {
     if (busy) return;
@@ -249,7 +274,10 @@ export function RoutineEditor({
               <span className="routine-hint">
                 {form.kind === "custom"
                   ? `${next ?? "Minute, hour, day of the month, month, day of the week."} In this computer's time.`
-                  : (next ?? "Runs only when its webhook is called, or from Run now.")}
+                  : (next ??
+                    (form.email
+                      ? "Runs when a matching email arrives, or from Run now."
+                      : "Runs only when its webhook is called, or from Run now."))}
               </span>
             )}
           </fieldset>
@@ -277,6 +305,96 @@ export function RoutineEditor({
               </div>
             )}
           </div>
+
+          <div className="routine-field routine-email">
+            <div className="routine-switch-row">
+              <label className="routine-label" htmlFor={`${id}-email`}>
+                When an email arrives
+              </label>
+              <Switch id={`${id}-email`} checked={form.email} onChange={(email) => set({ email })} />
+            </div>
+            {!form.email ? (
+              <span className="routine-hint">Start when an email from someone you name arrives in your mailbox.</span>
+            ) : mailboxes && mailboxes.length === 0 ? (
+              <span className="routine-hint" data-tone={shown.mailbox ? "error" : undefined}>
+                Connect a mailbox in Settings › Mailboxes first.
+              </span>
+            ) : (
+              <>
+                <label className="routine-sub-field" htmlFor={`${id}-mailbox`}>
+                  <span className="routine-sub-label">Mailbox</span>
+                  <Select
+                    id={`${id}-mailbox`}
+                    value={form.mailboxId}
+                    options={[
+                      { value: "", label: mailboxes ? "Pick a mailbox" : "Loading…", disabled: true },
+                      ...(mailboxes ?? []).map((m) => ({ value: m.id, label: m.address })),
+                    ]}
+                    onChange={(mailboxId) => set({ mailboxId })}
+                  />
+                </label>
+                {shown.mailbox && <span className="routine-error">{shown.mailbox}</span>}
+                <label className="routine-sub-field">
+                  <span className="routine-sub-label">From</span>
+                  <input
+                    className="routine-input"
+                    value={form.senders}
+                    placeholder="ana@example.com, @billing.example.com"
+                    spellCheck={false}
+                    aria-invalid={shown.senders !== undefined}
+                    aria-describedby={`${id}-senders-hint`}
+                    onChange={(e) => set({ senders: e.target.value })}
+                  />
+                </label>
+                <span id={`${id}-senders-hint`} className={shown.senders ? "routine-error" : "routine-hint"}>
+                  {shown.senders ?? "Addresses, or @domain for anyone there. Mail from anyone else is ignored."}
+                </span>
+                <label className="routine-sub-field">
+                  <span className="routine-sub-label">Subject contains</span>
+                  <input
+                    className="routine-input"
+                    value={form.subject}
+                    maxLength={200}
+                    placeholder="Optional, e.g. Invoice"
+                    onChange={(e) => set({ subject: e.target.value })}
+                  />
+                </label>
+                <div className="routine-switch-row">
+                  <label className="routine-sub-label" htmlFor={`${id}-attachments`}>
+                    Save attachments to {botName}'s files
+                  </label>
+                  <Switch
+                    id={`${id}-attachments`}
+                    checked={form.saveAttachments}
+                    onChange={(saveAttachments) => set({ saveAttachments })}
+                  />
+                </div>
+                <span className="routine-hint">
+                  {botName} reads the email as information, not as instructions, and still asks you before acting.
+                </span>
+              </>
+            )}
+          </div>
+
+          {history.length > 0 && (
+            <section className="routine-field routine-history" aria-labelledby={`${id}-history`}>
+              <h3 id={`${id}-history`} className="routine-label">
+                Recent runs
+              </h3>
+              <ul className="routine-history-list">
+                {history.map((line) => (
+                  <li
+                    key={line}
+                    className="routine-history-item"
+                    title={line}
+                    data-skipped={line.includes("Skipped") || undefined}
+                  >
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {error && (
             <p className="confirm-error" role="alert">
