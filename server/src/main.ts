@@ -2,7 +2,7 @@
 import { join, resolve } from "node:path";
 import { mergeRoles } from "./agent/roles.ts";
 import { RolesStore } from "./agent/roles-store.ts";
-import { readLine, resetPassword } from "./auth/reset.ts";
+import { createFirstAccount, readLine, resetPassword } from "./auth/reset.ts";
 import { AuthStore } from "./auth/store.ts";
 import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
@@ -85,14 +85,16 @@ if (publicUrl && !/^https?:\/\/[^/]+/.test(publicUrl)) {
 // Accounts, sessions, devices and pairing codes (#160).
 const auth = new AuthStore(join(dataDir, "gateway.db"));
 
-if (process.argv[2] === "reset-password") {
+const command = process.argv[2];
+if (command === "reset-password" || command === "create-account") {
   const name = process.argv[3];
   if (!name) {
-    console.error("Usage: node src/main.ts reset-password <account name>  (the new password on stdin)");
+    console.error(`Usage: node src/main.ts ${command} <account name>  (the password on stdin)`);
     process.exit(2);
   }
   try {
-    console.log(await resetPassword(auth, name, await readLine(process.stdin)));
+    const run = command === "reset-password" ? resetPassword : createFirstAccount;
+    console.log(await run(auth, name, await readLine(process.stdin)));
     auth.close();
     process.exit(0);
   } catch (err) {
