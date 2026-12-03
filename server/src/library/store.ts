@@ -42,6 +42,12 @@ export class LibraryStore {
     const { kind, title, path } = checkItem(input);
     const items = this.read(botId);
     const old = items.find((i) => i.path === path);
+    // The person allowed one version (#274): new content turns both switches off until they allow it again.
+    // An identical re-save keeps them.
+    const changed = old !== undefined && this.content(botId, old.id) !== input.content;
+    const granted = old?.network !== undefined || old?.publicLink !== undefined;
+    const keep = old !== undefined && !changed;
+    if (changed && old.publicLink) this.writeLinks(this.dropLinks((l) => l.botId === botId && l.itemId === old.id));
     const item: LibraryItem = {
       id: old?.id ?? randomUUID(),
       kind,
@@ -49,9 +55,13 @@ export class LibraryStore {
       path,
       pinned: old?.pinned ?? false,
       updatedAt: this.now(),
-      // The person's switches belong to the item, not to one version of it (#274).
-      ...(old?.network ? { network: old.network } : {}),
-      ...(old?.publicLink ? { publicLink: old.publicLink } : {}),
+      ...(keep && old.network ? { network: old.network } : {}),
+      ...(keep && old.publicLink ? { publicLink: old.publicLink } : {}),
+      ...(changed && granted
+        ? { sharingReset: { reason: "changed" as const, at: this.now() } }
+        : keep && old.sharingReset
+          ? { sharingReset: old.sharingReset }
+          : {}),
     };
     atomicWrite(join(this.dir(botId), "files", item.id), input.content);
     this.write(botId, [...items.filter((i) => i.id !== item.id), item]);
@@ -72,8 +82,10 @@ export class LibraryStore {
     const items = this.read(botId);
     const item = items.find((i) => i.id === id);
     if (!item) return undefined;
-    if (on) item.network = { by, at: this.now() };
-    else delete item.network;
+    if (on) {
+      item.network = { by, at: this.now() };
+      delete item.sharingReset;
+    } else delete item.network;
     this.write(botId, items);
     return item;
   }
@@ -91,6 +103,7 @@ export class LibraryStore {
     links[hashToken(token)] = { botId, itemId: id };
     this.writeLinks(links);
     item.publicLink = { by, at: this.now() };
+    delete item.sharingReset;
     this.write(botId, items);
     return { token, item };
   }

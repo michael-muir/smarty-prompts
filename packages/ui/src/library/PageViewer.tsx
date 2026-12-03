@@ -236,6 +236,7 @@ export function PageViewer({
           {state.publicLink && !publicUrl && (
             <p className="page-viewer-option-note">Turn it off and on again for a new link</p>
           )}
+          {state.changedNote && <p className="page-viewer-option-note">{state.changedNote}</p>}
           {state.reachNote && <p className="page-viewer-option-note">{state.reachNote}</p>}
           {shareNote && (
             <p className="page-viewer-option-note" role="alert">

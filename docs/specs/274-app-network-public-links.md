@@ -33,8 +33,10 @@ and keeps only `sha256(token)` (hex) in `<dataDir>/library/public.json` (`{[hash
 hashes the presented token and reads the map; nothing else is accepted. Making a new link replaces the old hash;
 `revokePublic`, removing the item and removing the bot delete the hash, so the old URL stops working at once.
 
-`save` keeps `pinned`, `network` and `publicLink` when the bot saves the same path again: the person's switches
-belong to the item, not to one version of it.
+`save` keeps `pinned` when the bot saves the same path again. The person allowed one version: when the bot saves
+different content, both switches turn off, the public link's hash is deleted (the old URL answers 404), and the item
+gets `sharingReset: {reason: "changed", at}`. The Sharing panel then says "Changed since you allowed it" until the
+person turns a switch on again, which clears it. A re-save with identical content keeps both switches.
 
 ### CSP (`server/src/library/routes.ts`)
 
@@ -101,6 +103,7 @@ shareLibraryItem: result { url: string; reachable?: boolean }
 | Public link: 256-bit token, stored hashed | `library.test.ts` › public link: token length, only the sha256 on disk |
 | Serves only that item, read-only | public link test: other items, other paths and methods refused; 404 for an unknown token |
 | Revocable at once | public link test: DELETE, item removal and bot removal end it |
+| New content needs approval again | `library.test.ts` › new content turns both switches off; identical keeps them |
 | Rate-limited | `library.test.ts` › public link rate limit |
 | Loopback warning, switch states | `panel-tabs.test.ts` › library options; review scene `page-viewer-sharing` |
 
@@ -108,5 +111,5 @@ shareLibraryItem: result { url: string; reachable?: boolean }
 
 - A page with the network on can read its own URL; on a public link that URL is the link itself, which is already
   public. `referrer-policy: no-referrer` keeps it out of outgoing requests' headers.
-- The bot can still change the content of an item whose network switch is on (with `library_save`, which asks
-  like `write_file`). The switch is per item, as the owner chose; the person can turn it off at any time.
+- Resolved (owner, 2026-12-02): a bot changing an allowed item no longer keeps the grants; new content turns both
+  switches off and the person re-approves that version.

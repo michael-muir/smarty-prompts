@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { BotTask, LibraryItem, TranscriptEntry } from "../../contracts/src/index.ts";
 import {
   absoluteLink,
+  CHANGED_NOTE,
   DONE_SHOWN,
   helpersFrom,
   sharingState,
@@ -103,4 +104,6 @@ test("sharing (#274): switches follow the item, the network switch only for page
   assert.equal(sharingState({ ...base, kind: "page" }, true).canUseNetwork, true);
   assert.equal(sharingState(base, false).reachNote, UNREACHABLE_NOTE);
   assert.equal(sharingState(base, undefined).reachNote, undefined, "unknown yet: no warning");
+  assert.equal(sharingState(base, true).changedNote, undefined);
+  assert.equal(sharingState({ ...base, sharingReset: { reason: "changed", at: 4 } }, true).changedNote, CHANGED_NOTE);
 });

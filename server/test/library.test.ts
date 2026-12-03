@@ -311,9 +311,10 @@ test("library network switch (#274): off by default, CSP per setting, who and wh
     ).json()) as { path: string };
     assert.match((await fetch(`${base}${path}`)).headers.get("content-security-policy") ?? "", /connect-src https:/);
 
-    // A bot saving the same app again keeps the person's switch; its tool has no way to change it.
-    library.save("nova", { kind: "app", title: "Weather 2", path: "w.html", content: "v2" });
+    // An identical re-save keeps the person's switch.
+    library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
     assert.ok(library.get("nova", app.id)?.network);
+    assert.equal(library.get("nova", app.id)?.sharingReset, undefined);
 
     const off = (await (await patch(base, app.id, { network: false })).json()) as LibraryItem;
     assert.equal(off.network, undefined);
@@ -403,4 +404,36 @@ test("library public link (#274): an address is limited, with retry-after", asyn
     assert.equal((await fetch(url)).status, 200, "a new minute");
   }, rate);
   assert.ok(PUBLIC_RATE >= 30, "enough to open and reload a page");
+});
+
+test("library (#274): new content from the bot turns both switches off and ends the public link; identical keeps them", async () => {
+  await withServer(async ({ base, library }) => {
+    const app = library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
+    await patch(base, app.id, { network: true });
+    const made = library.makePublic("nova", app.id, "me");
+    assert.ok(made);
+    const url = `${base}/api/v1/public/library/${made.token}`;
+
+    library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: PAGE });
+    const same = library.get("nova", app.id);
+    assert.ok(same?.network && same.publicLink && !same.sharingReset, "identical content keeps both");
+    assert.equal((await fetch(url)).status, 200);
+
+    library.save("nova", { kind: "app", title: "Weather", path: "w.html", content: "<p>v2</p>" });
+    const changed = library.get("nova", app.id);
+    assert.equal(changed?.network, undefined);
+    assert.equal(changed?.publicLink, undefined);
+    assert.equal(changed?.sharingReset?.reason, "changed");
+    assert.equal((await fetch(url)).status, 404, "the old public link is dead");
+    assert.equal(
+      (await fetch(`${base}/api/v1/library/nova/${app.id}`, { headers: bearer })).headers.get(
+        "content-security-policy",
+      ),
+      PAGE_CSP,
+    );
+
+    // Allowing it again clears the note.
+    const again = (await (await patch(base, app.id, { network: true })).json()) as LibraryItem;
+    assert.equal(again.sharingReset, undefined);
+  });
 });
