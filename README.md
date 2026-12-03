@@ -32,6 +32,11 @@ backend: Claude, OpenAI-compatible APIs (OpenAI, xAI, OpenRouter), local models 
 - [ ] Desktop client wired to the backend
 - [ ] [Future features](docs/FUTURE_FEATURES.md)
 
+## Run it on a server
+
+One command installs the gateway and web app with Docker Compose; the desktop app and phones connect to it. See
+[`docs/self-host.md`](docs/self-host.md).
+
 ## Notes
 
 Reference material was captured from a locally installed copy of Grok Bot for design reference only.
