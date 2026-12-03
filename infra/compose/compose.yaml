@@ -1,0 +1,29 @@
+# SmartyPrompts on a server (#287): the gateway and the web app from the published image, data in a named volume.
+# install.sh writes .env beside this file (GATEWAY_TOKEN and friends); docs/self-host.md has the rest.
+name: smartyprompts
+
+services:
+  gateway:
+    image: ghcr.io/michael-muir/smarty-prompts:${SMARTY_VERSION:-latest}
+    restart: unless-stopped
+    env_file: .env
+    # Only this machine by default: put HTTPS (Caddy, docs/self-host.md) in front, or set SMARTY_BIND=0.0.0.0.
+    ports:
+      - "${SMARTY_BIND:-127.0.0.1}:${SMARTY_PORT:-8787}:8787"
+    volumes:
+      - data:/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch("http://127.0.0.1:8787/api/v1/health", { headers: { authorization: "Bearer " + process.env.GATEWAY_TOKEN } })
+          .then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  data:
