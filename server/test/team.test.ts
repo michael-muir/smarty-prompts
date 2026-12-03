@@ -90,7 +90,7 @@ test("team http: an invite link signs a person up once; a bad token is refused a
       token: string;
       url: string;
     };
-    assert.match(inv.url, /\/join#/);
+    assert.match(inv.url, /\/#join=[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(await (await fetch(`${base}/api/v1/auth/invite`, post({ token: inv.token }))).json(), {
       open: true,
     });

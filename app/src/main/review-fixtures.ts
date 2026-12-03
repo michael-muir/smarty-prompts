@@ -6,6 +6,7 @@ import type {
   BotTask,
   LibraryItem,
   MemoryList,
+  NewInvite,
   ProviderSummary,
   PublicBot,
   PublicConnector,
@@ -13,6 +14,7 @@ import type {
   PublicRoom,
   PublicRoutine,
   Skill,
+  TeamView,
   TranscriptEntry,
   VaultDetails,
   VaultItem,
@@ -112,6 +114,24 @@ export const REVIEW_ACTIVITY: readonly BotActivity[] = [];
 export const REVIEW_MODELS = ["llama3.2", "llama3.1"];
 
 export const REVIEW_TEST: ProviderTest = { ok: true, models: [...REVIEW_MODELS] };
+
+/** The team (#286): Mia owns the gateway, Cy is an admin, Bo a member, and one invite is open. */
+const TEAM_AT = "2026-12-01T10:00:00.000Z";
+export const REVIEW_TEAM: TeamView = {
+  me: { id: "p-mia", name: "Mia", role: "owner", createdAt: TEAM_AT },
+  people: [
+    { id: "p-mia", name: "Mia", role: "owner", createdAt: TEAM_AT },
+    { id: "p-cy", name: "Cy Twombly", role: "admin", createdAt: TEAM_AT },
+    { id: "p-bo", name: "Bo Diddley", role: "member", createdAt: TEAM_AT },
+  ],
+  invites: [{ id: "inv-1", createdAt: TEAM_AT, expiresAt: "2026-12-08T10:00:00.000Z", createdBy: "p-mia" }],
+};
+
+export const REVIEW_INVITE: NewInvite = {
+  invite: { id: "inv-2", createdAt: TEAM_AT, expiresAt: "2026-12-08T10:00:00.000Z", createdBy: "p-mia" },
+  token: "R".repeat(43),
+  url: `https://bots.example.com/#join=${"R".repeat(43)}`,
+};
 
 /** Memory (issue 262): two of the main bot's, one shared, and Nova's memory turned off. */
 export const REVIEW_MEMORIES: MemoryList = {
@@ -1112,6 +1132,23 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [{ kind: "settings" }, { kind: "wait", selector: ".settings-dialog" }, { kind: "click", text: "Memory" }],
     start: chatStart,
     until: ".memory-list",
+  },
+  {
+    id: "settings-team",
+    title: "Settings, Team",
+    reference: null,
+    note: "Issue 286, our own design: the people and their roles, a new invite link, an open one, and Remove.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Team" },
+      { kind: "wait", selector: ".team-invite" },
+      { kind: "click", text: "Make an invite link" },
+    ],
+    start: chatStart,
+    until: ".team-link",
   },
   {
     id: "settings-skills",

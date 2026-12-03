@@ -48,19 +48,36 @@ export const savePaired = (store: SecureStore, p: Paired) => store.set(KEY, JSON
 export const forgetPaired = (store: SecureStore) => store.remove(KEY);
 
 /** Redeems a pairing code shown on another device. Errors carry the gateway's words. */
-export async function redeem(
+export function redeem(
   gateway: string,
   code: string,
   label: string,
   platform: "ios" | "android" | "other",
   fetchFn: typeof fetch = fetch,
 ): Promise<Paired> {
+  return issue(gateway, "/pairing/redeem", { code, label, platform }, fetchFn);
+}
+
+/** Joins the team an invite link is for (#286): a new account, and this phone signed in to it. */
+export function join(
+  gateway: string,
+  token: string,
+  name: string,
+  password: string,
+  label: string,
+  platform: "ios" | "android" | "other",
+  fetchFn: typeof fetch = fetch,
+): Promise<Paired> {
+  return issue(gateway, "/auth/join", { token, name, password, device: { label, platform } }, fetchFn);
+}
+
+async function issue(gateway: string, path: string, payload: unknown, fetchFn: typeof fetch): Promise<Paired> {
   let res: Response;
   try {
-    res = await fetchFn(`${gateway}/api/v1/pairing/redeem`, {
+    res = await fetchFn(`${gateway}/api/v1${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ code, label, platform }),
+      body: JSON.stringify(payload),
     });
   } catch (err) {
     throw new Error(`Couldn't reach ${gateway}. Check the address and your connection. (${String(err)})`);

@@ -45,6 +45,7 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "mailbox-add": null,
   "routine-email": null,
   "settings-memory": null,
+  "settings-team": null,
   "settings-skills": "27-skills.png",
   "settings-apps": null,
   "connector-custom": null,

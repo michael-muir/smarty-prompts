@@ -46,7 +46,9 @@ export interface UpdateControls {
 export type WhereChoice =
   | { kind: "local" }
   | { kind: "sign-in"; url: string; name: string; password: string }
-  | { kind: "code"; url: string; code: string };
+  | { kind: "code"; url: string; code: string }
+  /** An invite link (#286): a new account on the server's team. */
+  | { kind: "join"; url: string; token: string; name: string; password: string };
 
 /** Choosing where the bots run, where the app can run them itself (desktop). The app restarts on success. */
 export interface WhereControls {

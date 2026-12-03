@@ -71,6 +71,15 @@ export function checkWhereChoice(v: unknown): WhereChoice | undefined {
   if (c.kind === "code" && text(c.url, 2000) && text(c.code, 64)) {
     return { kind: "code", url: String(c.url), code: String(c.code) };
   }
+  if (c.kind === "join" && text(c.url, 2000) && text(c.token, 64) && text(c.name, 200) && text(c.password, 1024)) {
+    return {
+      kind: "join",
+      url: String(c.url),
+      token: String(c.token),
+      name: String(c.name),
+      password: String(c.password),
+    };
+  }
   return undefined;
 }
 
@@ -643,6 +652,16 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   updateMemory: (a): a is [string, MemoryChange] => a.length === 2 && isId(a[0]) && isMemoryChange(a[1]),
   deleteMemory: (a): a is [string] => a.length === 1 && isId(a[0]),
   setBotMemory: (a): a is [string, boolean] => a.length === 2 && isId(a[0]) && isBoolean(a[1]),
+  team: (a): a is [] => a.length === 0,
+  createInvite: (a): a is [] => a.length === 0,
+  revokeInvite: (a): a is [string] => a.length === 1 && isId(a[0]),
+  removePerson: (a): a is [string] => a.length === 1 && isId(a[0]),
+  setPersonRole: (a): a is [string, "admin" | "member"] =>
+    a.length === 2 && isId(a[0]) && (a[1] === "admin" || a[1] === "member"),
+  setBotSharing: (a): a is [string, "private" | "team"] =>
+    a.length === 2 && isId(a[0]) && (a[1] === "private" || a[1] === "team"),
+  setComputerSharing: (a): a is [string, "private" | "team"] =>
+    a.length === 2 && isId(a[0]) && (a[1] === "private" || a[1] === "team"),
   listSkills: (a): a is [] => a.length === 0,
   getSkill: (a): a is [string] => a.length === 1 && isId(a[0]),
   updateSkill: (a): a is [string, SkillInput] => a.length === 2 && isId(a[0]) && isSkillInput(a[1]),

@@ -2,7 +2,7 @@
 // and the mobile Platform's requests carry the token and wait out a dropped connection.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { forgetPaired, loadPaired, redeem, type SecureStore, savePaired } from "../src/device.ts";
+import { forgetPaired, join, loadPaired, redeem, type SecureStore, savePaired } from "../src/device.ts";
 import { tokenFetch } from "../src/mobile-platform.ts";
 
 function memoryStore(): SecureStore & { data: Map<string, string> } {
@@ -56,6 +56,28 @@ test("pairing: a code is redeemed for a token; the gateway's refusal is shown in
     throw new TypeError("fetch failed");
   };
   await assert.rejects(redeem("https://g.example", "X", "Phone", "ios", down), /Couldn't reach/);
+});
+
+test("joining a team (#286): an invite link's token, a name and a password become this phone's sign-in", async () => {
+  const seen: unknown[] = [];
+  const ok: typeof fetch = async (input, init) => {
+    seen.push([String(input), JSON.parse(String(init?.body))]);
+    return new Response(JSON.stringify({ account: { id: "a1" }, deviceId: "d2", token: "tok2" }), { status: 201 });
+  };
+  assert.deepEqual(await join("https://g.example", "T", "Bo", "pw pw pw pw", "iPhone", "ios", ok), {
+    gateway: "https://g.example",
+    deviceId: "d2",
+    token: "tok2",
+  });
+  assert.deepEqual(seen, [
+    [
+      "https://g.example/api/v1/auth/join",
+      { token: "T", name: "Bo", password: "pw pw pw pw", device: { label: "iPhone", platform: "ios" } },
+    ],
+  ]);
+  const used: typeof fetch = async () =>
+    new Response(JSON.stringify({ error: "This invite link doesn't work any more." }), { status: 400 });
+  await assert.rejects(join("https://g.example", "T", "Bo", "x", "Phone", "ios", used), /doesn't work any more/);
 });
 
 test("requests from the phone carry its token and never a cookie", async () => {

@@ -18,6 +18,7 @@ import {
   REVIEW_EMAIL_ROUTINE,
   REVIEW_INTEGRATION_CONNECTIONS,
   REVIEW_INTEGRATION_SOURCES,
+  REVIEW_INVITE,
   REVIEW_LANGUAGES,
   REVIEW_LIBRARY,
   REVIEW_MAILBOXES,
@@ -33,6 +34,7 @@ import {
   REVIEW_TASKS,
   REVIEW_TEACH_DRAFT,
   REVIEW_TEACH_INFO,
+  REVIEW_TEAM,
   REVIEW_TEST,
   REVIEW_VAULT,
   REVIEW_VAULT_DETAILS,
@@ -145,6 +147,9 @@ function answer(name: string, args: readonly unknown[]): unknown {
     if (!skill) throw new Error(`No skill ${slug}`);
     return skill;
   }
+  // The team (#286): only the team scene has one; elsewhere the app is in local mode, as before.
+  if (name === "team") return scene.id === "settings-team" ? REVIEW_TEAM : { me: null, people: [], invites: [] };
+  if (name === "createInvite") return REVIEW_INVITE;
   if (name === "listRoutines") {
     const [botId] = args as [string?];
     // The email routine only in its scene (#282), so earlier captures don't change.
