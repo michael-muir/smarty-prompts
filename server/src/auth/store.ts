@@ -1,15 +1,23 @@
 // Accounts, sessions, devices and pairing codes (#160), in DATA_DIR/gateway.db through node:sqlite.
-// Only hashes of tokens and codes are kept. One owner account per gateway for now; the schema allows more.
+// Only hashes of tokens, codes and invites are kept. One team per gateway (#283): the first account is its owner.
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { PUSH_KINDS, type PushKind } from "../push/types.ts";
-import type { Account, DevicePlatform, DeviceSummary } from "../types.ts";
+import {
+  type Account,
+  type DevicePlatform,
+  type DeviceSummary,
+  type InviteSummary,
+  ROLES,
+  type Role,
+} from "../types.ts";
 import { hashToken, newPairingCode, newToken, normalizePairingCode } from "./tokens.ts";
 
 export const COOKIE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 export const PAIRING_CODE_MS = 10 * 60 * 1000;
+export const INVITE_MS = 7 * 24 * 60 * 60 * 1000;
 /** last_seen_at moves at most this often, so every request isn't a write. */
 const SEEN_EVERY_MS = 60 * 1000;
 
@@ -72,6 +80,19 @@ const MIGRATIONS = [
      created_at INTEGER NOT NULL,
      updated_at INTEGER NOT NULL
    );`,
+  // Teams (#283): a role per account (the oldest is the owner) and single-use invite links.
+  `ALTER TABLE accounts ADD COLUMN role TEXT NOT NULL DEFAULT 'member';
+   UPDATE accounts SET role = 'owner' WHERE id = (SELECT id FROM accounts ORDER BY created_at, rowid LIMIT 1);
+   CREATE TABLE invites (
+     id TEXT PRIMARY KEY,
+     token_hash TEXT NOT NULL UNIQUE,
+     created_by TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+     created_at INTEGER NOT NULL,
+     expires_at INTEGER NOT NULL,
+     used_at INTEGER,
+     used_by TEXT,
+     revoked_at INTEGER
+   );`,
 ];
 
 type Row = Record<string, unknown>;
@@ -129,17 +150,131 @@ export class AuthStore {
     return this.db.prepare("SELECT 1 FROM accounts LIMIT 1").get() !== undefined;
   }
 
-  /** The first and only account; refused once there is one. */
+  /** The first account, the team's owner; refused once there is one. Others join by invite. */
   createAccount(name: string, passwordHash: string): Account {
+    if (this.hasAccount()) throw new AuthError("This gateway already has its account.", 409);
+    return this.insertAccount(name, passwordHash, "owner");
+  }
+
+  private insertAccount(name: string, passwordHash: string, role: Role): Account {
     const clean = name.trim();
     if (!clean || clean.length > 60) throw new AuthError("Use a name of 1 to 60 characters.", 400);
-    if (this.hasAccount()) throw new AuthError("This gateway already has its account.", 409);
+    if (this.db.prepare("SELECT 1 FROM accounts WHERE name_key = ?").get(clean.toLowerCase())) {
+      throw new AuthError("Someone already has that name. Pick another.", 409);
+    }
     const id = randomUUID();
     const at = this.now();
     this.db
-      .prepare("INSERT INTO accounts (id, name, name_key, password_hash, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(id, clean, clean.toLowerCase(), passwordHash, at);
-    return { id, name: clean, createdAt: iso(at) };
+      .prepare("INSERT INTO accounts (id, name, name_key, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, clean, clean.toLowerCase(), passwordHash, at, role);
+    return { id, name: clean, createdAt: iso(at), role };
+  }
+
+  /** Everyone on the team, oldest first. */
+  people(): Account[] {
+    return (this.db.prepare("SELECT * FROM accounts ORDER BY created_at, rowid").all() as Row[]).map(toAccount);
+  }
+
+  /** The owner's account id, once there is one. */
+  ownerId(): string | undefined {
+    const row = this.db.prepare("SELECT id FROM accounts WHERE role = 'owner' LIMIT 1").get() as Row | undefined;
+    return row ? str(row.id) : undefined;
+  }
+
+  /** Changes a role. The owner's role can't change, and nobody else can become owner. */
+  setRole(id: string, role: Role): Account {
+    const person = this.account(id);
+    if (!person) throw new AuthError("No such person.", 404);
+    if (person.role === "owner" || role === "owner") throw new AuthError("The owner's role can't change.", 400);
+    this.db.prepare("UPDATE accounts SET role = ? WHERE id = ?").run(role, id);
+    return { id: person.id, name: person.name, createdAt: person.createdAt, role };
+  }
+
+  /** Removes a person with their sessions and devices; returns the ended session ids. The owner can't be removed. */
+  removePerson(id: string): string[] {
+    const person = this.account(id);
+    if (!person) throw new AuthError("No such person.", 404);
+    if (person.role === "owner") throw new AuthError("The owner can't be removed.", 400);
+    const ended = (
+      this.db
+        .prepare(
+          "SELECT id FROM sessions WHERE account_id = ? OR device_id IN (SELECT id FROM devices WHERE account_id = ?)",
+        )
+        .all(id, id) as Row[]
+    ).map((r) => str(r.id));
+    this.db.exec("BEGIN");
+    try {
+      this.db.prepare("DELETE FROM devices WHERE account_id = ?").run(id);
+      this.db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    return ended;
+  }
+
+  // Invites (#283)
+
+  /** A single-use invite link token, good for seven days. Only its hash is kept. */
+  newInvite(createdBy: string | undefined): { invite: InviteSummary; token: string } {
+    const at = this.now();
+    const id = randomUUID();
+    const token = newToken();
+    const expiresAt = at + INVITE_MS;
+    this.db
+      .prepare("INSERT INTO invites (id, token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+      .run(id, hashToken(token), createdBy ?? null, at, expiresAt);
+    return { invite: { id, createdAt: iso(at), expiresAt: iso(expiresAt), createdBy: createdBy ?? null }, token };
+  }
+
+  /** Invites still open: not used, revoked or expired. */
+  invites(): InviteSummary[] {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at",
+      )
+      .all(this.now()) as Row[];
+    return rows.map((r) => ({
+      id: str(r.id),
+      createdAt: iso(num(r.created_at)),
+      expiresAt: iso(num(r.expires_at)),
+      createdBy: optStr(r.created_by) ?? null,
+    }));
+  }
+
+  /** Revokes an open invite; false when there's no such open invite. */
+  revokeInvite(id: string): boolean {
+    const r = this.db
+      .prepare("UPDATE invites SET revoked_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL")
+      .run(this.now(), id);
+    return Number(r.changes) > 0;
+  }
+
+  /** Whether an invite token can still be used (for the sign-up screen). */
+  inviteOpen(token: string): boolean {
+    const row = this.db.prepare("SELECT * FROM invites WHERE token_hash = ?").get(hashToken(token)) as Row | undefined;
+    return !!row && row.used_at === null && row.revoked_at === null && num(row.expires_at) > this.now();
+  }
+
+  /** Spends an invite for a new member account. Unknown, used, revoked and expired all read the same. */
+  joinWithInvite(token: string, name: string, passwordHash: string): Account {
+    const hash = hashToken(token);
+    const at = this.now();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const row = this.db.prepare("SELECT * FROM invites WHERE token_hash = ?").get(hash) as Row | undefined;
+      if (!row || row.used_at !== null || row.revoked_at !== null || num(row.expires_at) <= at) {
+        throw new AuthError("This invite link doesn't work any more. Ask for a new one.", 400);
+      }
+      const account = this.insertAccount(name, passwordHash, "member");
+      this.db.prepare("UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ?").run(at, account.id, hash);
+      this.db.exec("COMMIT");
+      return account;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
   }
 
   accountByName(name: string): (Account & { passwordHash: string }) | undefined {
@@ -238,8 +373,14 @@ export class AuthStore {
 
   // Devices
 
-  devices(currentDeviceId?: string): DeviceSummary[] {
-    return (this.db.prepare("SELECT * FROM devices ORDER BY created_at").all() as Row[]).map((r) => ({
+  /** Devices: all of them, or one person's when `accountId` is given. */
+  devices(currentDeviceId?: string, accountId?: string): DeviceSummary[] {
+    const rows = (
+      accountId === undefined
+        ? this.db.prepare("SELECT * FROM devices ORDER BY created_at").all()
+        : this.db.prepare("SELECT * FROM devices WHERE account_id = ? ORDER BY created_at").all(accountId)
+    ) as Row[];
+    return rows.map((r) => ({
       id: str(r.id),
       label: str(r.label),
       platform: str(r.platform) as DevicePlatform,
@@ -250,8 +391,9 @@ export class AuthStore {
   }
 
   /** Forgets a device; returns the ids of the sessions that ended, or undefined when there's no such device. */
-  removeDevice(id: string): string[] | undefined {
-    if (!this.db.prepare("SELECT 1 FROM devices WHERE id = ?").get(id)) return undefined;
+  removeDevice(id: string, accountId?: string): string[] | undefined {
+    const row = this.db.prepare("SELECT account_id FROM devices WHERE id = ?").get(id) as Row | undefined;
+    if (!row || (accountId !== undefined && row.account_id !== accountId)) return undefined;
     const ended = (this.db.prepare("SELECT id FROM sessions WHERE device_id = ?").all(id) as Row[]).map((r) =>
       str(r.id),
     );
@@ -325,5 +467,6 @@ export class AuthStore {
 }
 
 function toAccount(row: Row): Account {
-  return { id: str(row.id), name: str(row.name), createdAt: iso(num(row.created_at)) };
+  const role = ROLES.find((r) => r === row.role) ?? "member";
+  return { id: str(row.id), name: str(row.name), createdAt: iso(num(row.created_at)), role };
 }
