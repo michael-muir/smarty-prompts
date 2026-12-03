@@ -287,3 +287,29 @@ Each step ends releasable; data migrations are versioned in `migrations.json` (a
 | 8-7 | UI: Settings › Memory and Settings › Skills |
 | 8-8 | UI: bot panel Activity and Library tabs, page viewer |
 | 8-9 | UI: Teach a task overlay and review card |
+
+## 8. Phase 9 design
+
+- **Mailboxes** (`server/src/mail/`): store in `gateway.db`; IMAP through `imapflow` and parsing through `mailparser` (new, pinned: Node has no IMAP or MIME parser, and both are maintained and widely used); Gmail and Outlook through their REST APIs with connector tokens. A `MailSource` interface (`watch(signal, onMessage)`, `fetch(id)`) hides the kind. Tests use a local IMAP emulator and recorded Gmail and Graph fixtures.
+- **Email trigger** (`server/src/routines/`): the trigger type and filter live on the routine; `scheduler.ts` gets a watcher per mailbox in use, shared by its routines; a seen-ID table gives dedupe and rate limits. The run prompt is built by one pure function that fences the email as untrusted.
+- **Teams** (`server/src/auth/`, `server/src/teams/`): roles and invites in `gateway.db`; `access.ts` becomes the single `canSee/canEdit/canAdmin(person, resource)` check used by `http.ts` routes and SSE filters; a migration sets `ownerId` to the first owner and `visibility` to private. Per-person stores (memory, vault, connectors, mailboxes) take `personId` in their keys. Local mode (no accounts) behaves as today.
+- **Docker** (`server/Dockerfile`, `infra/compose/`): a multi-stage image with the gateway and the built web client, non-root user, `DATA_DIR` volume; `release.yml` builds both architectures with Buildx and pushes to GHCR; `install.sh` is POSIX sh, checked by ShellCheck in CI.
+- **Google and Microsoft** (`server/src/integrations/google/`, `.../microsoft/`): connector definitions on the existing connector hub and OAuth code; scopes asked per tool group; send and create tools use approval cards. The person registers their own OAuth app (setup steps in the connect dialog).
+- **UI** (`packages/ui`): routine editor gains "When an email arrives"; Settings › Mailboxes; Settings › Team (people, roles, invites); share switch on bots and computers; author names in chats; sign-in from an invite link; catalog search and filters.
+
+### Phase 9 issues (proposed)
+
+| # | Issue |
+| --- | --- |
+| 9-1 (#280) | Mailboxes: store, IMAP/Gmail/Outlook sources, emulator |
+| 9-2 (#281) | Email routine trigger: watcher, filters, dedupe, untrusted prompt |
+| 9-3 (#282) | UI: Settings › Mailboxes and the email trigger in the routine editor |
+| 9-4 (#283) | Teams: roles, invites and accounts |
+| 9-5 (#284) | Teams: ownership, sharing and one access check |
+| 9-6 (#285) | Teams: per-person memory, secrets, approvals and authors |
+| 9-7 (#286) | UI: Settings › Team, invite sign-in, share switches, author names |
+| 9-8 (#287) | Published Docker images, Compose file and installer |
+| 9-9 (#288) | Self-hosting guide |
+| 9-10 (#289) | Google connectors: Gmail, Calendar, Drive |
+| 9-11 (#290) | Microsoft connectors: Outlook, Calendar, OneDrive |
+| 9-12 (#291) | Integration catalog: one searchable list |

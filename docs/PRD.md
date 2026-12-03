@@ -158,7 +158,7 @@ Verification work (emulators, offline CI, computer replay) runs alongside every 
 
 - Push notifications without a third-party relay: self-hosted push (UnifiedPush/ntfy) on Android is possible;
   iOS requires Apple's service. Proposed: APNs/FCM are allowed as the one opt-in exception, off by default.
-- Team features (shared bots, roles) after 1.0?
+- Team features (shared bots, roles): planned for Phase 9 (§11).
 
 ## 10. Phase 8: memory, library, tasks and teaching
 
@@ -178,3 +178,24 @@ Added 2026-12-02. Same principles as §2: feels like Grok Bot, no visual overhau
 | P-TCH-2 | Recording shows a clear on-screen indicator, can be stopped at any time, and stays on the device unless the person saves the skill. | M |
 
 Out of scope for Phase 8: email inboxes, messaging bridges, templates and sharing, teams.
+
+## 11. Phase 9: email triggers, teams, self-hosting and integrations
+
+Added 2026-12-02. Same principles as §2: feels like Grok Bot, no visual overhaul, local first.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-EML-1 | A routine can start when an email arrives in a mailbox the person connects (IMAP with an app password, Gmail or Outlook), filtered by sender and subject. | M |
+| P-EML-2 | The email's sender, subject, body and attachment names reach the run as untrusted input; acting on them follows the bot's normal approvals. Each email starts at most one run. | M |
+| P-EML-3 | Mailbox credentials live in the vault or OS keychain and never reach the model, logs or transcript. Only routines that use a mailbox read it. | M |
+| P-TEAM-1 | The gateway owner can invite people by link. Each person has their own account and a role: owner, admin or member. One team per gateway. | M |
+| P-TEAM-2 | Bots and bot computers are private to their creator or shared with the team; people only see what they own or what is shared with them. | M |
+| P-TEAM-3 | Team members can join group chats with shared bots; each message shows who sent it. Approvals go to the person who started the run. | M |
+| P-TEAM-4 | Each person's memory, secrets, connected accounts and mailboxes stay theirs, even on shared bots. | M |
+| P-HOST-1 | The gateway and web app ship as published Docker images (amd64 and arm64) with a Compose file and a one-line installer that creates random secrets. | M |
+| P-HOST-2 | A short guide covers running on a server with HTTPS and connecting the desktop and mobile apps to it. | S |
+| P-INT-1 | First-party Google (Gmail, Calendar, Drive) and Microsoft (Outlook, Calendar, OneDrive) connectors, signed in with the person's own OAuth app. | M |
+| P-INT-2 | A bigger integration catalog: more hosted MCP servers and the optional Composio and Pipedream catalogs, searchable in one place. | S |
+
+Out of scope for Phase 9: inbound email addresses, several teams per gateway, billing, more sandbox providers,
+messaging bridges.
