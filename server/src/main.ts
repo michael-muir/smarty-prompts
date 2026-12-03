@@ -28,6 +28,10 @@ import { Credentials, KeychainKeyStore } from "./keys.ts";
 import { LibraryStore } from "./library/store.ts";
 import { LocalExecutor } from "./local/executor.ts";
 import { LocalGate } from "./local/gate.ts";
+import type { MailDeps } from "./mail/mailboxes.ts";
+import { tokenFrom } from "./mail/rest.ts";
+import { MailError } from "./mail/source.ts";
+import { MailboxStore } from "./mail/store.ts";
 import { MemoryStore } from "./memory/store.ts";
 import { ModelLists } from "./model-lists.ts";
 import { providerSetup } from "./providers/index.ts";
@@ -283,6 +287,26 @@ const webhooks = createWebhookServer({ routines, gateway, connectors, ownApps })
 // The vault (#35): its secrets in the same store as bot secrets.
 const vault = new VaultStore(dataDir, secretStore);
 gateway.useVault(vault);
+// Mailboxes (#280): in gateway.db, passwords in the same secret store. Gmail uses a Google connection with the mail
+// group (#289) through the one `google` provider, so its tokens refresh in one place; Outlook its connector's token.
+const googleMail = (id: string) => google.connections("mail").some((c) => c.id === id);
+const mail: MailDeps = {
+  store: new MailboxStore(join(dataDir, "gateway.db"), secretStore),
+  tokens: async (connectorId, signal) => {
+    if (!googleMail(connectorId)) return tokenFrom(connectorStore.oauth(connectorId, "tokens"));
+    try {
+      return await google.accessToken(connectorId, signal);
+    } catch (err) {
+      if (signal.aborted) throw err;
+      throw new MailError("signin", "The Google account's sign-in has expired. Sign in again in Connected apps.");
+    }
+  },
+  hasConnector: (id) => googleMail(id) || connectorStore.get(id) !== undefined,
+  gmailBase: (process.env.GOOGLE_API_BASE ? googleUrlsAt(process.env.GOOGLE_API_BASE) : GOOGLE_URLS).api.replace(
+    /\/+$/,
+    "",
+  ),
+};
 // Group chats (#37).
 gateway.useRooms(new RoomStore(dataDir));
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
@@ -376,6 +400,7 @@ const server = createHttpServer({
   connectors,
   integrations,
   vault,
+  mail,
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token,
   ...(webDir ? { webDir } : {}),

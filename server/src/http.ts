@@ -105,6 +105,13 @@
 //   PUT   /vault/:id                     VaultInput (a missing password, number or code keeps the saved one)
 //   DELETE /vault/:id                                   -> 204, with its secrets
 //
+// Mailboxes (#280). No answer holds a password, a token or where one is kept.
+//   GET   /mailboxes                     the person's mailboxes
+//   POST  /mailboxes                     {kind: "imap", address, host, port?, username?, password} | {kind: "gmail" |
+//                                         "outlook", connectorId} -> 201 once it signs in; 400 bad input; 502 {error, reason}
+//   POST  /mailboxes/:id/check           signs in again -> 200 the mailbox; 502 {error, reason}
+//   DELETE /mailboxes/:id                -> 204, with its password
+//
 // Group chats (#37). A room's chat works like a bot's: the same entries, stream and card answers.
 //   GET   /rooms                         every room {id, name, botIds, leadId, createdAt, working}
 //   POST  /rooms                         {name, botIds, leadId?} -> 201; 400 with why not
@@ -163,6 +170,8 @@ import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from
 import { botLibraryRoute, type LibraryResponse, PublicRateLimit, servedItem, ViewTokens } from "./library/routes.ts";
 import type { LibraryStore } from "./library/store.ts";
 import { FileRefused, type LocalExecutor } from "./local/executor.ts";
+import type { MailDeps } from "./mail/mailboxes.ts";
+import { mailRoute } from "./mail/routes.ts";
 import { memoryRoute } from "./memory/routes.ts";
 import type { MemoryStore } from "./memory/store.ts";
 import { ModelLists } from "./model-lists.ts";
@@ -299,6 +308,8 @@ export interface HttpDeps {
   integrations?: Omit<IntegrationRouteDeps, "isBot">;
   /** The vault (#35). */
   vault?: VaultStore;
+  /** Mailboxes routines can watch (#280). */
+  mail?: MailDeps;
   /** The web app's build, served at / (#159). */
   webDir?: string;
   /** Accounts, sessions, devices and pairing (#160). */
@@ -631,6 +642,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
   if (parts[0] === "connectors") return handleConnectors(req, res, d, parts.slice(1), method);
   if (parts[0] === "vault") return handleVault(req, res, d, parts.slice(1), method);
+  if (parts[0] === "mailboxes") {
+    if (!d.mail) return send(res, 404, { error: "This gateway has no mailboxes." });
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    const body = method === "POST" && parts.length === 1 ? await readJson(req) : {};
+    const r = await mailRoute(d.mail, mailOwner(who), method, parts.slice(1), body, gone.signal);
+    if (r.status === 204) {
+      res.writeHead(204).end();
+      return;
+    }
+    return send(res, r.status, r.body);
+  }
   if (parts[0] === "rooms") {
     const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
     return handleRooms(req, res, d, parts.slice(1), method, since, acl);
@@ -2463,6 +2486,14 @@ async function readAudio(req: IncomingMessage): Promise<{ data: Uint8Array; mime
   }
   if (!size) throw new AudioError("There's no audio in the request.", 400);
   return { data: new Uint8Array(Buffer.concat(chunks)), mimeType };
+}
+
+/**
+ * The person a request is for, for per-person stores (#280). One person until teams give each account its own (#285):
+ * the app, a paired device and a signed-in account all act for the gateway's owner.
+ */
+function mailOwner(_who: Who): string {
+  return "owner";
 }
 
 /** Who turned a Library switch on (#274), for the item's index: an account or device id, or the launching app. */
