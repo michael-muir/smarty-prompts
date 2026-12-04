@@ -7,12 +7,15 @@ import {
   botsText,
   catalogCountText,
   connectLabel,
+  deviceCodeText,
   EMPTY_API_FORM,
   EMPTY_OWN_APP_FORM,
   isConnectable,
+  isLoopbackRedirect,
   isOwnApp,
   OWN_APP_SETUP,
   ownAppRequest,
+  ownAppSteps,
   ownAppText,
   pipedreamRequest,
   sourceLabel,
@@ -132,4 +135,22 @@ test("words: sources by name, and what a connect step asks next", () => {
   assert.equal(stepText({ kind: "done", connection: c }), "Connected.");
   assert.match(stepText({ kind: "oauth", connection: c, url: "https://x" }), /browser/);
   assert.match(stepText({ kind: "form", connection: c, fields: [] }), /custom app/);
+});
+
+test("own app on a server (issue 306): the steps follow the redirect; a device code's line", () => {
+  assert.equal(isLoopbackRedirect(undefined), true);
+  assert.equal(isLoopbackRedirect("http://127.0.0.1:8790/oauth/callback"), true);
+  assert.equal(isLoopbackRedirect("http://localhost:8790/oauth/callback"), true);
+  assert.equal(isLoopbackRedirect("https://bots.example.com/oauth/callback"), false);
+  assert.deepEqual(ownAppSteps("google", "http://127.0.0.1:1/oauth/callback"), OWN_APP_SETUP.google.steps);
+  const google = ownAppSteps("google", "https://bots.example.com/oauth/callback").join(" ");
+  assert.match(google, /Web application/);
+  assert.doesNotMatch(google, /Desktop app/);
+  const microsoft = ownAppSteps("microsoft", "https://bots.example.com/oauth/callback").join(" ");
+  assert.match(microsoft, /redirect below/);
+  assert.match(microsoft, /Allow public client flows/);
+  assert.equal(
+    deviceCodeText({ userCode: "AB12CD34", verificationUri: "https://microsoft.com/devicelogin" }),
+    "Go to https://microsoft.com/devicelogin on any device and enter AB12CD34. This page updates when you're done.",
+  );
 });

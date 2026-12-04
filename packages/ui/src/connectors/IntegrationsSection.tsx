@@ -1,7 +1,7 @@
 // Settings › Connected apps, more sources (issues 171-173): an OpenAPI or GraphQL API, the Composio and Pipedream
 // catalogs' keys, finding and connecting their apps, and which bots may use each connection. Keys go to the gateway
 // and are never shown back.
-import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import type {
   ConnectStepView,
   IntegrationCatalog,
@@ -19,15 +19,18 @@ import {
   botsText,
   catalogCountText,
   connectLabel,
+  deviceCodeText,
   EMPTY_API_FORM,
   EMPTY_OWN_APP_FORM,
   GROUP_LABELS,
   isConnectable,
+  isLoopbackRedirect,
   isOwnApp,
   OWN_APP_SETUP,
   type OwnAppForm,
   type OwnAppService,
   ownAppRequest,
+  ownAppSteps,
   ownAppText,
   pipedreamRequest,
   sourceLabel,
@@ -37,6 +40,46 @@ import {
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 type Note = { tone: "ok" | "error"; text: string; url?: string } | undefined;
+
+/** Whether a service's sign-in can use a device code here (issue 306): on a server, where the service offers one. */
+function offersCode(sources: IntegrationSources, service: OwnAppService): boolean {
+  const info = sources.signIn;
+  return !!info && info.deviceCode.includes(service) && !isLoopbackRedirect(info.redirects[service]);
+}
+
+/**
+ * A device-code sign-in (issue 306): starts it, shows the code, and checks every few seconds until it's done. Stops
+ * checking when the page goes.
+ */
+function useDeviceSignIn(onDone: () => void) {
+  const [note, setNote] = useState<Note>();
+  const timer = useRef<ReturnType<typeof setInterval>>(undefined);
+  useEffect(() => () => clearInterval(timer.current), []);
+  const start = async (service: OwnAppService, id: string) => {
+    clearInterval(timer.current);
+    try {
+      const code = await call("startDeviceSignIn", service, id);
+      setNote({ tone: "ok", text: deviceCodeText(code), url: code.verificationUri });
+      timer.current = setInterval(() => {
+        call("deviceSignInStatus", service, id).then(
+          (s) => {
+            if (s.status === "waiting") return;
+            clearInterval(timer.current);
+            setNote({ tone: s.status === "done" ? "ok" : "error", text: s.message ?? "The sign-in stopped." });
+            if (s.status === "done") onDone();
+          },
+          (err: unknown) => {
+            clearInterval(timer.current);
+            setNote({ tone: "error", text: message(err) });
+          },
+        );
+      }, 3000);
+    } catch (err) {
+      setNote({ tone: "error", text: message(err) });
+    }
+  };
+  return { note, setNote, start };
+}
 
 export function IntegrationsSection({ bots }: { bots: readonly PublicBot[] }) {
   const [sources, setSources] = useState<IntegrationSources>();
@@ -63,7 +106,7 @@ export function IntegrationsSection({ bots }: { bots: readonly PublicBot[] }) {
     ) : null;
   return (
     <div className="integrations" id="integrations">
-      <Connections connections={connections} bots={bots} onChanged={() => void reload()} />
+      <Connections connections={connections} bots={bots} sources={sources} onChanged={() => void reload()} />
       <AddApi onAdded={() => void reload()} />
       <Catalogs sources={sources} onChanged={() => void reload()} />
       <FindApp sources={sources} onConnected={() => void reload()} />
@@ -74,12 +117,15 @@ export function IntegrationsSection({ bots }: { bots: readonly PublicBot[] }) {
 function Connections({
   connections,
   bots,
+  sources,
   onChanged,
 }: {
   connections: readonly IntegrationConnection[];
   bots: readonly PublicBot[];
+  sources: IntegrationSources;
   onChanged(): void;
 }) {
+  const device = useDeviceSignIn(onChanged);
   const [open, setOpen] = useState<string>();
   const [confirm, setConfirm] = useState<string>();
   const [note, setNote] = useState<Note>();
@@ -132,6 +178,18 @@ function Connections({
                     Sign in
                   </button>
                 )}
+                {isOwnApp(c.provider) && c.signedIn === false && offersCode(sources, c.provider) && (
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    onClick={() => {
+                      const provider = c.provider;
+                      if (isOwnApp(provider)) void device.start(provider, c.id);
+                    }}
+                  >
+                    Sign in with a code
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button secondary small"
@@ -176,6 +234,7 @@ function Connections({
         );
       })}
       <NoteLine note={note} />
+      <NoteLine note={device.note} />
     </Section>
   );
 }
@@ -196,8 +255,20 @@ function NoteLine({ note }: { note: Note }) {
 }
 
 /** Connecting Google or Microsoft with the person's own app: the setup steps, its client ID, and the groups. */
-function OwnAppConnect({ service, onConnected }: { service: OwnAppService; onConnected(): void }) {
-  const ids = { account: useId(), clientId: useId(), secret: useId(), steps: useId() };
+function OwnAppConnect({
+  service,
+  sources,
+  onConnected,
+}: {
+  service: OwnAppService;
+  sources: IntegrationSources;
+  onConnected(): void;
+}) {
+  const ids = { account: useId(), clientId: useId(), secret: useId(), steps: useId(), redirect: useId() };
+  const redirect = sources.signIn?.redirects[service];
+  const canCode = offersCode(sources, service);
+  const [useCode, setUseCode] = useState(false);
+  const device = useDeviceSignIn(onConnected);
   const [form, setForm] = useState<OwnAppForm>(EMPTY_OWN_APP_FORM);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>();
@@ -213,7 +284,8 @@ function OwnAppConnect({ service, onConnected }: { service: OwnAppService; onCon
       const step = await call("connectIntegration", req.app, req.account);
       // The secret is with the gateway now: the page keeps no copy.
       setForm(EMPTY_OWN_APP_FORM);
-      setNote({ tone: "ok", text: stepText(step), ...(step.kind === "oauth" ? { url: step.url } : {}) });
+      if (canCode && useCode) await device.start(service, step.connection.id);
+      else setNote({ tone: "ok", text: stepText(step), ...(step.kind === "oauth" ? { url: step.url } : {}) });
       onConnected();
     } catch (err) {
       setNote({ tone: "error", text: message(err) });
@@ -229,10 +301,15 @@ function OwnAppConnect({ service, onConnected }: { service: OwnAppService; onCon
           You connect with your own {sourceLabel(service)} app, so nothing goes through anyone else:
         </p>
         <ol>
-          {setup.steps.map((step) => (
+          {ownAppSteps(service, redirect).map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ol>
+        {redirect && !isLoopbackRedirect(redirect) && (
+          <p className="settings-value" id={ids.redirect}>
+            Redirect URL to register: <code className="own-app-redirect">{redirect}</code>
+          </p>
+        )}
       </div>
       <Row label="Client ID" htmlFor={ids.clientId}>
         <input
@@ -284,6 +361,15 @@ function OwnAppConnect({ service, onConnected }: { service: OwnAppService; onCon
           onChange={(e) => setForm({ ...form, account: e.target.value })}
         />
       </Row>
+      {canCode && (
+        <fieldset className="integration-bots">
+          <legend className="visually-hidden">How to sign in</legend>
+          <label className="integration-bot">
+            <input type="checkbox" checked={useCode} onChange={() => setUseCode(!useCode)} />
+            Sign in with a code on another device instead
+          </label>
+        </fieldset>
+      )}
       <Row label="">
         <button type="submit" className="button primary small" disabled={busy}>
           {busy ? "Connecting…" : "Connect"}
@@ -291,6 +377,7 @@ function OwnAppConnect({ service, onConnected }: { service: OwnAppService; onCon
       </Row>
       <p className="settings-value">Sending mail and adding events always ask you first.</p>
       <NoteLine note={note} />
+      <NoteLine note={device.note} />
     </form>
   );
 }
@@ -715,7 +802,7 @@ function FindApp({ sources, onConnected }: { sources: IntegrationSources; onConn
               </div>
             </Row>
             {chosen?.key === app.key && isOwnApp(chosen.source) && (
-              <OwnAppConnect service={chosen.source} onConnected={onConnected} />
+              <OwnAppConnect service={chosen.source} sources={sources} onConnected={onConnected} />
             )}
             {chosen?.key === app.key && !isOwnApp(chosen.source) && (
               <Row label="Account name" description="To tell accounts apart." htmlFor={ids.account}>

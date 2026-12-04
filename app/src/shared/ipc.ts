@@ -728,6 +728,10 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   removeIntegration: (a): a is [IntegrationSource, string] => a.length === 2 && isIntegrationSource(a[0]) && isId(a[1]),
   signInIntegrationAgain: (a): a is ["google" | "microsoft", string] =>
     a.length === 2 && (a[0] === "google" || a[0] === "microsoft") && isId(a[1]),
+  startDeviceSignIn: (a): a is ["google" | "microsoft", string] =>
+    a.length === 2 && (a[0] === "google" || a[0] === "microsoft") && isId(a[1]),
+  deviceSignInStatus: (a): a is ["google" | "microsoft", string] =>
+    a.length === 2 && (a[0] === "google" || a[0] === "microsoft") && isId(a[1]),
   setIntegrationBots: (a): a is [IntegrationSource, string, string[] | null] =>
     a.length === 3 &&
     isIntegrationSource(a[0]) &&

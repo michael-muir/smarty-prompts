@@ -13,6 +13,8 @@ export function microsoftUrlsAt(authority: string, graph: string) {
   return {
     oauth: { authorize: `${a}/oauth2/v2.0/authorize`, token: `${a}/oauth2/v2.0/token` },
     api: `${graph.replace(/\/+$/, "")}/v1.0/`,
+    // Device code (#306): the fallback when the browser can't come back to the gateway.
+    device: `${a}/oauth2/v2.0/devicecode`,
   };
 }
 

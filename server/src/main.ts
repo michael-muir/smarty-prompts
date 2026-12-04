@@ -243,11 +243,15 @@ const scheduler = new RoutineScheduler({
   },
 });
 let webhookPort: number | undefined;
+// On a server (#306), every sign-in comes back to the public address, which the main listener answers; locally, to
+// the webhook listener's stable loopback port.
+const publicCallbackBase = publicUrl ? publicUrl.replace(/\/+$/, "") : undefined;
+const publicCallback = publicCallbackBase ? `${publicCallbackBase}${CALLBACK_PATH}` : undefined;
 // Connected apps (#34): their secrets in the same store; sign-ins come back to the webhook listener's stable port.
 const connectorStore = new ConnectorStore(dataDir, secretStore);
 const hub = new ConnectorHub({
   store: connectorStore,
-  callbackBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
+  callbackBase: () => publicCallbackBase ?? (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   ...(process.env.npm_package_version ? { version: process.env.npm_package_version } : {}),
 });
 const connectors = { store: connectorStore, hub };
@@ -256,7 +260,8 @@ const apiSources = new ApiSourceStore(dataDir, secretStore);
 const catalogConnections = new CatalogConnectionStore(dataDir);
 // Google with the person's own OAuth app (#289); GOOGLE_API_BASE points it at an emulator or proxy.
 const ownAppStore = new OwnAppStore(dataDir, secretStore);
-const oauthRedirect = () => (webhookPort ? `http://127.0.0.1:${webhookPort}${CALLBACK_PATH}` : undefined);
+const oauthRedirect = () =>
+  publicCallback ?? (webhookPort ? `http://127.0.0.1:${webhookPort}${CALLBACK_PATH}` : undefined);
 const google = new OwnAppIntegrations(GOOGLE, {
   store: ownAppStore,
   urls: process.env.GOOGLE_API_BASE ? googleUrlsAt(process.env.GOOGLE_API_BASE) : GOOGLE_URLS,
@@ -271,7 +276,7 @@ const microsoft = new OwnAppIntegrations(MICROSOFT, {
     process.env.MICROSOFT_LOGIN_BASE && process.env.MICROSOFT_GRAPH_BASE
       ? microsoftUrlsAt(process.env.MICROSOFT_LOGIN_BASE, process.env.MICROSOFT_GRAPH_BASE)
       : MICROSOFT_URLS,
-  redirect: () => (webhookPort ? `http://localhost:${webhookPort}${CALLBACK_PATH}` : undefined),
+  redirect: () => publicCallback ?? (webhookPort ? `http://localhost:${webhookPort}${CALLBACK_PATH}` : undefined),
 });
 const ownApps = [google, microsoft];
 const integrations = {
@@ -450,6 +455,7 @@ const server = createHttpServer({
   teach,
   sandboxes,
   ...(publicUrl ? { publicUrl } : {}),
+  oauthApps: ownApps,
   // A background gateway has no IPC channel: the app asks over HTTP, with its launch token (issue 161).
   onShutdown: () => shutdown("asked by the app over HTTP"),
   allowedOrigins,
@@ -513,6 +519,7 @@ function shutdown(reason: string) {
   void emailWatcher.stop();
   webhooks.close();
   webhooks.closeAllConnections();
+  for (const p of ownApps) p.stopDeviceSignIns();
   server.close();
   server.closeAllConnections();
   const forced = setTimeout(() => {

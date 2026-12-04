@@ -5,6 +5,8 @@ import type {
   AccountRoles,
   BotPatch,
   ConnectStepView,
+  DeviceSignInStatusView,
+  DeviceSignInView,
   IntegrationApp,
   IntegrationCatalog,
   IntegrationConnection,
@@ -199,6 +201,9 @@ export interface Calls {
   connectIntegration: { args: [app: IntegrationApp, account: string]; result: ConnectStepView };
   removeIntegration: { args: [provider: IntegrationSource, id: string]; result: undefined };
   signInIntegrationAgain: { args: [provider: "google" | "microsoft", id: string]; result: ConnectStepView };
+  /** A device-code sign-in where the service offers one (#306). */
+  startDeviceSignIn: { args: [provider: "google" | "microsoft", id: string]; result: DeviceSignInView };
+  deviceSignInStatus: { args: [provider: "google" | "microsoft", id: string]; result: DeviceSignInStatusView };
   setIntegrationBots: {
     args: [provider: IntegrationSource, id: string, bots: string[] | null];
     result: string[] | null;

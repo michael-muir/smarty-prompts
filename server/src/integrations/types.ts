@@ -94,7 +94,8 @@ export interface IntegrationProvider {
   /** `owner`: whose connected apps the run gets (#285); undefined in local mode. */
   prepare?(botId: string, signal: AbortSignal, owner?: DataOwner): Promise<RunPrepared>;
   catalog?(query: CatalogQuery, signal: AbortSignal): Promise<CatalogApp[]>;
-  connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep>;
+  /** `by`: the account starting it (#306), so a sign-in it starts can only come back to that person. */
+  connect(app: AppRef, account: AccountLabel, signal: AbortSignal, by?: string): Promise<ConnectStep>;
   tools(conn: ConnectionRef, signal: AbortSignal): Promise<ToolSpec[]>;
   call(conn: ConnectionRef, tool: string, args: Record<string, unknown>, ctx: CallContext): Promise<ToolResult>;
 }

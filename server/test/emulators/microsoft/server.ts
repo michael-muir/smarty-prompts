@@ -1,5 +1,5 @@
 // A Microsoft identity platform and Graph emulator (#290): the v2.0 authorize and token endpoints for a public
-// client with PKCE (S256), and the Graph mail, calendar and OneDrive calls the connector makes. Offline and
+// client with PKCE (S256), the device-code flow (#306), and the Graph mail, calendar and OneDrive calls the connector makes. Offline and
 // in-memory. emulate.dev covers Entra sign-in only for clients with a secret and Graph only for /me, so this is ours.
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -44,6 +44,11 @@ export interface MicrosoftEmulator {
   refreshes: number;
   /** The next authorize answers with this error instead of a code. */
   denyNext(error: string): void;
+  /** The person types this device code and agrees (#306); polls answer authorization_pending until then. */
+  approveDevice(userCode: string): void;
+  /** Device-code polls so far, and how many were told to slow down (the first one is). */
+  devicePolls: number;
+  slowDowns: number;
   close(): Promise<void>;
 }
 
@@ -85,7 +90,8 @@ export async function startMicrosoftEmulator(o: {
   const access = new Set<string>();
   const refresh = new Set<string>();
   let deny: string | undefined;
-  const emu = { refreshes: 0 };
+  const emu = { refreshes: 0, devicePolls: 0, slowDowns: 0 };
+  const devices = new Map<string, { userCode: string; scope: string; approved: boolean }>();
 
   const issue = (scope: string) => {
     const a = `eyJ0eXAi.${id()}`;
@@ -120,6 +126,20 @@ export async function startMicrosoftEmulator(o: {
       res.writeHead(302, { location: back.toString() }).end();
       return;
     }
+    if (req.method === "POST" && tail === "/oauth2/v2.0/devicecode") {
+      const form = new URLSearchParams(await read(req));
+      if (form.get("client_id") !== o.clientId) return send(res, 400, { error: "invalid_client" });
+      const deviceCode = id();
+      const userCode = randomBytes(4).toString("hex").toUpperCase();
+      devices.set(deviceCode, { userCode, scope: form.get("scope") ?? "", approved: false });
+      return send(res, 200, {
+        device_code: deviceCode,
+        user_code: userCode,
+        verification_uri: "https://microsoft.com/devicelogin",
+        expires_in: 900,
+        interval: 1,
+      });
+    }
     if (req.method === "POST" && tail === "/oauth2/v2.0/token") {
       const form = new URLSearchParams(await read(req));
       if (form.get("client_id") !== o.clientId) return send(res, 400, { error: "invalid_client" });
@@ -137,6 +157,18 @@ export async function startMicrosoftEmulator(o: {
           return send(res, 400, { error: "invalid_grant", error_description: "The code verifier doesn't match." });
         if (form.get("redirect_uri") !== c.redirect) return send(res, 400, { error: "invalid_grant" });
         return send(res, 200, issue(c.scope));
+      }
+      if (form.get("grant_type") === "urn:ietf:params:oauth:grant-type:device_code") {
+        const d = devices.get(form.get("device_code") ?? "");
+        if (!d) return send(res, 400, { error: "expired_token" });
+        emu.devicePolls++;
+        if (emu.devicePolls === 1) {
+          emu.slowDowns++;
+          return send(res, 400, { error: "slow_down" });
+        }
+        if (!d.approved) return send(res, 400, { error: "authorization_pending" });
+        devices.delete(form.get("device_code") ?? "");
+        return send(res, 200, issue(d.scope));
       }
       if (form.get("grant_type") === "refresh_token") {
         const r = form.get("refresh_token") ?? "";
@@ -289,6 +321,15 @@ export async function startMicrosoftEmulator(o: {
     expireAccessTokens: () => access.clear(),
     denyNext: (error) => {
       deny = error;
+    },
+    approveDevice: (userCode) => {
+      for (const d of devices.values()) if (d.userCode === userCode) d.approved = true;
+    },
+    get devicePolls() {
+      return emu.devicePolls;
+    },
+    get slowDowns() {
+      return emu.slowDowns;
     },
     close: () => new Promise<void>((r) => server.close(() => r())),
   };

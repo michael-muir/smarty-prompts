@@ -128,3 +128,70 @@ export async function refreshTokens(
   );
   return toTokens(body, now, tokens);
 }
+
+/** A device-code sign-in (RFC 8628, #306) as the service started it: the code the person types, and where. */
+export interface DeviceCode {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  /** Milliseconds since the epoch. */
+  expiresAt: number;
+  /** Seconds between polls. */
+  interval: number;
+}
+
+export async function startDeviceCode(
+  deviceEndpoint: string,
+  client: OAuthClient,
+  scopes: readonly string[],
+  signal: AbortSignal,
+  now = Date.now(),
+): Promise<DeviceCode> {
+  const res = await fetch(deviceEndpoint, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams({ client_id: client.clientId, scope: scopes.join(" ") }),
+    signal,
+  });
+  const text = await res.text();
+  let b: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    b = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    throw new Error(`The sign-in service answered ${res.status} without JSON.`);
+  }
+  if (typeof b.device_code !== "string" || typeof b.user_code !== "string") {
+    const why = typeof b.error_description === "string" ? b.error_description : b.error;
+    throw new Error(`The sign-in service refused: ${typeof why === "string" ? why.slice(0, 200) : "no code"}`);
+  }
+  const uri = typeof b.verification_uri === "string" ? b.verification_uri : b.verification_url;
+  if (typeof uri !== "string" || !/^https?:\/\//.test(uri)) throw new Error("The sign-in service sent no address.");
+  return {
+    deviceCode: b.device_code,
+    userCode: b.user_code,
+    verificationUri: uri,
+    expiresAt: now + (Number(b.expires_in) || 900) * 1000,
+    interval: Math.max(1, Number(b.interval) || 5),
+  };
+}
+
+/** One poll of the token endpoint: tokens, or "pending" / "slow_down" while the person hasn't finished. */
+export async function pollDeviceCode(
+  ep: OAuthEndpoints,
+  client: OAuthClient,
+  deviceCode: string,
+  signal: AbortSignal,
+  now = Date.now(),
+): Promise<SavedTokens | "pending" | "slow_down"> {
+  const body = await tokenRequest(
+    ep,
+    client,
+    { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: deviceCode },
+    signal,
+  );
+  const err = typeof body === "object" && body !== null ? (body as Record<string, unknown>).error : undefined;
+  if (err === "authorization_pending") return "pending";
+  if (err === "slow_down") return "slow_down";
+  return toTokens(body, now);
+}

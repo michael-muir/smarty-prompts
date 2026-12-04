@@ -122,25 +122,30 @@ export class ConnectorAuth implements OAuthClientProvider {
 
 /** Sign-ins waiting for the browser: by state, which connector and until when. */
 export class PendingSignIns {
-  private readonly pending = new Map<string, { connectorId: string; until: number }>();
+  private readonly pending = new Map<string, { connectorId: string; until: number; by?: string }>();
   private readonly now: () => number;
 
   constructor(now: () => number = Date.now) {
     this.now = now;
   }
 
-  add(state: string, connectorId: string): void {
+  /** `by`: the account that started it (#306); none for the local app. */
+  add(state: string, connectorId: string, by?: string): void {
     this.sweep();
     // One at a time per connector: a newer sign-in replaces an older one.
     for (const [s, p] of this.pending) if (p.connectorId === connectorId) this.pending.delete(s);
-    this.pending.set(state, { connectorId, until: this.now() + SIGN_IN_MS });
+    this.pending.set(state, { connectorId, until: this.now() + SIGN_IN_MS, ...(by ? { by } : {}) });
   }
 
-  /** The connector a returning state is for, once: it's used up. Undefined when unknown or expired. */
-  take(state: string): string | undefined {
+  /**
+   * The connector a returning state is for, once: it's used up. Undefined when unknown, expired, or `caller` (the
+   * account the browser is signed in as) isn't the person who started it (#306).
+   */
+  take(state: string, caller?: string): string | undefined {
     this.sweep();
     const p = this.pending.get(state);
     this.pending.delete(state);
+    if (p && caller !== undefined && p.by !== undefined && caller !== p.by) return undefined;
     return p?.connectorId;
   }
 

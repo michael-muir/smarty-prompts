@@ -209,6 +209,23 @@ export interface IntegrationSources {
   sources: IntegrationSource[];
   composio: { configured: boolean };
   pipedream: { configured: boolean };
+  /** Where Google and Microsoft sign-ins come back (to register in the person's app), and which offer a code (#306). */
+  signIn?: {
+    redirects: Partial<Record<"google" | "microsoft", string>>;
+    deviceCode: ("google" | "microsoft")[];
+  };
+}
+
+/** A device-code sign-in (#306): the code to type and where. */
+export interface DeviceSignInView {
+  userCode: string;
+  verificationUri: string;
+  expiresAt: number;
+}
+
+export interface DeviceSignInStatusView {
+  status: "none" | "waiting" | "done" | "failed";
+  message?: string;
 }
 
 export interface PipedreamKeys {
@@ -679,6 +696,20 @@ export class GatewayClient {
   }
 
   /** A new sign-in URL for a Google or Microsoft connection whose sign-in ran out. */
+  startDeviceSignIn(provider: "google" | "microsoft", id: string): Promise<DeviceSignInView> {
+    return this.request(
+      "POST",
+      `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/device-sign-in`,
+    );
+  }
+
+  deviceSignInStatus(provider: "google" | "microsoft", id: string): Promise<DeviceSignInStatusView> {
+    return this.request(
+      "GET",
+      `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/device-sign-in`,
+    );
+  }
+
   signInIntegrationAgain(provider: "google" | "microsoft", id: string): Promise<ConnectStepView> {
     return this.request(
       "POST",

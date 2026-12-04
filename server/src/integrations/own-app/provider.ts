@@ -25,8 +25,10 @@ import {
   type OAuthClient,
   type OAuthEndpoints,
   pkcePair,
+  pollDeviceCode,
   refreshTokens,
   type SavedTokens,
+  startDeviceCode,
 } from "./oauth.ts";
 import {
   OWN_APP_GROUPS,
@@ -79,6 +81,8 @@ export interface OwnAppUrls {
   oauth: OAuthEndpoints;
   /** Where API paths go, like https://www.googleapis.com. */
   api: string;
+  /** The device authorization endpoint (#306), where the service offers a device code for our scopes. */
+  device?: string;
 }
 
 interface Pending {
@@ -86,12 +90,25 @@ interface Pending {
   verifier: string;
   redirect: string;
   until: number;
+  /** The account that started it (#306); none for the local app. */
+  by?: string;
+}
+
+/** A device-code sign-in under way or just over (#306). */
+export type DeviceSignInStatus = { status: "none" | "waiting" | "done" | "failed"; message?: string };
+
+interface DeviceRun {
+  controller: AbortController;
+  status: DeviceSignInStatus;
 }
 
 export interface OwnAppDeps {
   store: OwnAppStore;
   urls: OwnAppUrls;
-  /** The gateway's callback, like http://127.0.0.1:<port>/oauth/callback; undefined until it listens. */
+  /**
+   * The gateway's callback: <GATEWAY_PUBLIC_URL>/oauth/callback on a server (#306), else like
+   * http://127.0.0.1:<port>/oauth/callback; undefined until it listens.
+   */
   redirect(): string | undefined;
   now?: () => number;
 }
@@ -103,6 +120,7 @@ export class OwnAppIntegrations implements IntegrationProvider {
   private readonly pending = new Map<string, Pending>();
   /** One refresh at a time per connection. */
   private readonly refreshing = new Map<string, Promise<SavedTokens>>();
+  private readonly devices = new Map<string, DeviceRun>();
   private readonly now: () => number;
 
   constructor(def: OwnAppServiceDef, deps: OwnAppDeps) {
@@ -122,7 +140,7 @@ export class OwnAppIntegrations implements IntegrationProvider {
       : [];
   }
 
-  async connect(app: AppRef, account: AccountLabel, signal: AbortSignal): Promise<ConnectStep> {
+  async connect(app: AppRef, account: AccountLabel, signal: AbortSignal, by?: string): Promise<ConnectStep> {
     signal.throwIfAborted();
     if (app.provider !== this.id) throw new Error(`This is the ${this.id} source, not ${app.provider}.`);
     const redirect = this.d.redirect();
@@ -136,23 +154,121 @@ export class OwnAppIntegrations implements IntegrationProvider {
       { service: this.id, name: account.trim().slice(0, 80) || this.def.name, clientId, groups },
       secret || undefined,
     );
-    return { kind: "oauth", connection: { provider: this.id, id: c.id }, url: this.startSignIn(c, redirect) };
+    return { kind: "oauth", connection: { provider: this.id, id: c.id }, url: this.startSignIn(c, redirect, by) };
   }
 
   /** A sign-in URL for an existing connection (to sign in again). */
-  signInAgain(id: string): string {
+  signInAgain(id: string, by?: string): string {
     const c = this.connection(id);
     const redirect = this.d.redirect();
     if (!redirect) throw new Error("The gateway isn't ready for sign-ins yet. Try again in a moment.");
-    return this.startSignIn(c, redirect);
+    return this.startSignIn(c, redirect, by);
   }
 
-  private startSignIn(c: OwnAppConnection, redirect: string): string {
+  /** Where sign-ins come back, to register in the person's app; undefined until the gateway listens. */
+  redirectUrl(): string | undefined {
+    return this.d.redirect();
+  }
+
+  /** Whether this service offers a device-code sign-in for our scopes (#306): Microsoft does, Google doesn't. */
+  get offersDeviceCode(): boolean {
+    return this.d.urls.device !== undefined;
+  }
+
+  /**
+   * Starts a device-code sign-in (#306) for a connection: the code to show and where to type it. Polls in the
+   * background until it's done, it expires, a newer one starts, or `stopDeviceSignIns` runs. One per connection.
+   */
+  async startDeviceSignIn(
+    id: string,
+    signal: AbortSignal,
+  ): Promise<{ userCode: string; verificationUri: string; expiresAt: number }> {
+    const c = this.connection(id);
+    const endpoint = this.d.urls.device;
+    if (!endpoint) throw new Error(`${this.def.name} doesn't offer signing in with a code for these permissions.`);
+    const scopes = [...new Set([...this.def.baseScopes, ...c.groups.flatMap((g) => this.def.scopes[g])])];
+    const code = await startDeviceCode(endpoint, this.client(c), scopes, signal, this.now());
+    this.devices.get(id)?.controller.abort();
+    const run: DeviceRun = { controller: new AbortController(), status: { status: "waiting" } };
+    this.devices.set(id, run);
+    void this.pollDevice(c, code.deviceCode, code.interval, code.expiresAt, run);
+    return { userCode: code.userCode, verificationUri: code.verificationUri, expiresAt: code.expiresAt };
+  }
+
+  /** How a connection's device-code sign-in is going. */
+  deviceSignIn(id: string): DeviceSignInStatus {
+    return this.devices.get(id)?.status ?? { status: "none" };
+  }
+
+  /** Stops every device-code sign-in (on shutdown). */
+  stopDeviceSignIns(): void {
+    for (const run of this.devices.values()) run.controller.abort();
+  }
+
+  private async pollDevice(
+    c: OwnAppConnection,
+    deviceCode: string,
+    interval: number,
+    until: number,
+    run: DeviceRun,
+  ): Promise<void> {
+    const signal = run.controller.signal;
+    let wait = interval;
+    const end = (status: DeviceSignInStatus) => {
+      if (this.devices.get(c.id) === run) run.status = status;
+    };
+    try {
+      while (!signal.aborted) {
+        await sleep(wait * 1000, signal);
+        if (this.now() >= until) {
+          end({ status: "failed", message: "The code ran out. Start again." });
+          return;
+        }
+        if (!this.d.store.get(c.id)) return;
+        const got = await pollDeviceCode(
+          this.d.urls.oauth,
+          this.client(c),
+          deviceCode,
+          AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+          this.now(),
+        );
+        if (got === "pending") continue;
+        if (got === "slow_down") {
+          wait += 5;
+          continue;
+        }
+        this.d.store.setTokens(c.id, got);
+        const who = await this.def.whoAmI(this.api(c.id), AbortSignal.timeout(30_000)).catch((err: unknown) => {
+          console.warn(`couldn't read who signed in to ${c.name}`, err instanceof Error ? err.message : err);
+          return undefined;
+        });
+        if (who) this.d.store.update(c.id, { account: who });
+        end({ status: "done", message: `Connected to ${c.name}${who ? ` as ${who}` : ""}.` });
+        return;
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      const message = this.clean(c.id, `Couldn't finish signing in to ${c.name}: ${describe(err)}`);
+      console.warn(message);
+      end({ status: "failed", message });
+    } finally {
+      // A finished run stays to report how it went; only a stopped one goes.
+      if (signal.aborted && this.devices.get(c.id) === run) this.devices.delete(c.id);
+    }
+  }
+
+  private startSignIn(c: OwnAppConnection, redirect: string, by: string | undefined): string {
     this.sweep();
     for (const [s, p] of this.pending) if (p.connectionId === c.id) this.pending.delete(s);
     const state = randomBytes(24).toString("base64url");
     const { verifier, challenge } = pkcePair();
-    this.pending.set(state, { connectionId: c.id, verifier, redirect, until: this.now() + OWN_APP_SIGN_IN_MS });
+    this.pending.set(state, {
+      connectionId: c.id,
+      verifier,
+      redirect,
+      until: this.now() + OWN_APP_SIGN_IN_MS,
+      ...(by ? { by } : {}),
+    });
     const scopes = [...this.def.baseScopes, ...c.groups.flatMap((g) => this.def.scopes[g])];
     return authorizeUrl(this.d.urls.oauth, {
       clientId: c.clientId,
@@ -181,12 +297,17 @@ export class OwnAppIntegrations implements IntegrationProvider {
     code: string | undefined,
     error: string | undefined,
     signal: AbortSignal = AbortSignal.timeout(30_000),
+    caller?: string,
   ): Promise<{ ok: boolean; message: string }> {
     this.sweep();
     const p = this.pending.get(state);
     this.pending.delete(state);
     const c = p ? this.d.store.get(p.connectionId) : undefined;
     if (!p || !c) return { ok: false, message: "This sign-in has expired. Start it again from SmartyPrompts." };
+    // A browser signed in as someone else can't finish another person's sign-in (#306).
+    if (caller !== undefined && p.by !== undefined && caller !== p.by) {
+      return { ok: false, message: "This sign-in was started by someone else. Start your own from SmartyPrompts." };
+    }
     if (error || !code) {
       return { ok: false, message: `${this.def.name} didn't sign you in${error ? ` (${error.slice(0, 200)})` : ""}.` };
     }
@@ -363,6 +484,23 @@ export class OwnAppIntegrations implements IntegrationProvider {
 }
 
 const describe = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Waits, or rejects when `signal` fires; doesn't keep the process alive. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const t = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    t.unref();
+    const stop = () => {
+      clearTimeout(t);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
 
 /** The message in a Google or Graph error body, short. */
 function apiError(text: string): string {
