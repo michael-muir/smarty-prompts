@@ -21,6 +21,8 @@ export interface IntegrationRouteDeps {
   isBot(id: string): boolean;
   /** Whether the caller may see a bot (#307); a connection only lists those. Every bot when left out (local mode). */
   seesBot?(id: string): boolean;
+  /** The account making the request (#306); none for the local app. */
+  by?: string;
 }
 
 export type RouteResult = { status: number; body?: unknown };
@@ -92,6 +94,20 @@ const configured = (secrets: SecretStore, account: string): boolean => {
   }
 };
 
+/** Where Google and Microsoft sign-ins come back, to register in the person's app, and which offer a code (#306). */
+function signInInfo(providers: IntegrationRouteDeps["providers"]) {
+  const redirects: Partial<Record<"google" | "microsoft", string>> = {};
+  const deviceCode: ("google" | "microsoft")[] = [];
+  for (const id of ["google", "microsoft"] as const) {
+    const p = providers.get(id);
+    if (!(p instanceof OwnAppIntegrations)) continue;
+    const url = p.redirectUrl();
+    if (url) redirects[id] = url;
+    if (p.offersDeviceCode) deviceCode.push(id);
+  }
+  return { redirects, deviceCode };
+}
+
 /**
  * Handles one request under /integrations (`rest` is what follows it), or undefined when no route matches.
  * `query` is the URL's search params; `body` the parsed JSON body (read by http.ts).
@@ -130,6 +146,7 @@ export async function integrationRoute(
         sources: [...d.providers.keys()],
         composio: { configured: configured(d.secrets, COMPOSIO_SECRET) },
         pipedream: { configured: configured(d.secrets, PIPEDREAM_SECRET) },
+        signIn: signInInfo(d.providers),
       },
     };
   }
@@ -178,7 +195,7 @@ export async function integrationRoute(
     const provider = d.providers.get(app.provider);
     if (!provider) return bad(`There's no ${app.provider} source here.`);
     try {
-      return { status: 200, body: await provider.connect(app, body.account, signal) };
+      return { status: 200, body: await provider.connect(app, body.account, signal, d.by) };
     } catch (err) {
       return bad(err instanceof Error ? err.message : String(err));
     }
@@ -206,8 +223,20 @@ export async function integrationRoute(
       try {
         return {
           status: 200,
-          body: { kind: "oauth", connection: { provider: own.service, id }, url: p.signInAgain(id) },
+          body: { kind: "oauth", connection: { provider: own.service, id }, url: p.signInAgain(id, d.by) },
         };
+      } catch (err) {
+        return bad(err instanceof Error ? err.message : String(err));
+      }
+    }
+    if (own && fourth === "device-sign-in" && rest.length === 4 && (method === "POST" || method === "GET")) {
+      const p = d.providers.get(own.service);
+      if (!(p instanceof OwnAppIntegrations) || !p.offersDeviceCode) {
+        return bad("This service doesn't offer signing in with a code.");
+      }
+      if (method === "GET") return { status: 200, body: p.deviceSignIn(id) };
+      try {
+        return { status: 200, body: await p.startDeviceSignIn(id, signal) };
       } catch (err) {
         return bad(err instanceof Error ? err.message : String(err));
       }

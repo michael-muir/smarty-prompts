@@ -65,6 +65,24 @@ and `docker compose up -d`. Keep the gateway on 127.0.0.1 (the default) so it's 
 
 Caddy in a container instead? Run it on the same Compose network and use `reverse_proxy gateway:8787`.
 
+## Connected apps: Google, Microsoft and custom apps
+
+With `GATEWAY_PUBLIC_URL` set, signing in to a connected app sends the browser back to the server, at
+`https://bots.example.com/oauth/callback`, instead of to `localhost` (which would be the computer the browser is on).
+Settings › Connected apps shows this exact address in the connect form; register it in your own app:
+
+- **Google**: create the OAuth client as a **Web application** (a Desktop app client only allows `localhost`) and
+  add the address under **Authorized redirect URIs**.
+- **Microsoft**: in the app registration, under **Mobile and desktop applications**, add the address as a redirect.
+- **Custom apps** (MCP servers that ask you to sign in) register the address themselves; nothing to do.
+
+A sign-in works once, only for the person who started it, and runs out after 10 minutes.
+
+**Can't register the address?** Microsoft also signs in with a code: tick **Sign in with a code on another device**
+(or press **Sign in with a code** on a connection), go to the address shown on any device and type the code. Turn on
+**Allow public client flows** under Authentication in the app registration first. Google doesn't offer codes for
+mail, calendar or Drive, so Google always uses the redirect.
+
 ## Connect the apps
 
 - **Browser**: open `https://bots.example.com` and sign in with your account.

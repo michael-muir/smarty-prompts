@@ -27,6 +27,46 @@ export const isOwnApp = (s: IntegrationSource): s is OwnAppService => s === "goo
 
 export const GROUP_LABELS: Record<OwnAppGroup, string> = { mail: "Mail", calendar: "Calendar", files: "Files" };
 
+/** Whether sign-ins come back to this computer (a loopback address) rather than a server's public address (issue 306). */
+export function isLoopbackRedirect(redirect: string | undefined): boolean {
+  if (!redirect) return true;
+  try {
+    const host = new URL(redirect).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The steps to make the app, for where sign-ins come back (issue 306): a loopback redirect locally, the gateway's public
+ * address on a server, which Google only allows for a Web application client.
+ */
+export function ownAppSteps(service: OwnAppService, redirect: string | undefined): string[] {
+  if (isLoopbackRedirect(redirect)) return OWN_APP_SETUP[service].steps;
+  if (service === "google") {
+    return [
+      "Open console.cloud.google.com and make a project (or pick one).",
+      "Turn on the Gmail, Google Calendar and Google Drive APIs for it.",
+      "Under Google Auth Platform, set up the consent screen and add yourself as a test user.",
+      "Under Clients, create a client of type Web application, with the redirect URI below as an authorized redirect URI.",
+      "Paste its client ID and client secret here, then Connect and sign in.",
+    ];
+  }
+  return [
+    "Open entra.microsoft.com › App registrations › New registration.",
+    "Choose personal and work accounts, and add the platform Mobile and desktop applications with the redirect below.",
+    "Under API permissions add Microsoft Graph: Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Files.Read, User.Read, offline_access.",
+    "To sign in with a code instead, turn on Allow public client flows under Authentication.",
+    "Paste the Application (client) ID here, then Connect and sign in.",
+  ];
+}
+
+/** A device-code sign-in's line: the code and where to type it. */
+export function deviceCodeText(code: { userCode: string; verificationUri: string }): string {
+  return `Go to ${code.verificationUri} on any device and enter ${code.userCode}. This page updates when you're done.`;
+}
+
 /** The steps to make the app, shown in the connect form. */
 export const OWN_APP_SETUP: Record<OwnAppService, { steps: string[]; secret: boolean; idHint: string }> = {
   google: {

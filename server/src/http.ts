@@ -91,7 +91,8 @@
 //   POST  /bots/:id/teach/draft          {frames: base64[], mimeType, seconds, note?} -> {draft, model}; 502 on failure
 //   POST  /bots/:id/teach/save           {name, description, steps} -> 201 {name}; 409 when the name is taken
 //
-// Connected apps (#34). Their sign-ins come back to /oauth/callback on the webhook listener.
+// Connected apps (#34). Their sign-ins come back to /oauth/callback on the webhook listener, or on this listener
+// through GATEWAY_PUBLIC_URL on a server (#306).
 //   GET   /connectors                    every app with its status and tools (never a secret)
 //   GET   /connectors/catalog            the hosted apps that sign in by themselves
 //   POST  /connectors                    {name, catalogId?, transport, env?, headers?, bots?} -> 201
@@ -319,6 +320,8 @@ export interface HttpDeps {
   webDir?: string;
   /** Accounts, sessions, devices and pairing (#160). */
   auth?: AuthStore;
+  /** Google and Microsoft, whose sign-ins come back to /oauth/callback here when publicUrl is set (#306). */
+  oauthApps?: readonly Pick<OwnAppIntegrations, "owns" | "finishSignIn">[];
   /** Where people reach this gateway from other devices ("https://…"): its host is accepted, and pairing links use it. */
   publicUrl?: string;
   /** Stops the gateway: POST /gateway/shutdown, for the app that launched it (issue 161). */
@@ -449,6 +452,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   }
   const bearer = bearerOf(req);
   const cookie = cookieOf(req, SESSION_COOKIE);
+  // A sign-in coming back through the public address (#306): its state is the capability, and a browser signed in
+  // as someone else can't finish it.
+  if (url.pathname === CALLBACK_PATH && d.publicUrl && (d.connectors || d.oauthApps?.length)) {
+    const session = cookie && d.auth ? d.auth.sessionFor(cookie, "cookie") : undefined;
+    return answerOAuthCallback(
+      req,
+      res,
+      url,
+      { ...(d.connectors ? { connectors: d.connectors } : {}), ...(d.oauthApps ? { ownApps: d.oauthApps } : {}) },
+      session?.accountId,
+    );
+  }
   const access = decideAccess({
     method,
     path: url.pathname,
@@ -524,7 +539,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   if (parts[0] === "integrations") {
     if (!d.integrations) return send(res, 404, { error: "There are no integrations here." });
     const r = await integrationRoute(
-      { ...d.integrations, isBot: (id) => d.bots.get(id) !== undefined && acl.bot(id), seesBot: (id) => acl.bot(id) },
+      {
+        ...d.integrations,
+        isBot: (id) => d.bots.get(id) !== undefined && acl.bot(id),
+        seesBot: (id) => acl.bot(id),
+        ...(person.kind === "person" ? { by: person.id } : {}),
+      },
       method,
       parts.slice(1),
       url.searchParams,
@@ -2160,7 +2180,8 @@ async function handleConnectors(
         await hub.refresh(found);
         return send(res, 200, hub.view(store.get(found.id) ?? found));
       }
-      if (rest[1] === "sign-in") return send(res, 200, await hub.signIn(found));
+      if (rest[1] === "sign-in")
+        return send(res, 200, await hub.signIn(found, acl.person.kind === "person" ? acl.person.id : undefined));
       if (rest[1] === "sign-out") {
         await hub.signOut(found);
         return send(res, 200, hub.view(found));
@@ -2252,6 +2273,40 @@ function readConnectorChange(b: Record<string, unknown>): ConnectorChange | stri
   return change;
 }
 
+/** Where sign-ins come back to: the webhook listener locally, the main listener on a server (#306). */
+export interface OAuthCallbackDeps {
+  connectors?: { store: Pick<ConnectorStore, "get">; hub: Pick<ConnectorHub, "finishSignIn"> };
+  ownApps?: readonly Pick<OwnAppIntegrations, "owns" | "finishSignIn">[];
+}
+
+/**
+ * GET /oauth/callback: finishes the sign-in its state names. `caller` is the account the browser is signed in as,
+ * if any: a sign-in someone else started is refused (#306).
+ */
+async function answerOAuthCallback(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  d: OAuthCallbackDeps,
+  caller: string | undefined,
+): Promise<void> {
+  if (req.method !== "GET") return send(res, 405, { error: "Use GET." });
+  const q = url.searchParams;
+  const state = q.get("state") ?? "";
+  const code = q.get("code") ?? undefined;
+  const error = q.get("error_description") ?? q.get("error") ?? undefined;
+  // A Google or Microsoft sign-in (#289, #290) by its state; anything else is a connector's.
+  const own = d.ownApps?.find((p) => p.owns(state));
+  const r = own
+    ? await own.finishSignIn(state, code, error, undefined, caller)
+    : d.connectors
+      ? await d.connectors.hub.finishSignIn(state, code, error, (id) => d.connectors?.store.get(id), caller)
+      : { ok: false, message: "This sign-in has expired. Start it again from SmartyPrompts." };
+  console.log(`Sign-in came back: ${r.ok ? "connected" : "not connected"}`);
+  res.writeHead(r.ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  res.end(signInPage(r.ok, r.message));
+}
+
 /** The page the browser shows when a sign-in comes back. */
 function signInPage(ok: boolean, message: string): string {
   const esc = (s: string) =>
@@ -2295,22 +2350,7 @@ export function createWebhookServer(d: WebhookDeps): Server {
 async function handleWebhook(req: IncomingMessage, res: ServerResponse, d: WebhookDeps): Promise<void> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === CALLBACK_PATH && (d.connectors || d.ownApps?.length)) {
-    if (req.method !== "GET") return send(res, 405, { error: "Use GET." });
-    const q = url.searchParams;
-    const state = q.get("state") ?? "";
-    const code = q.get("code") ?? undefined;
-    const error = q.get("error_description") ?? q.get("error") ?? undefined;
-    // A Google or Microsoft sign-in (#289, #290) by its state; anything else is a connector's.
-    const own = d.ownApps?.find((p) => p.owns(state));
-    const r = own
-      ? await own.finishSignIn(state, code, error)
-      : d.connectors
-        ? await d.connectors.hub.finishSignIn(state, code, error, (id) => d.connectors?.store.get(id))
-        : { ok: false, message: "This sign-in has expired. Start it again from SmartyPrompts." };
-    console.log(`Sign-in came back: ${r.ok ? "connected" : "not connected"}`);
-    res.writeHead(r.ok ? 200 : 400, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-    res.end(signInPage(r.ok, r.message));
-    return;
+    return answerOAuthCallback(req, res, url, d, undefined);
   }
   const parts = url.pathname.split("/").filter(Boolean);
   const [hooks, id, token] = parts;

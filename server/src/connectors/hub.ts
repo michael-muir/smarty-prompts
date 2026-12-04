@@ -51,7 +51,7 @@ interface Live {
 
 export interface HubDeps {
   store: ConnectorStore;
-  /** Where sign-ins come back ("http://127.0.0.1:<port>"), once the webhook listener is up. */
+  /** Where sign-ins come back: the public URL on a server (#306), else "http://127.0.0.1:<port>" once listening. */
   callbackBase(): string | undefined;
   version?: string;
 }
@@ -279,7 +279,8 @@ export class ConnectorHub {
    * Starts signing in: the URL to open in the browser, or ready when the server let us in (tokens still good, or no
    * sign-in needed). Throws when it can't start, with a message for the user.
    */
-  async signIn(c: Connector): Promise<{ authorizeUrl: string } | { ready: true }> {
+  /** `by`: the account starting it (#306), so only that person's browser can finish it. */
+  async signIn(c: Connector, by?: string): Promise<{ authorizeUrl: string } | { ready: true }> {
     if (c.transport.kind !== "url") throw new Error("Apps started by a command don't sign in.");
     const auth = this.auth(c, true);
     if (!auth) throw new Error("Signing in isn't ready yet: try again in a moment.");
@@ -310,7 +311,7 @@ export class ConnectorHub {
     l.status = "needs-sign-in";
     l.error = undefined;
     l.signIn = { auth, transport };
-    this.pending.add(auth.state(), c.id);
+    this.pending.add(auth.state(), c.id, by);
     return { authorizeUrl: auth.authorizeUrl.toString() };
   }
 
@@ -320,8 +321,9 @@ export class ConnectorHub {
     code: string | undefined,
     error: string | undefined,
     lookUp: (id: string) => Connector | undefined,
+    caller?: string,
   ): Promise<{ ok: boolean; message: string }> {
-    const id = this.pending.take(state);
+    const id = this.pending.take(state, caller);
     const c = id ? lookUp(id) : undefined;
     const sign = id ? this.state(id).signIn : undefined;
     if (!id || !c || !sign)
