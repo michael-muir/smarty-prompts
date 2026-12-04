@@ -411,7 +411,7 @@ function SharingSection({
           busyLabel="Sharing…"
           busy={busy}
           error={error}
-          onConfirm={() => void change("bot", true)}
+          onConfirm={() => void change("bot", true).then(() => document.getElementById(botSwitch)?.focus())}
           onCancel={closeConfirm}
         />
       )}
