@@ -103,6 +103,14 @@ export const REVIEW_BOTS: readonly PublicBot[] = [
   { id: "nova", name: "Nova", provider: "claude", avatar: { shape: "face", color: "purple" } },
 ];
 
+/** Issue 308: the bots on Mia's team, the open one private and holding two secrets. */
+export const REVIEW_SHARE_BOTS: readonly PublicBot[] = REVIEW_BOTS.map((b) => ({
+  ...b,
+  sharing: { ownerId: "p-mia", visibility: "private" },
+  computerSharing: { ownerId: "p-mia", visibility: "private" },
+  ...(b.id === "smarty" ? { secretCount: 2 } : {}),
+}));
+
 export const REVIEW_PROVIDERS: readonly ProviderSummary[] = [
   { id: "ollama", label: "Ollama", local: true, configured: true, needsKey: false, keySource: null },
   { id: "claude", label: "Claude", local: false, configured: false, needsKey: true, keySource: null },
@@ -782,6 +790,23 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: ".task-list",
+  },
+  {
+    id: "panel-share-secrets",
+    title: "Bot panel: sharing a bot that holds secrets",
+    reference: null,
+    note: "Issue 308, our own design: turning on Shared with the team says how many secrets the bot holds, and asks first.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#bot-panel [role=switch]" },
+      { kind: "scroll", selector: "#bot-panel [role=switch]" },
+      { kind: "press", selector: "#bot-panel [role=switch]" },
+      { kind: "wait", selector: ".confirm-dialog" },
+    ],
+    start: chatStart,
+    until: ".confirm-dialog",
   },
   {
     id: "panel-library",

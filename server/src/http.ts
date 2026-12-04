@@ -1484,8 +1484,9 @@ function readAvatar(v: unknown): { shape: AvatarShape; color: AvatarColor } | nu
 }
 
 function publicBot(bot: Bot): PublicBot {
-  const { sessionId: _s, sessionProvider: _p, sessionAt: _a, threadSessions: _t, secretNames: _n, ...rest } = bot;
-  return rest;
+  const { sessionId: _s, sessionProvider: _p, sessionAt: _a, threadSessions: _t, secretNames, ...rest } = bot;
+  // How many, never which (#308): the share switch warns that sharing a bot shares its secrets.
+  return secretNames?.length ? { ...rest, secretCount: secretNames.length } : rest;
 }
 
 const SESSION_COOKIE = "sp_session";

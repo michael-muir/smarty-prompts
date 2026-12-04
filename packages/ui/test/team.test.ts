@@ -3,7 +3,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Account, TeamView } from "../../contracts/src/index.ts";
 import { inviteTokenIn, parseInviteLink } from "../../contracts/src/invite.ts";
+import { secretsLabel, secretsNote, shareConfirmText } from "../src/team/share-warning.ts";
 import { initials, isTeam, personOf } from "../src/team/team-state.ts";
+
+test("share warning (#308): names how many secrets a bot holds, and asks only when it holds some", () => {
+  assert.equal(secretsLabel(1), "1 secret");
+  assert.equal(secretsLabel(3), "3 secrets");
+  assert.equal(secretsNote(undefined, false), undefined);
+  assert.equal(secretsNote(0, true), undefined);
+  assert.match(secretsNote(2, false) ?? "", /holds 2 secrets\. Sharing it/);
+  assert.match(secretsNote(1, true) ?? "", /holds 1 secret, which the team's runs can use/);
+  assert.equal(shareConfirmText("Nova", undefined), undefined);
+  assert.match(shareConfirmText("Nova", 2) ?? "", /^Nova holds 2 secrets .*use them\. The secrets stay with the bot/);
+  assert.match(shareConfirmText("Nova", 1) ?? "", /use it\./);
+});
 
 const TOKEN = "a".repeat(40) + "_-Z";
 

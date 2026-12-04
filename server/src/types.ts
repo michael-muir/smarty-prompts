@@ -315,6 +315,8 @@ export type PublicBot = Omit<Bot, "sessionId" | "sessionProvider" | "sessionAt" 
   /** Who owns it and who sees it (#284); the gateway's list always says. */
   sharing?: Sharing;
   computerSharing?: Sharing;
+  /** How many secrets it was given with request_secret (#308); absent when none. Never their names or values. */
+  secretCount?: number;
 };
 
 /** What a bot is doing right now, for the sidebar. Sent as a snapshot of every bot whenever one changes. */

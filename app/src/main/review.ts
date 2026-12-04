@@ -30,6 +30,7 @@ import {
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_SANDBOXES,
+  REVIEW_SHARE_BOTS,
   REVIEW_SKILLS,
   REVIEW_TASKS,
   REVIEW_TEACH_DRAFT,
@@ -72,7 +73,7 @@ function freshSettings(): AppSettings {
 }
 
 function answer(name: string, args: readonly unknown[]): unknown {
-  if (name === "listBots") return REVIEW_BOTS;
+  if (name === "listBots") return scene.id === "panel-share-secrets" ? REVIEW_SHARE_BOTS : REVIEW_BOTS;
   if (name === "listProviders") return REVIEW_PROVIDERS;
   if (name === "listModels") return REVIEW_MODELS;
   if (name === "testProvider") return REVIEW_TEST;
@@ -148,7 +149,10 @@ function answer(name: string, args: readonly unknown[]): unknown {
     return skill;
   }
   // The team (#286): only the team scene has one; elsewhere the app is in local mode, as before.
-  if (name === "team") return scene.id === "settings-team" ? REVIEW_TEAM : { me: null, people: [], invites: [] };
+  if (name === "team")
+    return scene.id === "settings-team" || scene.id === "panel-share-secrets"
+      ? REVIEW_TEAM
+      : { me: null, people: [], invites: [] };
   if (name === "createInvite") return REVIEW_INVITE;
   if (name === "listRoutines") {
     const [botId] = args as [string?];
