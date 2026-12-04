@@ -132,11 +132,15 @@ test("shell stops a command on timeout", async () => {
 test("shell kills a running command within 2 seconds of abort", async () => {
   const { ws } = workspace();
   const controller = new AbortController();
-  const started = Date.now();
-  setTimeout(() => controller.abort(), 300);
+  // Timed from the abort, not from the start: starting the shell can take seconds on a busy runner.
+  let abortedAt = 0;
+  setTimeout(() => {
+    abortedAt = Date.now();
+    controller.abort();
+  }, 300);
   const r = await shellTool().run({ command: 'node -e "setTimeout(() => {}, 30000)"' }, ctx(ws, controller.signal));
   assert.deepEqual(r, { ok: false, output: "The command was stopped." });
-  assert.ok(Date.now() - started < 2300, `stopped after ${Date.now() - started} ms`);
+  assert.ok(Date.now() - abortedAt < 2000, `stopped ${Date.now() - abortedAt} ms after the abort`);
 });
 
 test("long output keeps its start and end", () => {

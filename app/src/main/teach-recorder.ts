@@ -91,10 +91,12 @@ export class TeachRecorder {
     this.count = 0;
     this.failure = undefined;
     try {
-      await this.frame(folder);
+      await this.frame(folder, generation);
     } catch (err) {
-      if (generation === this.generation) await this.discard();
-      else await overtaken();
+      // A stop or a newer start that came in while the first frame was written wins: its folder may already be
+      // gone, so the write's error (EINVAL, ENOENT) is a symptom of the stop, not of screen recording.
+      if (generation !== this.generation) throw await overtaken();
+      await this.discard();
       throw new Error(captureMessage(err));
     }
     if (generation !== this.generation) throw await overtaken();
@@ -106,8 +108,10 @@ export class TeachRecorder {
     this.deps.indicator.open(() => this.end(true));
   }
 
-  private async frame(folder: string): Promise<void> {
+  private async frame(folder: string, generation = this.generation): Promise<void> {
     const bytes = await this.deps.capture();
+    // Stopped while capturing: don't write into a folder that's being deleted.
+    if (generation !== this.generation) return;
     await writeFile(join(folder, frameName(this.count)), bytes);
     this.count += 1;
   }
