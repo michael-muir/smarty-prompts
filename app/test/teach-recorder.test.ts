@@ -1,16 +1,18 @@
 // Tests for the teach recorder (#261): frames to a temp folder on a timer, the indicator, sampling and deleting.
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { removeLeftovers, SAMPLE_FRAMES, sampleIndexes, TeachRecorder } from "../src/main/teach-recorder.ts";
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 function setup(capture?: () => Promise<Uint8Array>) {
   const tempDir = mkdtempSync(join(tmpdir(), "smarty-teach-test-"));
   const events: string[] = [];
+  // Tests wait on these instead of sleeping, so a slow runner can't reorder them.
+  const signals = new EventEmitter();
+  let ticks = 0;
   let pressStop: () => void = () => {};
   let n = 0;
   const recorder = new TeachRecorder({
@@ -27,13 +29,23 @@ function setup(capture?: () => Promise<Uint8Array>) {
         events.push("open");
         pressStop = onStop;
       },
-      tick: () => {},
+      tick: () => {
+        ticks += 1;
+        signals.emit("tick", ticks);
+      },
       close: () => events.push("close"),
     },
-    onStopped: () => events.push("stopped"),
+    onStopped: () => {
+      events.push("stopped");
+      signals.emit("stopped");
+    },
   });
+  /** Resolves once `count` frames after the first have been written. */
+  const ticked = async (count: number) => {
+    while (ticks < count) await once(signals, "tick");
+  };
   const folders = () => readdirSync(tempDir);
-  return { recorder, events, folders, tempDir, stopButton: () => pressStop() };
+  return { recorder, events, folders, tempDir, signals, ticked, stopButton: () => pressStop() };
 }
 
 test("sampleIndexes: all frames when few, else evenly spread with the first and the last", () => {
@@ -48,14 +60,14 @@ test("sampleIndexes: all frames when few, else evenly spread with the first and 
 });
 
 test("recording writes frames on a timer to its own temp folder, with the indicator open until stop", async () => {
-  const { recorder, events, folders, tempDir } = setup();
+  const { recorder, events, folders, tempDir, ticked } = setup();
   try {
     await recorder.start();
     assert.equal(recorder.recording, true);
     assert.deepEqual(events, ["open"]);
     const [folder] = folders();
     assert.ok(folder?.startsWith("smarty-teach-"));
-    await wait(80);
+    await ticked(2);
     const written = readdirSync(join(tempDir, folder ?? ""));
     assert.ok(written.length >= 3, `frames written: ${written.length}`);
     assert.ok(written.includes("frame-0001.jpg"));
@@ -122,14 +134,15 @@ test("a screen that can't be captured fails start with a plain message and leave
 
 test("a capture failing mid-way stops the recording, tells the app, and keeps the frames so far", async () => {
   let n = 0;
-  const { recorder, events, tempDir } = setup(async () => {
+  const { recorder, events, tempDir, signals } = setup(async () => {
     n += 1;
     if (n > 2) throw new Error("gone");
     return new Uint8Array([n]);
   });
   try {
+    const stopped = once(signals, "stopped");
     await recorder.start();
-    await wait(60);
+    await stopped;
     assert.equal(recorder.recording, false);
     assert.deepEqual(events, ["open", "close", "stopped"]);
     const out = await recorder.stop();
@@ -164,19 +177,52 @@ test("a discard while the first frame is captured stops the start and deletes it
   const gate = new Promise<void>((r) => {
     release = r;
   });
+  let capturing: () => void = () => {};
+  const captureStarted = new Promise<void>((r) => {
+    capturing = r;
+  });
   const { recorder, events, folders, tempDir } = setup(async () => {
+    capturing();
     await gate;
     return new Uint8Array([1]);
   });
   try {
     const starting = recorder.start();
-    await wait(10);
+    await captureStarted;
     const discarding = recorder.discard();
     release();
     await assert.rejects(starting, /stopped before it started/);
     await discarding;
     assert.equal(recorder.recording, false);
     assert.deepEqual(events, [], "the indicator never opened");
+    assert.deepEqual(folders(), []);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("a capture that fails after a stop reports the stop, not a screen-recording error", async () => {
+  let fail: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    fail = r;
+  });
+  let capturing: () => void = () => {};
+  const captureStarted = new Promise<void>((r) => {
+    capturing = r;
+  });
+  const { recorder, events, folders, tempDir } = setup(async () => {
+    capturing();
+    await gate;
+    throw new Error("EINVAL");
+  });
+  try {
+    const starting = recorder.start();
+    await captureStarted;
+    const discarding = recorder.discard();
+    fail();
+    await assert.rejects(starting, /stopped before it started/);
+    await discarding;
+    assert.deepEqual(events, []);
     assert.deepEqual(folders(), []);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
