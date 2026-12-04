@@ -60,16 +60,15 @@ export class IntegrationRuns {
   }
 
   /**
-   * `owner` (#285): the person who started the run. Connected apps are theirs; the catalog connections and API
-   * sources are set up by the team's owner and admins as gateway settings, so only the owner's runs get them.
+   * `owner` (#285): the person who started the run. Connected apps are theirs; the catalog connections, API sources
+   * and Google or Microsoft connections are gateway settings, which each source gives only the team owner's runs,
+   * plus the ones shared with the team (#309).
    */
   async prepare(botId: string, signal: AbortSignal, waitMs = PREPARE_MS, owner?: DataOwner): Promise<RunPrepared> {
     const budget = AbortSignal.any([signal, AbortSignal.timeout(waitMs)]);
     const results = await Promise.all(
       this.providers.map(async (p): Promise<RunPrepared> => {
         if (!p.prepare) return { missing: [] };
-        const personal = p.id === "builtin" || p.id === "mcp";
-        if (!personal && owner && !owner.teamOwner) return { missing: [] };
         try {
           return await p.prepare(botId, budget, owner);
         } catch (err) {

@@ -109,7 +109,7 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "teachDraft") return REVIEW_TEACH_DRAFT;
   // Only the integrations scene shows them: elsewhere the section stays empty, so earlier captures don't change.
   if (name === "integrationSources")
-    return scene.id === "settings-integrations" ? REVIEW_INTEGRATION_SOURCES : undefined;
+    return scene.id.startsWith("settings-integrations") ? REVIEW_INTEGRATION_SOURCES : undefined;
   if (name === "integrationConnections") return REVIEW_INTEGRATION_CONNECTIONS;
   if (name === "connectorCatalog") return REVIEW_CATALOG;
   if (name === "listVault") return REVIEW_VAULT;
@@ -150,7 +150,9 @@ function answer(name: string, args: readonly unknown[]): unknown {
   }
   // The team (#286): only the team scene has one; elsewhere the app is in local mode, as before.
   if (name === "team")
-    return scene.id === "settings-team" || scene.id === "panel-share-secrets"
+    return scene.id === "settings-team" ||
+      scene.id === "panel-share-secrets" ||
+      scene.id === "settings-integrations-team"
       ? REVIEW_TEAM
       : { me: null, people: [], invites: [] };
   if (name === "createInvite") return REVIEW_INVITE;

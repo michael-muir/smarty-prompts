@@ -70,6 +70,9 @@ export function canChangeRoles(p: Person): boolean {
 /** Gateway-wide settings (model keys, sandboxes, integrations, skills): the team's owner and admins. */
 export const canChangeGateway = canManageTeam;
 
+/** Share a gateway-wide connection with the team, or stop sharing it (#309): the team's owner and admins. */
+export const canShareConnection = canChangeGateway;
+
 // Ownership and sharing (#284): the one place that decides who may see, use, change or share something.
 
 /** See and use: the owner, or anyone on the team when it's shared. */
@@ -142,6 +145,14 @@ export class TeamAccess {
 
   libraryItem(botId: string, itemId: string, level: Level = "see"): boolean {
     return this.bot(botId) && allows(level, this.person, this.sharing("library", `${botId}/${itemId}`, botId));
+  }
+
+  /**
+   * Use a gateway-wide connection (Composio, Pipedream, an API source, Google or Microsoft) in a run (#309): the
+   * team's owner always, as before teams; anyone else only when it's shared with the team.
+   */
+  connection(shared: boolean | undefined): boolean {
+    return this.person.kind === "local" || this.person.role === "owner" || shared === true;
   }
 
   /** A group chat: its own owner and visibility decide; its bots answer there for whoever its owner let in. */

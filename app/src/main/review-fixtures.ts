@@ -88,6 +88,7 @@ export const REVIEW_INTEGRATION_CONNECTIONS = [
     url: "https://api.example.com/openapi.json",
     tools: 12,
     bots: null,
+    shared: true,
   },
   { id: "gh-work", provider: "composio", name: "GitHub (work)", app: "github", bots: ["smarty"] },
 ] as const;
@@ -1006,6 +1007,23 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: "#integrations",
+  },
+  {
+    id: "settings-integrations-team",
+    title: "Settings, connected apps shared with the team",
+    reference: null,
+    note: "Issue 309, our own design: on a team, its owner shares each connection with the team, or keeps it for their own chats.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Connected apps" },
+      { kind: "wait", selector: ".integration-share" },
+      { kind: "scroll", selector: "#integrations" },
+    ],
+    start: chatStart,
+    until: ".integration-share",
   },
   {
     id: "settings-computer",
