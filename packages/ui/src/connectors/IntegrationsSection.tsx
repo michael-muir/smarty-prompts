@@ -362,10 +362,13 @@ function OwnAppConnect({
         />
       </Row>
       {canCode && (
-        <label className="integration-bot">
-          <input type="checkbox" checked={useCode} onChange={() => setUseCode(!useCode)} />
-          Sign in with a code on another device instead
-        </label>
+        <fieldset className="integration-bots">
+          <legend className="visually-hidden">How to sign in</legend>
+          <label className="integration-bot">
+            <input type="checkbox" checked={useCode} onChange={() => setUseCode(!useCode)} />
+            Sign in with a code on another device instead
+          </label>
+        </fieldset>
       )}
       <Row label="">
         <button type="submit" className="button primary small" disabled={busy}>
