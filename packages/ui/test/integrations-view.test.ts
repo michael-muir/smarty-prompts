@@ -18,10 +18,28 @@ import {
   ownAppSteps,
   ownAppText,
   pipedreamRequest,
+  shareText,
+  showsShareSwitch,
   sourceLabel,
   stepText,
   toggleBot,
 } from "../src/connectors/integrations-view.ts";
+
+test("share with the team (issue 309): only on a team, only for its owner and admins", () => {
+  const at = "2026-12-01T00:00:00.000Z";
+  const mia = { id: "m", name: "Mia", role: "owner" as const, createdAt: at };
+  const bo = { id: "b", name: "Bo", role: "member" as const, createdAt: at };
+  const ada = { id: "a", name: "Ada", role: "admin" as const, createdAt: at };
+  const people = [mia, bo, ada];
+  assert.equal(showsShareSwitch(undefined), false);
+  assert.equal(showsShareSwitch({ me: null, people: [], invites: [] }), false);
+  assert.equal(showsShareSwitch({ me: mia, people: [mia], invites: [] }), false, "alone, there's nobody to share with");
+  assert.equal(showsShareSwitch({ me: mia, people, invites: [] }), true);
+  assert.equal(showsShareSwitch({ me: ada, people, invites: [] }), true);
+  assert.equal(showsShareSwitch({ me: bo, people, invites: [] }), false);
+  assert.match(shareText(true), /Everyone on the team/);
+  assert.match(shareText(undefined), /Only the team owner's/);
+});
 
 test("own app (issue 289): Google needs the client ID, secret and a group; the account names the connection", () => {
   const f = { ...EMPTY_OWN_APP_FORM, clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-1" };

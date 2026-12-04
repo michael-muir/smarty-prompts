@@ -9,6 +9,7 @@ import type {
   OwnAppGroup,
   PipedreamKeys,
 } from "../../../client/src/gateway-client.ts";
+import type { TeamView } from "../../../contracts/src/index.ts";
 
 const SOURCE_LABELS: Record<IntegrationSource, string> = {
   builtin: "Built in",
@@ -247,6 +248,19 @@ export function botsText(bots: readonly string[] | null, names: ReadonlyMap<stri
   if (bots.length === 0) return "No bots";
   return bots.map((b) => names.get(b) ?? b).join(", ");
 }
+
+/**
+ * Whether to show the "Share with the team" switches (issue 309): only on a team, and only to its owner and admins,
+ * who are the ones who may change them.
+ */
+export function showsShareSwitch(team: TeamView | undefined): boolean {
+  const me = team?.me;
+  return me !== null && me !== undefined && team !== undefined && team.people.length > 1 && me.role !== "member";
+}
+
+/** The note beside the switch: whose runs may use the connection. */
+export const shareText = (shared: boolean | undefined): string =>
+  shared ? "Everyone on the team can use it in their chats." : "Only the team owner's chats can use it.";
 
 /** What the page says after Connect. */
 export function stepText(step: ConnectStepView): string {

@@ -35,6 +35,7 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "settings-sandboxes": null,
   "settings-voice": null,
   "settings-integrations": null,
+  "settings-integrations-team": null,
   "settings-computer": "23-settings-Computer.png",
   "settings-permissions": "23-settings-Permissions.png",
   "routine-chat": null,

@@ -1,5 +1,6 @@
 // The pipedream source (#173): Pipedream Connect's apps in the catalog, off unless Pipedream credentials are saved.
 // Sign-in runs on a Connect link; actions become tools; anything not marked read-only asks every time.
+import { type DataOwner, usesConnection } from "../teams/owner.ts";
 import {
   type CatalogConnection,
   type CatalogConnectionStore,
@@ -237,10 +238,12 @@ export class PipedreamIntegrations implements IntegrationProvider {
     return parsed;
   }
 
-  async prepare(botId: string, signal: AbortSignal): Promise<RunPrepared> {
+  async prepare(botId: string, signal: AbortSignal, owner?: DataOwner): Promise<RunPrepared> {
     // Off without credentials: nothing to offer and nothing to say.
     if (!parsePipedreamCredentials(this.opts.credentials())) return { missing: [] };
-    const mine = this.opts.store.list().filter((c) => c.provider === this.id && (!c.bots || c.bots.includes(botId)));
+    const mine = this.opts.store
+      .list()
+      .filter((c) => c.provider === this.id && (!c.bots || c.bots.includes(botId)) && usesConnection(owner, c.shared));
     const missing: RunPrepared["missing"] = [];
     const apps: RunApp[] = [];
     await Promise.all(

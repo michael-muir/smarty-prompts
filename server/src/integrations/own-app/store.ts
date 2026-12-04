@@ -23,6 +23,8 @@ export interface OwnAppConnection {
   account?: string;
   /** The bots allowed to use it; every bot when absent. */
   bots?: string[];
+  /** Shared with the team (#309): members' runs may use it. Only the team owner's runs when absent. */
+  shared?: boolean;
   createdAt: string;
 }
 
@@ -62,15 +64,17 @@ export class OwnAppStore {
     return saved;
   }
 
-  update(id: string, patch: { account?: string; bots?: string[] | null }): OwnAppConnection {
+  update(id: string, patch: { account?: string; bots?: string[] | null; shared?: boolean }): OwnAppConnection {
     const current = this.get(id);
     if (!current) throw new Error("There's no such connection.");
-    const { bots: _old, ...rest } = current;
+    const { bots: _old, shared: _shared, ...rest } = current;
     const bots = patch.bots === undefined ? current.bots : (patch.bots ?? undefined);
+    const shared = patch.shared ?? current.shared;
     const next: OwnAppConnection = {
       ...rest,
       ...(patch.account !== undefined ? { account: patch.account } : {}),
       ...(bots ? { bots } : {}),
+      ...(shared ? { shared } : {}),
     };
     this.items = this.items.map((c) => (c.id === id ? next : c));
     this.save();

@@ -12,6 +12,13 @@ export function owns(owner: DataOwner, personId: string | undefined): boolean {
   return personId === undefined ? owner.teamOwner : personId === owner.id;
 }
 
+/**
+ * Whether `owner`'s runs may use a gateway-wide connection (#309): Composio, Pipedream, API sources and Google or
+ * Microsoft connections are the team owner's, and reach everyone else's runs only when shared with the team.
+ */
+export const usesConnection = (owner: DataOwner, shared: boolean | undefined): boolean =>
+  !owner || owner.teamOwner || shared === true;
+
 /** The personId to save on a new record: none in local mode. */
 export const savedBy = (owner: DataOwner): { personId?: string } => (owner ? { personId: owner.id } : {});
 

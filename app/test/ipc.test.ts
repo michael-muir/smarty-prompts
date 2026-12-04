@@ -35,6 +35,8 @@ test("integrations (#171-#173): apps, keys and per-bot access are checked for sh
   ok("setIntegrationBots", ["openapi", "s1", null]);
   ok("setIntegrationBots", ["composio", "c1", ["nova"]]);
   bad("setIntegrationBots", ["ftp", "s1", null]);
+  ok("setIntegrationShared", ["google", "g1", true]);
+  bad("setIntegrationShared", ["composio", "c1", "yes"]);
   ok("setComposioKey", ["ck_1"]);
   bad("setComposioKey", [""]);
   ok("setPipedreamKeys", [{ clientId: "a", clientSecret: "b", projectId: "proj_1", environment: "production" }]);

@@ -208,6 +208,8 @@ export interface Calls {
     args: [provider: IntegrationSource, id: string, bots: string[] | null];
     result: string[] | null;
   };
+  /** Share a connection with the team (#309). */
+  setIntegrationShared: { args: [provider: IntegrationSource, id: string, shared: boolean]; result: boolean };
   /** Keys go to the gateway's secret store and never come back. */
   setComposioKey: { args: [key: string]; result: undefined };
   setPipedreamKeys: { args: [keys: PipedreamKeys]; result: undefined };

@@ -1,5 +1,6 @@
 // The composio source (#173): Composio's toolkits in the catalog, off unless a Composio key is saved. Sign-in runs
 // on Composio's managed auth; tools come from the toolkit; anything not marked read-only asks every time.
+import { type DataOwner, usesConnection } from "../teams/owner.ts";
 import {
   type CatalogConnection,
   type CatalogConnectionStore,
@@ -146,10 +147,12 @@ export class ComposioIntegrations implements IntegrationProvider {
     return parsed;
   }
 
-  async prepare(botId: string, signal: AbortSignal): Promise<RunPrepared> {
+  async prepare(botId: string, signal: AbortSignal, owner?: DataOwner): Promise<RunPrepared> {
     // Off without credentials: nothing to offer and nothing to say.
     if (!this.opts.key()) return { missing: [] };
-    const mine = this.opts.store.list().filter((c) => c.provider === this.id && (!c.bots || c.bots.includes(botId)));
+    const mine = this.opts.store
+      .list()
+      .filter((c) => c.provider === this.id && (!c.bots || c.bots.includes(botId)) && usesConnection(owner, c.shared));
     const missing: RunPrepared["missing"] = [];
     const apps: RunApp[] = [];
     await Promise.all(

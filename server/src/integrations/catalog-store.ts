@@ -16,6 +16,8 @@ export interface CatalogConnection {
   remoteId?: string;
   /** The bots allowed to use it; every bot when absent. */
   bots?: string[];
+  /** Shared with the team (#309): members' runs may use it. Only the team owner's runs when absent. */
+  shared?: boolean;
 }
 
 interface SavedFile {
