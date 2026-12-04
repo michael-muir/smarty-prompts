@@ -27,10 +27,12 @@ import { BotLibrary } from "../library/BotLibrary.tsx";
 import { PANEL_TABS, type PanelTab, tabForKey } from "../library/panel-state.ts";
 import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
+import { secretsNote, shareConfirmText } from "../team/share-warning.ts";
 import { personOf, useTeam } from "../team/team-state.ts";
 import { useVoice } from "../voice/use-voice.ts";
 import { VoiceCard } from "../voice/VoiceCard.tsx";
 import { Avatar, AvatarPicker } from "./Avatar.tsx";
+import { ConfirmDialog } from "./BotMenu.tsx";
 import { cleanName, MAX_NAME } from "./sidebar-state.ts";
 
 export const PANEL_ID = "bot-panel";
@@ -366,6 +368,7 @@ function SharingSection({
   const team = useTeam();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [confirming, setConfirming] = useState(false);
   const botSwitch = useId();
   const computerSwitch = useId();
   const me = team?.me;
@@ -375,11 +378,15 @@ function SharingSection({
   const computerShared = bot.computerSharing?.visibility === "team";
   const owner = personOf(team, bot.sharing.ownerId ?? undefined)?.name ?? "its owner";
 
+  const confirmText = shareConfirmText(bot.name, bot.secretCount);
+  const secrets = secretsNote(bot.secretCount, shared);
+
   const change = async (what: "bot" | "computer", on: boolean) => {
     setBusy(true);
     try {
       await onShare(what, on);
       setError(undefined);
+      setConfirming(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -387,14 +394,40 @@ function SharingSection({
     }
   };
 
+  const closeConfirm = () => {
+    setConfirming(false);
+    setError(undefined);
+    // Focus goes back to the switch that opened it.
+    document.getElementById(botSwitch)?.focus();
+  };
+
   return (
     <PanelSection title="Sharing">
+      {confirming && confirmText && (
+        <ConfirmDialog
+          title={`Share ${bot.name} with the team?`}
+          text={confirmText}
+          confirmLabel="Share"
+          busyLabel="Sharing…"
+          busy={busy}
+          error={error}
+          onConfirm={() => void change("bot", true).then(() => document.getElementById(botSwitch)?.focus())}
+          onCancel={closeConfirm}
+        />
+      )}
       <div className="panel-row">
         <label className="row-title" htmlFor={botSwitch}>
           Shared with the team
         </label>
-        <Switch id={botSwitch} checked={shared} disabled={!mine || busy} onChange={(on) => void change("bot", on)} />
+        <Switch
+          id={botSwitch}
+          checked={shared}
+          disabled={!mine || busy}
+          // Sharing a bot shares the secrets it holds, so that asks first (issue 308).
+          onChange={(on) => (on && confirmText ? setConfirming(true) : void change("bot", on))}
+        />
       </div>
+      {secrets && mine && <p className="panel-note">{secrets}</p>}
       <div className="panel-row">
         <label className="row-title" htmlFor={computerSwitch}>
           Computer shared
@@ -407,7 +440,7 @@ function SharingSection({
         />
       </div>
       <p className="panel-note" data-tone={error ? "error" : undefined} role={error ? "alert" : undefined}>
-        {error ??
+        {(confirming ? undefined : error) ??
           (mine
             ? shared
               ? "Everyone on the team can chat with it. Each person's memory and vault stay their own."

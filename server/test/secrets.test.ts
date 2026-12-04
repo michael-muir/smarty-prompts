@@ -206,7 +206,7 @@ test("secrets: deleting a bot deletes its secrets, and other bots' stay", async 
   }
 });
 
-test("http: a keychain that can't save answers 503, and bots never show their secret names", async () => {
+test("http: a keychain that can't save answers 503, and bots never show their secret names, only how many", async () => {
   const t = setup();
   const server = createHttpServer({
     gateway: t.gateway,
@@ -228,6 +228,9 @@ test("http: a keychain that can't save answers 503, and bots never show their se
     t.bots.update("nova", { secretNames: ["X_TOKEN"] });
     const bots = (await (await call("GET", "/bots")).json()) as Record<string, unknown>[];
     assert.ok(bots.every((b) => !("secretNames" in b)));
+    // The share switch's warning (#308): how many, never which.
+    assert.equal(bots.find((b) => b.id === "nova")?.secretCount, 1);
+    assert.ok(!JSON.stringify(bots).includes("X_TOKEN"));
     t.keychain.unavailable = true;
     assert.equal((await call("POST", "/bots/nova/messages", { text: "/secret", cardKinds: ["secret"] })).status, 202);
     const card = await until(() => pending(t.store, "nova", "card"));
