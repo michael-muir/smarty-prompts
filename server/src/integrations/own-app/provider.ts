@@ -1,8 +1,10 @@
 // Google and Microsoft as integration sources (#289, #290), with the person's own OAuth app: connect starts a PKCE
 // sign-in, the browser comes back to the gateway's callback, tokens go to the secret store and are refreshed as
 // needed. Reads run; sending and creating always ask. `accessToken` is the sign-in other code reuses (mailboxes, #280).
+
 import { randomBytes } from "node:crypto";
 import { redact } from "../../secrets.ts";
+import { type DataOwner, usesConnection } from "../../teams/owner.ts";
 import { cut, readCapped } from "../api-sources.ts";
 import { accessFrom } from "../runs.ts";
 import type {
@@ -419,9 +421,11 @@ export class OwnAppIntegrations implements IntegrationProvider {
     return redact(text, values);
   }
 
-  async prepare(botId: string, signal: AbortSignal): Promise<RunPrepared> {
+  async prepare(botId: string, signal: AbortSignal, owner?: DataOwner): Promise<RunPrepared> {
     signal.throwIfAborted();
-    const mine = this.d.store.list(this.id).filter((c) => !c.bots || c.bots.includes(botId));
+    const mine = this.d.store
+      .list(this.id)
+      .filter((c) => (!c.bots || c.bots.includes(botId)) && usesConnection(owner, c.shared));
     const missing: RunPrepared["missing"] = [];
     const apps = [];
     for (const c of mine) {

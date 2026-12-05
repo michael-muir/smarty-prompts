@@ -163,6 +163,7 @@ export async function integrationRoute(
             url: s.url,
             tools: s.tools.length,
             bots: visible(s.bots),
+            shared: s.shared === true,
           })),
           ...d.catalogConnections.list().map((c) => ({
             id: c.id,
@@ -170,6 +171,7 @@ export async function integrationRoute(
             name: c.name,
             app: c.app,
             bots: visible(c.bots),
+            shared: c.shared === true,
           })),
           ...(d.ownAppStore?.list() ?? []).map((c) => ({
             id: c.id,
@@ -179,6 +181,7 @@ export async function integrationRoute(
             ...(c.account ? { account: c.account } : {}),
             signedIn: d.ownAppStore?.tokens(c.id) !== undefined,
             bots: visible(c.bots),
+            shared: c.shared === true,
           })),
         ],
       },
@@ -240,6 +243,15 @@ export async function integrationRoute(
       } catch (err) {
         return bad(err instanceof Error ? err.message : String(err));
       }
+    }
+    // Share with the team (#309): members' runs may then use it. http.ts lets only owners and admins change it.
+    if (method === "PUT" && fourth === "shared" && rest.length === 4) {
+      const body = await readBody();
+      if (typeof body.shared !== "boolean") return bad("shared must be true or false");
+      if (api) d.apiSources.setShared(id, body.shared);
+      else if (cat) d.catalogConnections.update(id, { shared: body.shared || undefined });
+      else d.ownAppStore?.update(id, { shared: body.shared });
+      return { status: 200, body: { shared: body.shared } };
     }
     if (method === "PUT" && fourth === "bots" && rest.length === 4) {
       const body = await readBody();

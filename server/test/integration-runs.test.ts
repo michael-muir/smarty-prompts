@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { canShareConnection, TeamAccess } from "../src/auth/access.ts";
 import { BotRegistry } from "../src/bots.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
@@ -16,12 +17,15 @@ import { CatalogConnectionStore } from "../src/integrations/catalog-store.ts";
 import { ComposioIntegrations } from "../src/integrations/composio.ts";
 import { COMPOSIO_SECRET } from "../src/integrations/index.ts";
 import { openApiDriver } from "../src/integrations/openapi.ts";
-import { IntegrationRuns } from "../src/integrations/runs.ts";
+import { OwnAppStore } from "../src/integrations/own-app/store.ts";
+import { IntegrationRuns, PREPARE_MS } from "../src/integrations/runs.ts";
 import type { IntegrationProvider, IntegrationProviderId } from "../src/integrations/types.ts";
 import { Credentials, MemoryKeyStore } from "../src/keys.ts";
 import { MemorySecretStore } from "../src/secrets.ts";
+import { type DataOwner, usesConnection } from "../src/teams/owner.ts";
 import { TranscriptStore } from "../src/transcript.ts";
 import { ComposioEmulator } from "./emulators/composio/server.ts";
+import { member, owner, withTeamGateway } from "./team-helpers.ts";
 
 const KEY = "ck_live_0123456789abcdef";
 const dirs: string[] = [];
@@ -218,6 +222,19 @@ test("integration routes: keys, connect, list, bots, disconnect", async () => {
       bots: ["nova"],
     });
     assert.deepEqual(s.catalogConnections.get(id)?.bots, ["nova"]);
+    // Share with the team (#309).
+    assert.equal((await call("PUT", `/connections/composio/${id}/shared`, { shared: "yes" })).status, 400);
+    assert.deepEqual((await call("PUT", `/connections/composio/${id}/shared`, { shared: true })).json, {
+      shared: true,
+    });
+    assert.equal(s.catalogConnections.get(id)?.shared, true);
+    const sharedList = (await call("GET", "/connections")).json.connections as { shared: unknown }[];
+    assert.deepEqual(
+      sharedList.map((c) => c.shared),
+      [true],
+    );
+    await call("PUT", `/connections/composio/${id}/shared`, { shared: false });
+    assert.equal(s.catalogConnections.get(id)?.shared, undefined);
     assert.equal((await call("DELETE", `/connections/openapi/${id}`)).status, 404, "the provider must match");
     assert.equal((await call("DELETE", `/connections/composio/${id}`)).status, 204);
     assert.equal(s.catalogConnections.get(id), undefined);
@@ -226,4 +243,90 @@ test("integration routes: keys, connect, list, bots, disconnect", async () => {
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }
+});
+
+test("teams (#309): a member's run uses a connection shared with the team, and not an unshared one", async () => {
+  const s = setup();
+  s.secrets.set(COMPOSIO_SECRET, KEY);
+  const openapi = s.providers.get("openapi");
+  const comp = s.providers.get("composio");
+  assert.ok(openapi && comp);
+  const status = await openapi.connect({ provider: "openapi", url: `${apiRoot}/openapi.json` }, "Status", signal());
+  const step = await comp.connect({ provider: "composio", appId: "github" }, "GitHub", signal());
+  composio.activate(s.catalogConnections.get(step.connection.id)?.remoteId ?? "");
+  const runs = new IntegrationRuns([...s.providers.values()]);
+  const names = async (owner: DataOwner) =>
+    ((await runs.prepare("nova", signal(), PREPARE_MS, owner)).access?.tools ?? []).map((t) => t.name);
+  const teamOwner: DataOwner = { id: "mia", teamOwner: true };
+  const bo: DataOwner = { id: "bo", teamOwner: false };
+
+  // Unshared: the owner's runs (and local mode) get them, a member's only their own connected apps.
+  assert.equal((await names(teamOwner)).length, 4);
+  assert.equal((await names(undefined)).length, 4);
+  assert.deepEqual(await names(bo), ["linear__get_issue"]);
+
+  // Shared: the member's run uses it, and its calls reach the source.
+  s.apiSources.setShared(status.connection.id, true);
+  assert.deepEqual(await names(bo), ["linear__get_issue", "status__getStatus"]);
+  const prepared = await runs.prepare("nova", signal(), PREPARE_MS, bo);
+  const res = await prepared.access?.call("status__getStatus", {}, { signal: signal(), requestApproval: allow });
+  assert.match(res?.text ?? "", /"path":"\/v1\/status"/);
+  s.catalogConnections.update(step.connection.id, { shared: true });
+  assert.equal((await names(bo)).length, 4);
+
+  // Unsharing takes it away again.
+  s.apiSources.setShared(status.connection.id, false);
+  assert.ok(!(await names(bo)).includes("status__getStatus"));
+  assert.equal(s.apiSources.get(status.connection.id)?.shared, undefined);
+});
+
+test("teams (#309): Google and Microsoft connections keep their share setting", () => {
+  const store = new OwnAppStore(tempDir(), new MemorySecretStore());
+  const c = store.add({ service: "google", name: "Google", clientId: "id", groups: ["mail"] }, undefined);
+  assert.equal(store.update(c.id, { shared: true }).shared, true);
+  // Other changes keep it; false removes it.
+  assert.equal(store.update(c.id, { bots: ["nova"] }).shared, true);
+  assert.equal(store.update(c.id, { shared: false }).shared, undefined);
+  assert.equal(usesConnection({ id: "bo", teamOwner: false }, undefined), false);
+  assert.equal(usesConnection({ id: "bo", teamOwner: false }, true), true);
+  assert.equal(usesConnection({ id: "mia", teamOwner: true }, undefined), true);
+  assert.equal(usesConnection(undefined, undefined), true);
+});
+
+test("teams (#309): only the team's owner and admins share a connection; TeamAccess says who may use one", async () => {
+  const mia = new TeamAccess({ kind: "person", id: "mia", role: "owner" }, undefined);
+  const ada = new TeamAccess({ kind: "person", id: "ada", role: "admin" }, undefined);
+  const bo = new TeamAccess({ kind: "person", id: "bo", role: "member" }, undefined);
+  assert.equal(mia.connection(undefined), true);
+  assert.equal(new TeamAccess({ kind: "local" }, undefined).connection(undefined), true);
+  // An admin manages connections but, as before, their runs get only the shared ones.
+  assert.equal(ada.connection(undefined), false);
+  assert.equal(bo.connection(undefined), false);
+  assert.equal(bo.connection(true), true);
+  assert.equal(canShareConnection(ada.person), true);
+  assert.equal(canShareConnection(bo.person), false);
+
+  const s = setup();
+  await withTeamGateway(
+    async ({ base }) => {
+      const owned = await owner(base);
+      const bob = await member(base, owned, "Bo");
+      const conn = s.catalogConnections.add({ provider: "composio", app: "github", name: "GitHub" });
+      const path = `${base}/api/v1/integrations/connections/composio/${conn.id}/shared`;
+      const put = (who: { headers: Record<string, string> }) =>
+        fetch(path, { method: "PUT", headers: who.headers, body: JSON.stringify({ shared: true }) });
+      assert.equal((await put(bob)).status, 403);
+      assert.equal(s.catalogConnections.get(conn.id)?.shared, undefined);
+      assert.equal((await put(owned)).status, 200);
+      assert.equal(s.catalogConnections.get(conn.id)?.shared, true);
+    },
+    () => ({
+      integrations: {
+        providers: s.providers,
+        apiSources: s.apiSources,
+        catalogConnections: s.catalogConnections,
+        secrets: s.secrets,
+      },
+    }),
+  );
 });

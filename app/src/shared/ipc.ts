@@ -737,6 +737,8 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
     isIntegrationSource(a[0]) &&
     isId(a[1]) &&
     (a[2] === null || (Array.isArray(a[2]) && a[2].length <= 200 && a[2].every(isId))),
+  setIntegrationShared: (a): a is [IntegrationSource, string, boolean] =>
+    a.length === 3 && isIntegrationSource(a[0]) && isId(a[1]) && typeof a[2] === "boolean",
   setComposioKey: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0].trim() !== "" && a[0].length <= 500,
   setPipedreamKeys: (a): a is [PipedreamKeys] => a.length === 1 && isPipedreamKeys(a[0]),
   removeIntegrationKey: (a): a is ["composio" | "pipedream"] =>

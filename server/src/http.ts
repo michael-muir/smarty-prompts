@@ -51,6 +51,7 @@
 //   POST  /integrations/connect          {app, account} -> the ConnectStep; 400 with why not
 //   DELETE /integrations/connections/:provider/:id                -> 204
 //   PUT   /integrations/connections/:provider/:id/bots {bots | null}
+//   PUT   /integrations/connections/:provider/:id/shared {shared}  share with the team (#309); owners and admins
 //   PUT   /integrations/keys/composio    {key}; PUT /integrations/keys/pipedream {clientId, clientSecret, projectId,
 //                                         environment}; DELETE either -> 204. Keys are never sent back.
 // Routines (#33). The webhooks themselves are on a listener of their own (createWebhookServer, below).

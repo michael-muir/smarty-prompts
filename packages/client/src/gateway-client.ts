@@ -203,6 +203,8 @@ export interface IntegrationConnection {
   signedIn?: boolean;
   /** Which bots may use it; null for every bot. */
   bots: string[] | null;
+  /** Shared with the team (#309): team members' runs may use it; otherwise only the team owner's. */
+  shared?: boolean;
 }
 
 export interface IntegrationSources {
@@ -720,6 +722,12 @@ export class GatewayClient {
   async setIntegrationBots(provider: IntegrationSource, id: string, bots: string[] | null): Promise<string[] | null> {
     const path = `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/bots`;
     return (await this.request<{ bots: string[] | null }>("PUT", path, { bots })).bots;
+  }
+
+  /** Shares a gateway-wide connection with the team, or stops (#309). Owners and admins only. */
+  async setIntegrationShared(provider: IntegrationSource, id: string, shared: boolean): Promise<boolean> {
+    const path = `/integrations/connections/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/shared`;
+    return (await this.request<{ shared: boolean }>("PUT", path, { shared })).shared;
   }
 
   async setComposioKey(key: string): Promise<void> {

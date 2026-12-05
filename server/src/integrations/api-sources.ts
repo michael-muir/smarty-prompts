@@ -1,9 +1,11 @@
 // API sources (#172): OpenAPI documents and GraphQL endpoints as connected apps. The store, and the provider that
 // both kinds share: credentials in the secret store, reads that run, changes that always ask.
+
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { redact, type SecretStore } from "../secrets.ts";
+import { type DataOwner, usesConnection } from "../teams/owner.ts";
 import { accessFrom } from "./runs.ts";
 import type {
   AccountLabel,
@@ -55,6 +57,8 @@ export interface ApiSource {
   auth: ApiAuth;
   /** The bots allowed to use it; every bot when absent. */
   bots?: string[];
+  /** Shared with the team (#309): members' runs may use it. Only the team owner's runs when absent. */
+  shared?: boolean;
   tools: ApiTool[];
 }
 
@@ -104,6 +108,17 @@ export class ApiSourceStore {
     if (!current) throw new Error("There's no such API source.");
     const { bots: _old, ...rest } = current;
     const next: ApiSource = bots ? { ...rest, bots } : rest;
+    this.sources = this.sources.map((s) => (s.id === id ? next : s));
+    this.save();
+    return next;
+  }
+
+  /** Shares a source with the team, or stops sharing it (#309). */
+  setShared(id: string, shared: boolean): ApiSource {
+    const current = this.get(id);
+    if (!current) throw new Error("There's no such API source.");
+    const { shared: _old, ...rest } = current;
+    const next: ApiSource = shared ? { ...rest, shared } : rest;
     this.sources = this.sources.map((s) => (s.id === id ? next : s));
     this.save();
     return next;
@@ -227,9 +242,11 @@ export class ApiSourceIntegrations implements IntegrationProvider {
     return s;
   }
 
-  async prepare(botId: string, signal: AbortSignal): Promise<RunPrepared> {
+  async prepare(botId: string, signal: AbortSignal, owner?: DataOwner): Promise<RunPrepared> {
     signal.throwIfAborted();
-    const mine = this.store.list().filter((s) => s.kind === this.id && (!s.bots || s.bots.includes(botId)));
+    const mine = this.store
+      .list()
+      .filter((s) => s.kind === this.id && (!s.bots || s.bots.includes(botId)) && usesConnection(owner, s.shared));
     const apps = await Promise.all(
       mine.map(async (s) => {
         const conn = { provider: this.id, id: s.id };

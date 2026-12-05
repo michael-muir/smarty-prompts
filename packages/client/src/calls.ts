@@ -139,6 +139,7 @@ export const CLIENT_CALLS: ClientCalls = {
   startDeviceSignIn: (c, [provider, id]) => c.startDeviceSignIn(provider, id),
   deviceSignInStatus: (c, [provider, id]) => c.deviceSignInStatus(provider, id),
   setIntegrationBots: (c, [provider, id, bots]) => c.setIntegrationBots(provider, id, bots),
+  setIntegrationShared: (c, [provider, id, shared]) => c.setIntegrationShared(provider, id, shared),
   setComposioKey: (c, [key]) => done(c.setComposioKey(key)),
   setPipedreamKeys: (c, [keys]) => done(c.setPipedreamKeys(keys)),
   removeIntegrationKey: (c, [which]) => done(c.removeIntegrationKey(which)),

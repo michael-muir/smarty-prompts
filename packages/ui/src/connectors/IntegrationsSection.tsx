@@ -11,7 +11,8 @@ import type {
 } from "../../../client/src/gateway-client.ts";
 import type { PublicBot } from "../../../contracts/src/index.ts";
 import { call } from "../gateway.ts";
-import { Row, Section, Select } from "../settings/controls.tsx";
+import { Row, Section, Select, Switch } from "../settings/controls.tsx";
+import { useTeam } from "../team/team-state.ts";
 import {
   type ApiForm,
   AUTH_CHOICES,
@@ -33,6 +34,8 @@ import {
   ownAppSteps,
   ownAppText,
   pipedreamRequest,
+  shareText,
+  showsShareSwitch,
   sourceLabel,
   stepText,
   toggleBot,
@@ -129,6 +132,9 @@ function Connections({
   const [open, setOpen] = useState<string>();
   const [confirm, setConfirm] = useState<string>();
   const [note, setNote] = useState<Note>();
+  const shareId = useId();
+  // On a team, its owner and admins decide which connections members' chats may use (issue 309).
+  const sharing = showsShareSwitch(useTeam());
   const names = new Map(bots.map((b) => [b.id, b.name]));
   const all = bots.map((b) => b.id);
   if (connections.length === 0) return null;
@@ -213,6 +219,19 @@ function Connections({
                 )}
               </div>
             </Row>
+            {sharing && (
+              <div className="integration-share">
+                <label className="integration-share-label" htmlFor={`${shareId}-${key}`}>
+                  Share with the team
+                  <span className="integration-share-note">{shareText(c.shared)}</span>
+                </label>
+                <Switch
+                  id={`${shareId}-${key}`}
+                  checked={c.shared === true}
+                  onChange={(on) => void run(() => call("setIntegrationShared", c.provider, c.id, on))}
+                />
+              </div>
+            )}
             {open === key && (
               <fieldset className="integration-bots">
                 <legend className="visually-hidden">Bots that may use {c.name}</legend>
