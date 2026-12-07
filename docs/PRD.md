@@ -199,3 +199,23 @@ Added 2026-12-02. Same principles as §2: feels like Grok Bot, no visual overhau
 
 Out of scope for Phase 9: inbound email addresses, several teams per gateway, billing, more sandbox providers,
 messaging bridges.
+
+## 12. Phase 10: messaging bridges
+
+Added 2026-12-07. People talk to their bots from Slack, Telegram, Discord and Microsoft Teams. A bridge is one
+connection to one of those apps; it carries messages both ways and never changes how a bot behaves.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-MSG-1 | A person can connect a bridge to Slack, Telegram, Discord or Microsoft Teams from Settings and see whether it is connected. | M |
+| P-MSG-2 | Slack, Telegram and Discord work without a public URL (Slack Socket Mode, Telegram long polling, the Discord gateway). Teams needs an Azure Bot registration and the gateway's public HTTPS address (`GATEWAY_PUBLIC_URL`, from self-hosting); the app and docs say so plainly. | M |
+| P-MSG-3 | Each bridged channel or direct message is linked to one bot, which answers there. @mentioning another bot in that channel brings that bot in, as in group chats. | M |
+| P-MSG-4 | Replies stream into one message that is edited in place where the app allows it; files and images go both ways within each app's limits. | M |
+| P-MSG-5 | Approval cards show as buttons in the chat where the app supports them, with a text reply (`approve 3` / `deny 3`) everywhere. Only allowed people can answer them. | M |
+| P-MSG-6 | Each bridge has an allow list of people, by their ID in that app. Messages from anyone else are ignored without a reply. | M |
+| P-MSG-7 | A bridge belongs to a person and is private or shared with the team, like bots. Its tokens are secrets: never in transcripts, logs, errors or model context. | M |
+| P-MSG-8 | A bridge reconnects by itself after network loss or restarts, and a short guide covers setting up each app. | S |
+
+Out of scope for Phase 10: WhatsApp, Signal, iMessage, Matrix and other apps; voice and video calls in bridged
+apps; a hosted relay for Teams without a public URL; slash-command menus beyond text commands; bridging one
+conversation into several apps at once.

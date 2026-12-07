@@ -313,3 +313,60 @@ Each step ends releasable; data migrations are versioned in `migrations.json` (a
 | 9-10 (#289) | Google connectors: Gmail, Calendar, Drive |
 | 9-11 (#290) | Microsoft connectors: Outlook, Calendar, OneDrive |
 | 9-12 (#291) | Integration catalog: one searchable list |
+
+## 9. Phase 10 design
+
+- **Bridge core** (`server/src/bridges/`): one `BridgeManager` starts and stops bridges from the store, owns
+  links, the allow-list filter, dedupe and the outbound queue. Adapters implement one interface:
+  `connect(signal, onEvent)`, `send(chatId, OutMessage)`, `edit(ref, OutMessage)`, `limits`. Adapters only turn
+  platform traffic into `BridgeEvent`s (message, button press, edit, delete) and back; only the core talks to
+  the gateway, which still alone writes transcript entries. Types live in `server/src/types.ts`.
+- **Message mapping**: one pure function per direction per app (`toInbound`, `toMarkup`). Markdown is converted
+  to Slack mrkdwn, Telegram HTML, Discord markdown and Teams markdown; splits respect each app's length limit
+  (Slack 40,000, Telegram 4,096, Discord 2,000, Teams about 28 kB). Attachments are downloaded through the
+  app's file API into the bot's workspace inbox, and outbound files use each app's upload call.
+- **Streaming**: the core subscribes to the conversation's event stream and coalesces deltas into edits on a
+  per-chat timer (FR-MSG-5); tool and status entries become a short "working…" line, not separate messages.
+- **Approvals**: the core renders an approval card from the existing card type into an `OutMessage` with
+  buttons whose payload is a short opaque ID mapped server-side to the approval; the text fallback parses
+  `approve N` / `deny N`. The answer goes through the same approval route as the apps, after the allow-list
+  and FR-TEAM-3 checks.
+- **Adapters**:
+  - Slack (`slack.ts`): `apps.connections.open` then a websocket; acknowledges each envelope; Web API for
+    `chat.postMessage`, `chat.update`, `files.uploadV2`.
+  - Telegram (`telegram.ts`): `getUpdates` with a 50 s timeout and offset; `sendMessage`, `editMessageText`,
+    `answerCallbackQuery`, `sendDocument`.
+  - Discord (`discord.ts`): gateway v10 with heartbeat, identify/resume and the message-content intent; REST for
+    messages, edits and interaction replies.
+  - Teams (`teams.ts`): an HTTP route in `http.ts` hands verified activities to the adapter; replies through
+    the Bot Framework connector REST API with a client-credentials token. Needs `GATEWAY_PUBLIC_URL` over
+    HTTPS and an Azure Bot registration; without them the Teams option explains why it cannot start.
+- **Reconnect and rate limits**: one shared `backoff(signal)` helper and a per-bridge token bucket; HTTP 429
+  and gateway rate-limit messages set the next allowed time. Every loop stops promptly on abort.
+- **Dependencies**: none new. Node's built-in `WebSocket` and `fetch` cover Slack, Discord and Telegram;
+  Bot Framework JWTs are checked with `node:crypto` against the published keys. Official SDKs were not chosen:
+  they are large, pull many transitive dependencies and would hide the rate-limit and abort behaviour we
+  must control.
+- **Teams sharing**: bridges are resources in `access.ts` (`ownerId`, `visibility`); tokens are per-person vault
+  entries. A run started from a bridge uses the memory and secrets of the linked person who sent the message.
+- **UI** (`packages/ui`): Settings › Bridges (add, check, status, share switch, allow list, links from chats
+  to bots); the bot's chat header shows where it is bridged.
+- **Tests**: offline fake servers per app in `server/test/fakes/` (a Slack Socket Mode websocket and Web API,
+  a Telegram Bot API, a Discord gateway and REST, a Bot Framework connector with a test signing key), driven by
+  the `fake` provider. They cover mapping, splits, streaming edits, buttons and text approvals, allow-list
+  drops, reconnect, resume, 429 handling and abort.
+
+### Phase 10 issues (proposed)
+
+| # | Issue |
+| --- | --- |
+| 10-1 (#318) | Bridge core: store, adapter interface, links, dedupe, reconnect |
+| 10-2 (#319) | Bridge allow lists and access: people filter, team sharing, secrets |
+| 10-3 (#320) | Bridge streaming replies and message mapping |
+| 10-4 (#321) | Bridge approvals: in-chat buttons and text replies |
+| 10-5 (#322) | Slack bridge (Socket Mode) |
+| 10-6 (#323) | Telegram bridge (long polling) |
+| 10-7 (#324) | Discord bridge (gateway) |
+| 10-8 (#325) | Microsoft Teams bridge (Azure Bot, public URL) |
+| 10-9 (#326) | UI: Settings › Bridges |
+| 10-10 (#327) | Bridges setup guide |

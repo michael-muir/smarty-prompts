@@ -175,3 +175,18 @@ External systems are all optional except the person's own devices.
 | FR-HOST-2 | `docs/self-host.md`: requirements, install, update, HTTPS with Caddy, backups of `DATA_DIR`, connecting apps. | P-HOST-2 | C |
 | FR-INT-1 | Google and Microsoft connectors use OAuth 2.0 with PKCE and the person's own client ID; tokens in the vault; tools for mail (search, read, draft, send with approval), calendar (list, create with approval) and files (search, read). Tests use emulators. | P-INT-1 | T |
 | FR-INT-2 | The catalog merges hosted MCP, Composio and Pipedream entries into one searchable list with filters and dedupes by app. | P-INT-2 | T, C |
+
+## 9. Phase 10 requirements
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-MSG-1 | A bridge store keeps `{id, ownerId, visibility: private\|team, kind: slack\|telegram\|discord\|teams, name, secretRefs, allow[], links[]}`. Adding a bridge checks the credentials with the app before saving. | P-MSG-1, P-MSG-7 | T |
+| FR-MSG-2 | Slack uses Socket Mode (app-level token), Telegram uses `getUpdates` long polling, Discord uses the gateway websocket; none opens a listening port. Teams receives Bot Framework activities at `POST /bridges/:id/teams/messages` on `GATEWAY_PUBLIC_URL`, validates the Bot Framework JWT (issuer, audience = app ID, signing keys from the published OpenID metadata), and refuses to start without an HTTPS public URL. | P-MSG-2 | T |
+| FR-MSG-3 | A link maps `{bridgeId, chatId}` (channel, group or DM) to one bot and one conversation. Messages in an unlinked chat get one short "not linked" reply to allowed people only. @mentions of other visible bots in a linked chat route as in group chats (#37). | P-MSG-3 | T |
+| FR-MSG-4 | Inbound text, mentions, files and images map to transcript user entries with `authorId` set to the linked person and the platform user ID kept as metadata; files over 20 MB or the app's own limit are refused with a reply. Outbound text is converted to each app's markup; long replies are split at the app's limit. | P-MSG-4 | T |
+| FR-MSG-5 | Streaming replies post one message and edit it at most once per second (Telegram and Discord: once per 1.5 s), with a final edit when the turn ends. Apps or chats that refuse edits get the final reply only. | P-MSG-4 | T |
+| FR-MSG-6 | Approval cards render as buttons (Slack Block Kit, Telegram inline keyboard, Discord components, Teams Adaptive Card) plus a text line `approve N` / `deny N`. A press or reply counts only from an allowed person who may answer that run (FR-TEAM-3); others get an ephemeral or silent refusal. A card answered elsewhere is updated to show the result. | P-MSG-5 | T |
+| FR-MSG-7 | Each bridge's `allow` list holds platform user IDs and is required (an empty list ignores everyone). Messages, button presses and edits from people not on it are dropped before any bot or model sees them, and counted in the bridge's status. | P-MSG-6, NFR-SEC-2 | T |
+| FR-MSG-8 | Bridges follow the team access check (`access.ts`): only the owner edits a bridge; a team bridge can link only bots the owner can see and team members can be on its allow list. Bridge tokens live in the vault/keychain, are redacted from logs and errors, and never reach the model or transcript. | P-MSG-7, NFR-SEC-1 | T |
+| FR-MSG-9 | Each connection takes an `AbortSignal`, reconnects with exponential backoff (1 s doubling to 60 s, with jitter), honours the app's retry-after and rate-limit replies, and resumes without duplicating messages (dedupe by platform message ID, kept 24 h). | P-MSG-8 | T |
+| FR-MSG-10 | `docs/bridges.md` covers creating the app or bot in each platform, the scopes or intents to grant, finding user IDs for the allow list, and the Teams public URL requirement. | P-MSG-8 | C |
