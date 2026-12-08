@@ -14,6 +14,7 @@ import { mayAnswerRun } from "./bridges/people.ts";
 import { gatewaySink } from "./bridges/sink.ts";
 import { slackFactory } from "./bridges/slack.ts";
 import { BridgeStore } from "./bridges/store.ts";
+import { TeamsHub, teamsFactory } from "./bridges/teams.ts";
 import { telegramFactory } from "./bridges/telegram.ts";
 import { workspaceFileIn } from "./bridges/workspace.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
@@ -366,9 +367,10 @@ gateway.useTeam(team);
 gateway.useRooms(new RoomStore(dataDir));
 // Messaging bridges (#318): no app adapters yet (#322-#325), so saved bridges show as unavailable until they land.
 const bridgeStore = new BridgeStore(dataDir, secretStore);
+const teamsHub = new TeamsHub();
 const bridges = new BridgeManager({
   store: bridgeStore,
-  factories: [slackFactory(), telegramFactory(), discordFactory()],
+  factories: [slackFactory(), telegramFactory(), discordFactory(), teamsFactory({ hub: teamsHub, publicUrl })],
   // A claim by someone who has left the team counts for nothing (#319).
   isMember: (accountId) => auth.account(accountId) !== undefined,
   sink: gatewaySink({
@@ -489,7 +491,7 @@ const server = createHttpServer({
   integrations,
   vault,
   mail,
-  bridges: { manager: bridges, store: bridgeStore },
+  bridges: { manager: bridges, store: bridgeStore, teams: teamsHub },
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token,
   ...(webDir ? { webDir } : {}),
