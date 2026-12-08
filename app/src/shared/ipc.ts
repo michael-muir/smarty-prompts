@@ -33,6 +33,7 @@ import {
   type LocalCardInput,
   type LocalExecution,
   type NewBot,
+  type NewBridge,
   type NewConnector,
   type NewMailbox,
   type NewRoom,
@@ -346,6 +347,49 @@ function isEmailTrigger(v: unknown): v is EmailTrigger {
   );
 }
 
+/** A new bridge (#318): one of the four apps, a name, its tokens by name and the allowed user ids. */
+function isNewBridge(v: unknown): v is NewBridge {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const b = v as Record<string, unknown>;
+  return (
+    (b.kind === "slack" || b.kind === "telegram" || b.kind === "discord" || b.kind === "teams") &&
+    isText(100)(b.name) &&
+    typeof b.secrets === "object" &&
+    b.secrets !== null &&
+    !Array.isArray(b.secrets) &&
+    Object.keys(b.secrets).length <= 10 &&
+    Object.entries(b.secrets).every(([k, x]) => k.length > 0 && k.length <= 50 && isText(4000)(x)) &&
+    optional(isUserIds)(b.allow) &&
+    Object.keys(b).every((k) => ["kind", "name", "secrets", "allow"].includes(k))
+  );
+}
+
+/** A bridge's allow list: platform user ids. */
+function isUserIds(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length <= 500 && v.every(isText(200));
+}
+
+function isBridgeChange(v: unknown): v is { name?: string; allow?: string[] } {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const c = v as Record<string, unknown>;
+  return (
+    optional(isText(100))(c.name) &&
+    optional(isUserIds)(c.allow) &&
+    Object.keys(c).every((k) => ["name", "allow"].includes(k))
+  );
+}
+
+function isBridgeLinkInput(v: unknown): v is { botId: string; threadId?: string; chatName?: string } {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const l = v as Record<string, unknown>;
+  return (
+    isId(l.botId) &&
+    optional(isId)(l.threadId) &&
+    optional(isText(200))(l.chatName) &&
+    Object.keys(l).every((k) => ["botId", "threadId", "chatName"].includes(k))
+  );
+}
+
 /** A new mailbox (#280): IMAP with its app password, or a Gmail or Outlook connector. */
 function isNewMailbox(v: unknown): v is NewMailbox {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
@@ -626,6 +670,15 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   addVaultItem: (a): a is [VaultInput] => a.length === 1 && isVaultInput(a[0]),
   updateVaultItem: (a): a is [string, VaultInput] => a.length === 2 && isId(a[0]) && isVaultInput(a[1]),
   removeVaultItem: (a): a is [string] => a.length === 1 && isId(a[0]),
+  listBridges: (a): a is [] => a.length === 0,
+  addBridge: (a): a is [NewBridge] => a.length === 1 && isNewBridge(a[0]),
+  updateBridge: (a): a is [string, { name?: string; allow?: string[] }] =>
+    a.length === 2 && isId(a[0]) && isBridgeChange(a[1]),
+  checkBridge: (a): a is [string] => a.length === 1 && isId(a[0]),
+  removeBridge: (a): a is [string] => a.length === 1 && isId(a[0]),
+  linkBridgeChat: (a): a is [string, string, { botId: string; threadId?: string; chatName?: string }] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && isBridgeLinkInput(a[2]),
+  unlinkBridgeChat: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
   listMailboxes: (a): a is [] => a.length === 0,
   addMailbox: (a): a is [NewMailbox] => a.length === 1 && isNewMailbox(a[0]),
   checkMailbox: (a): a is [string] => a.length === 1 && isId(a[0]),

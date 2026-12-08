@@ -29,6 +29,7 @@ import type {
 import { type AppSettings, DEFAULT_SETTINGS } from "../../contracts/src/settings.ts";
 import { restartWarning, sidebarUpdate, type UpdateStatus, updatePill } from "../../contracts/src/updates.ts";
 import { botColor } from "./bot-colors.ts";
+import { useBridgedApps } from "./bridges/use-bridged.ts";
 import { RENDERED_CARD_KINDS } from "./chat/Card.tsx";
 import type { RowContext } from "./chat/ChatRow.tsx";
 import { Composer } from "./chat/Composer.tsx";
@@ -39,6 +40,7 @@ import { Onboarding } from "./onboarding/Onboarding.tsx";
 import { platform } from "./platform.ts";
 import { RoomChat } from "./rooms/RoomChat.tsx";
 import { RoomDialog } from "./rooms/RoomDialog.tsx";
+import { BridgesPage } from "./settings/BridgesPage.tsx";
 import { ComputerPage } from "./settings/ComputerPage.tsx";
 import { ConnectorsPage } from "./settings/ConnectorsPage.tsx";
 import { GeneralPage } from "./settings/GeneralPage.tsx";
@@ -789,6 +791,8 @@ export function App() {
             <VaultPage bots={bots} />
           ) : settingsOpen.page === "mailboxes" ? (
             <MailboxesPage />
+          ) : settingsOpen.page === "bridges" ? (
+            <BridgesPage bots={bots} />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
           ) : settingsOpen.page === "memory" ? (
@@ -1051,6 +1055,8 @@ function Chat({
 
   // Teach a task (issue 264): from the composer's + menu, in the main chat, where the device and gateway can.
   const canTeach = useTeachAvailable(bot.id);
+  // Where the bot also answers (issue 326): Slack, Telegram, Discord or Teams chats linked to it.
+  const bridged = useBridgedApps(bot.id);
   const teachButton = useRef<HTMLButtonElement>(null);
   const [teaching, setTeaching] = useState<TeachInfo>();
   const openTeach = useCallback(() => {
@@ -1094,6 +1100,7 @@ function Chat({
             </svg>
           </button>
           {thread !== undefined && <span className="chat-subtitle">Thread</span>}
+          {bridged.length > 0 && <span className="chat-bridged">Also in {bridged.join(" · ")}</span>}
         </h2>
       </header>
       <Transcript
