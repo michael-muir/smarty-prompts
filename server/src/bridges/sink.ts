@@ -1,11 +1,22 @@
 // Hands routed bridge messages to the gateway (#318), which alone writes transcript entries, as the person who sent
-// them (#319), with their files saved to the bot's inbox; then streams the run's reply back into the chat (#320).
+// them (#319), with their files saved to the bot's inbox; then streams the run's reply back into the chat (#320)
+// with its approval cards, answered by button or by `approve N` / `deny N` (#321).
 import { BotBusyError, BotNotFoundError, BotRuleError } from "../gateway.ts";
-import type { Bridge, BridgeFile, BridgeSender, RunFile, TranscriptEntry } from "../types.ts";
+import type {
+  ApprovalDecision,
+  Bridge,
+  BridgeFile,
+  BridgeInput,
+  BridgeSender,
+  RunFile,
+  TranscriptEntry,
+} from "../types.ts";
 import { BridgeError } from "./adapter.ts";
+import { BridgeCards, parseAnswer } from "./approvals.ts";
 import type { Named } from "./links.ts";
 import type { BridgeSink, Delivery, Replier } from "./manager.ts";
 import { safeFileName } from "./markup.ts";
+import { senderOf } from "./people.ts";
 import { MAX_FILE_BYTES, ReplyStream, type WorkspaceFile } from "./stream.ts";
 
 export interface SinkDeps {
@@ -27,6 +38,13 @@ export interface SinkDeps {
   workspaceFile?(botId: string, path: string): Promise<WorkspaceFile | undefined>;
   /** The floor under an app's edit interval; tests lower it. */
   minEditMs?: number;
+  /**
+   * Whether a person (undefined: local mode) may answer a card in a bot's run (#321, FR-TEAM-3): the person who
+   * started the run, or the team's owner and admins on a shared bot. Default: anyone the bridge allows.
+   */
+  mayAnswer?(personId: string | undefined, botId: string, entryId: string): boolean;
+  /** The gateway's answerApproval: false when the card isn't waiting any more. */
+  answerApproval?(botId: string, entryId: string, decision: ApprovalDecision): boolean;
 }
 
 export const NO_ACCESS = "You don't have access to that bot. Ask its owner to share it with you.";
@@ -45,9 +63,42 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
       .bots()
       .filter((b) => !b.hidden && d.seesBot(bridge.ownerId ?? undefined, b.id))
       .map((b) => ({ id: b.id, name: b.name }));
+  const cards = new BridgeCards();
+  /** Answers a card for an allowed person, if they may answer that run; otherwise silently nothing (FR-MSG-6). */
+  const answer = (personId: string | undefined, botId: string, entryId: string, decision: ApprovalDecision) => {
+    if (!d.answerApproval) return false;
+    if (d.mayAnswer && !d.mayAnswer(personId, botId, entryId)) return false;
+    return d.answerApproval(botId, entryId, decision);
+  };
   return {
     visibleBots,
+    async input(bridge: Bridge, event: Exclude<BridgeInput, { kind: "message" }>, _reply: Replier) {
+      if (event.kind !== "button") return;
+      const hit = cards.byButton(event.payload);
+      // An old or foreign button: the card already shows its result, or was never ours.
+      if (!hit || hit.card.bridgeId !== bridge.id || hit.card.chatId !== event.chatId) return;
+      const decision: ApprovalDecision = hit.allow ? { allow: true } : { allow: false, reason: "" };
+      if (!answer(senderOf(bridge, event.userId), hit.card.botId, hit.card.entryId, decision)) {
+        console.info(`Bridge ${bridge.id}: a card press was refused (not theirs to answer, or no longer waiting).`);
+      }
+    },
     async message(x: Delivery) {
+      // `approve 2` / `deny 2 reason` answers a card in this chat instead of starting a run (FR-MSG-6).
+      const asked = parseAnswer(x.event.text);
+      if (asked) {
+        const card = cards.byNumber(x.bridge.id, x.event.chatId, asked.n);
+        if (!card) {
+          await x.reply.send({ text: `There's no approval ${asked.n} waiting here.` });
+          return;
+        }
+        const decision: ApprovalDecision = asked.allow ? { allow: true } : { allow: false, reason: asked.reason };
+        if (!answer(x.authorId ?? x.bridge.ownerId ?? undefined, card.botId, card.entryId, decision)) {
+          console.info(
+            `Bridge ${x.bridge.id}: a text answer was refused (not theirs to answer, or no longer waiting).`,
+          );
+        }
+        return;
+      }
       // The person who sent it (#319): their memory, vault and apps. They must see the bot themselves.
       const authorId = x.authorId ?? x.bridge.ownerId ?? undefined;
       const botId = x.target.botId;
@@ -70,6 +121,9 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
           ? { workspaceFile: (p: string) => d.workspaceFile?.(botId, p) ?? Promise.resolve(undefined) }
           : {}),
       });
+      // Its approval cards show in the chat, with buttons and a text answer (#321).
+      const place = { bridgeId: x.bridge.id, chatId: x.event.chatId, botId, reply: x.reply };
+      stream.watch((e) => cards.seen(e, place));
       // Listen before the run starts: its first entries are written while it starts.
       const unsubscribe = d.subscribe(botId, (e) => stream.take(e));
       let run: { runId: string; done: Promise<void> };
@@ -89,9 +143,10 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
         .catch((err: unknown) => {
           console.error(`A bridged run of ${botId} failed:`, err instanceof Error ? err.message : err);
         })
-        .then(() => {
+        .then(async () => {
           unsubscribe();
-          return stream.finish();
+          await stream.finish();
+          await cards.forgetRun(run.runId);
         })
         .catch((err: unknown) => {
           console.error(`Bridge ${x.bridge.id} couldn't post a reply:`, err instanceof Error ? err.message : err);

@@ -3,11 +3,13 @@
 import { join, resolve } from "node:path";
 import { mergeRoles } from "./agent/roles.ts";
 import { RolesStore } from "./agent/roles-store.ts";
+import { TeamAccess } from "./auth/access.ts";
 import { createFirstAccount, readLine, resetPassword } from "./auth/reset.ts";
 import { AuthStore } from "./auth/store.ts";
 import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
 import { BridgeManager } from "./bridges/manager.ts";
+import { mayAnswerRun } from "./bridges/people.ts";
 import { gatewaySink } from "./bridges/sink.ts";
 import { BridgeStore } from "./bridges/store.ts";
 import { workspaceFileIn } from "./bridges/workspace.ts";
@@ -376,6 +378,19 @@ const bridges = new BridgeManager({
     // Replies stream back from the transcript (#320), and may send files the bot wrote.
     subscribe: (botId, listener) => store.subscribe(botId, listener),
     workspaceFile: async (botId, path) => workspaceFileIn((await workspaces.ensure(botId)).workspaceDir, path),
+    // Approval cards answered in the chat (#321): only by whoever may answer that run, through the same answer.
+    mayAnswer: (personId, botId, entryId) => {
+      const runId = store.get(botId, entryId)?.runId;
+      const who = personId === undefined ? undefined : auth.account(personId);
+      return mayAnswerRun({
+        accounts: auth.hasAccount(),
+        personId: who?.id,
+        starter: runId ? gateway.runStarter(runId) : undefined,
+        role: who?.role,
+        botShared: new TeamAccess({ kind: "local" }, auth).sharing("bot", botId).visibility === "team",
+      });
+    },
+    answerApproval: (botId, entryId, decision) => gateway.answerApproval(botId, entryId, decision),
   }),
 });
 bridges.startAll();
