@@ -10,6 +10,7 @@ import { BotRegistry } from "./bots.ts";
 import { BridgeManager } from "./bridges/manager.ts";
 import { gatewaySink } from "./bridges/sink.ts";
 import { BridgeStore } from "./bridges/store.ts";
+import { workspaceFileIn } from "./bridges/workspace.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
 import { CALLBACK_PATH } from "./connectors/oauth.ts";
@@ -368,10 +369,13 @@ const bridges = new BridgeManager({
   sink: gatewaySink({
     bots: () => bots.list(),
     seesBot: (personId, botId) => personId === undefined || team.seesBot(personId, botId),
-    sendMessage: (botId, text, threadId, authorId) =>
-      gateway.sendMessage(botId, text, undefined, threadId, [], authorId).then(({ done }) => {
-        done.catch((err: unknown) => console.error(`A bridged run of ${botId} failed:`, err));
-      }),
+    sendMessage: (botId, text, threadId, authorId, extra) =>
+      gateway
+        .sendMessage(botId, text, undefined, threadId, [], authorId, extra)
+        .then(({ entry, done }) => ({ runId: entry.runId ?? "", done })),
+    // Replies stream back from the transcript (#320), and may send files the bot wrote.
+    subscribe: (botId, listener) => store.subscribe(botId, listener),
+    workspaceFile: async (botId, path) => workspaceFileIn((await workspaces.ensure(botId)).workspaceDir, path),
   }),
 });
 bridges.startAll();

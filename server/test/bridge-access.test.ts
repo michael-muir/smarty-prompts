@@ -129,7 +129,9 @@ test("the sink starts the run as the sender, and refuses a bot the sender can't 
     seesBot: (personId, botId) => personId === "acct-owner" || (personId === "acct-ann" && botId === "nova-x"),
     sendMessage: async (botId, _text, _threadId, authorId) => {
       runs.push({ botId, authorId });
+      return { runId: "r1", done: Promise.resolve() };
     },
+    subscribe: () => () => undefined,
   });
   const s = setup({ sink });
   try {
@@ -137,9 +139,9 @@ test("the sink starts the run as the sender, and refuses a bot the sender can't 
     s.store.claim(bridge.id, "u-ann", "acct-ann");
     conn.emit(msg("1", "u-bob"));
     conn.emit(msg("2", "u-ann"));
-    await waitFor(() => runs.length === 1 && s.app.sent.length === 1, "one run and one refusal");
+    const refused = () => s.app.sent.some((m) => m.message.text === NO_ACCESS);
+    await waitFor(() => runs.length === 1 && refused(), "one run and one refusal");
     assert.deepEqual(runs, [{ botId: "nova", authorId: "acct-owner" }]);
-    assert.deepEqual(s.app.sent[0]?.message, { text: NO_ACCESS });
   } finally {
     await s.cleanup();
   }
@@ -205,6 +207,7 @@ test("tokens stay in the secret store: none in the file, route answers, the mode
       sentText.push(text);
       throw new Error("model exploded");
     },
+    subscribe: () => () => undefined,
   });
   const s = setup({ sink });
   try {
