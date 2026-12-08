@@ -1,4 +1,5 @@
 // Gateway entry point: wires the bot registry, transcript store, providers and HTTP server, then listens.
+
 import { join, resolve } from "node:path";
 import { mergeRoles } from "./agent/roles.ts";
 import { RolesStore } from "./agent/roles-store.ts";
@@ -6,6 +7,9 @@ import { createFirstAccount, readLine, resetPassword } from "./auth/reset.ts";
 import { AuthStore } from "./auth/store.ts";
 import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
+import { BridgeManager } from "./bridges/manager.ts";
+import { gatewaySink } from "./bridges/sink.ts";
+import { BridgeStore } from "./bridges/store.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
 import { CALLBACK_PATH } from "./connectors/oauth.ts";
@@ -354,6 +358,21 @@ const emailWatcher = new EmailWatcher({
 gateway.useTeam(team);
 // Group chats (#37).
 gateway.useRooms(new RoomStore(dataDir));
+// Messaging bridges (#318): no app adapters yet (#322-#325), so saved bridges show as unavailable until they land.
+const bridgeStore = new BridgeStore(dataDir, secretStore);
+const bridges = new BridgeManager({
+  store: bridgeStore,
+  factories: [],
+  sink: gatewaySink({
+    bots: () => bots.list(),
+    seesBot: (personId, botId) => personId === undefined || team.seesBot(personId, botId),
+    sendMessage: (botId, text, threadId, authorId) =>
+      gateway.sendMessage(botId, text, undefined, threadId, [], authorId).then(({ done }) => {
+        done.catch((err: unknown) => console.error(`A bridged run of ${botId} failed:`, err));
+      }),
+  }),
+});
+bridges.startAll();
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const allowedOrigins = (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")
@@ -446,6 +465,7 @@ const server = createHttpServer({
   integrations,
   vault,
   mail,
+  bridges: { manager: bridges, store: bridgeStore },
   webhookBase: () => (webhookPort ? `http://127.0.0.1:${webhookPort}` : undefined),
   token,
   ...(webDir ? { webDir } : {}),
@@ -519,6 +539,7 @@ function shutdown(reason: string) {
   void emailWatcher.stop();
   webhooks.close();
   webhooks.closeAllConnections();
+  void bridges.stopAll();
   for (const p of ownApps) p.stopDeviceSignIns();
   server.close();
   server.closeAllConnections();
