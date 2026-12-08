@@ -1426,6 +1426,11 @@ export interface Bridge {
   secretRefs: string[];
   /** Platform user ids allowed to talk to it. Empty ignores everyone (FR-MSG-7). */
   allow: string[];
+  /**
+   * Who an allowed platform user is on the team (#319): platform user id → account id. Each person claims their own
+   * id; a run from a claimed id uses that person's memory, vault and apps, any other the owner's.
+   */
+  people?: Record<string, string>;
   links: BridgeLink[];
   /** Who the app says the bridge is ("@smarty_bot"), from the last credentials check. */
   account?: string;

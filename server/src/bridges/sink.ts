@@ -1,5 +1,5 @@
-// Hands routed bridge messages to the gateway (#318), which alone writes transcript entries. Replies stream back
-// in #320; until then a bot that can't take the message says why in the chat.
+// Hands routed bridge messages to the gateway (#318), which alone writes transcript entries, as the person who sent
+// them (#319). Replies stream back in #320; until then a bot that can't take the message says why in the chat.
 import { BotBusyError, BotNotFoundError, BotRuleError } from "../gateway.ts";
 import type { Bridge } from "../types.ts";
 import type { Named } from "./links.ts";
@@ -19,6 +19,8 @@ export interface SinkDeps {
   ): Promise<unknown>;
 }
 
+export const NO_ACCESS = "You don't have access to that bot. Ask its owner to share it with you.";
+
 /** Errors written for people: shown in the chat. Anything else is logged, and a short reply sent. */
 const plain = (err: unknown): err is Error =>
   err instanceof BotBusyError || err instanceof BotNotFoundError || err instanceof BotRuleError;
@@ -32,8 +34,12 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
   return {
     visibleBots,
     async message(x: Delivery) {
-      // The bridge's owner until #319 maps each platform user to a person.
-      const authorId = x.bridge.ownerId ?? undefined;
+      // The person who sent it (#319): their memory, vault and apps. They must see the bot themselves.
+      const authorId = x.authorId ?? x.bridge.ownerId ?? undefined;
+      if (!d.seesBot(authorId, x.target.botId)) {
+        await x.reply.send({ text: NO_ACCESS });
+        return;
+      }
       try {
         await d.sendMessage(x.target.botId, x.event.text, x.target.threadId, authorId);
       } catch (err) {

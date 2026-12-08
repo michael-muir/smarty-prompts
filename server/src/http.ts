@@ -120,7 +120,8 @@
 // Messaging bridges (#318); no answer holds a token. See bridges/routes.ts.
 //   GET   /bridges                       the bridges you can see, each with {status}
 //   POST  /bridges                       {kind, name, secrets, allow?} -> 201 once the app accepts them; 502 {error}
-//   PATCH /bridges/:id                   {name?, allow?}
+//   PATCH /bridges/:id                   {name?, allow?, visibility?} (owner only)
+//   PUT   /bridges/:id/people/:userId    claims an allowed platform user as you;  DELETE forgets it
 //   POST  /bridges/:id/check             {secrets?} -> checked again and restarted
 //   DELETE /bridges/:id                  -> 204, with its tokens
 //   PUT   /bridges/:id/links/:chatId     {botId, threadId?, chatName?};  DELETE unlinks

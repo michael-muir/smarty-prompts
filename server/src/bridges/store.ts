@@ -88,12 +88,32 @@ export class BridgeStore {
 
   update(id: string, change: { name?: string; allow?: readonly string[]; visibility?: Visibility }): Bridge {
     const b = this.need(id);
+    const allow = change.allow !== undefined ? cleanIds(change.allow) : b.allow;
+    // Someone taken off the allow list loses their claim too.
+    const people = Object.fromEntries(Object.entries(b.people ?? {}).filter(([u]) => allow.includes(u)));
+    const { people: _old, ...rest } = b;
     return this.put({
-      ...b,
+      ...rest,
       ...(change.name !== undefined ? { name: cleanName(change.name) } : {}),
-      ...(change.allow !== undefined ? { allow: cleanIds(change.allow) } : {}),
+      allow,
+      ...(Object.keys(people).length ? { people } : {}),
       ...(change.visibility !== undefined ? { visibility: change.visibility } : {}),
     });
+  }
+
+  /** Records that a platform user on the allow list is this team member (#319); replaces an earlier claim. */
+  claim(id: string, userId: string, accountId: string): Bridge {
+    const b = this.need(id);
+    if (!b.allow.includes(userId)) throw new BridgeStoreError("Add that user id to the allow list first.");
+    return this.put({ ...b, people: { ...b.people, [userId]: cleanId(accountId, "account id") } });
+  }
+
+  /** Forgets who a platform user is: their messages run as the bridge's owner again. */
+  unclaim(id: string, userId: string): Bridge {
+    const b = this.need(id);
+    const { [userId]: _gone, ...people } = b.people ?? {};
+    const { people: _old, ...rest } = b;
+    return this.put({ ...rest, ...(Object.keys(people).length ? { people } : {}) });
   }
 
   /** Links a chat to a bot's conversation, replacing the chat's earlier link. */
