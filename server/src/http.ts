@@ -117,6 +117,14 @@
 //   POST  /mailboxes/:id/check           signs in again -> 200 the mailbox; 502 {error, reason}
 //   DELETE /mailboxes/:id                -> 204, with its password
 //
+// Messaging bridges (#318); no answer holds a token. See bridges/routes.ts.
+//   GET   /bridges                       the bridges you can see, each with {status}
+//   POST  /bridges                       {kind, name, secrets, allow?} -> 201 once the app accepts them; 502 {error}
+//   PATCH /bridges/:id                   {name?, allow?}
+//   POST  /bridges/:id/check             {secrets?} -> checked again and restarted
+//   DELETE /bridges/:id                  -> 204, with its tokens
+//   PUT   /bridges/:id/links/:chatId     {botId, threadId?, chatName?};  DELETE unlinks
+//
 // Group chats (#37). A room's chat works like a bot's: the same entries, stream and card answers.
 //   GET   /rooms                         every room {id, name, botIds, leadId, createdAt, working}
 //   POST  /rooms                         {name, botIds, leadId?} -> 201; 400 with why not
@@ -154,6 +162,9 @@ import { SignInLimiter } from "./auth/limits.ts";
 import { hashPassword, passwordProblem, verifyPassword } from "./auth/passwords.ts";
 import { AuthError, type AuthStore, COOKIE_SESSION_MS } from "./auth/store.ts";
 import type { BotRegistry } from "./bots.ts";
+import type { BridgeManager } from "./bridges/manager.ts";
+import { bridgeRoute } from "./bridges/routes.ts";
+import type { BridgeStore } from "./bridges/store.ts";
 import type { ComputerManager } from "./computer.ts";
 import type { ConnectorHub } from "./connectors/hub.ts";
 import { CALLBACK_PATH } from "./connectors/oauth.ts";
@@ -317,6 +328,8 @@ export interface HttpDeps {
   vault?: VaultStore;
   /** Mailboxes routines can watch (#280). */
   mail?: MailDeps;
+  /** Messaging bridges (#318). */
+  bridges?: { manager: BridgeManager; store: BridgeStore };
   /** The web app's build, served at / (#159). */
   webDir?: string;
   /** Accounts, sessions, devices and pairing (#160). */
@@ -675,6 +688,19 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     const body = method === "POST" && parts.length === 1 ? await readJson(req) : {};
     // Each person's mailboxes are theirs (#285); someone else's read as none.
     const r = await mailRoute(d.mail, mailboxKey(owner), method, parts.slice(1), body, gone.signal);
+    if (r.status === 204) {
+      res.writeHead(204).end();
+      return;
+    }
+    return send(res, r.status, r.body);
+  }
+  if (parts[0] === "bridges") {
+    if (!d.bridges) return send(res, 404, { error: "This gateway has no bridges." });
+    const gone = new AbortController();
+    res.on("close", () => gone.abort());
+    const body = ["POST", "PATCH", "PUT"].includes(method) ? await readJson(req) : {};
+    const caller = { person: acl.person, ownerId: acl.ownerForNew(), seesBot: (id: string) => acl.bot(id) };
+    const r = await bridgeRoute(d.bridges.manager, d.bridges.store, caller, method, parts.slice(1), body, gone.signal);
     if (r.status === 204) {
       res.writeHead(204).end();
       return;

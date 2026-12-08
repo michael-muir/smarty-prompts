@@ -1395,3 +1395,134 @@ export interface MailMessage extends MailSummary {
   text: string;
   attachments: MailAttachment[];
 }
+
+// Messaging bridges (Phase 10, #318): a bot answers in Slack, Telegram, Discord or Teams. The contracts every
+// adapter and the bridge core share; docs/specs/318-bridge-core.md explains them.
+
+export const BRIDGE_KINDS = ["slack", "telegram", "discord", "teams"] as const;
+export type BridgeKind = (typeof BRIDGE_KINDS)[number];
+
+/** A chat (channel, group or DM) linked to one bot and one of its conversations (FR-MSG-3). */
+export interface BridgeLink {
+  /** The app's own id for the chat. */
+  chatId: string;
+  botId: string;
+  /** A thread of the bot's main chat (a main-chat message's id); none for the main conversation. */
+  threadId?: string;
+  /** What the app calls the chat, for the settings screen. */
+  chatName?: string;
+  linkedAt: number;
+}
+
+/** A saved bridge (FR-MSG-1). Its tokens are in the secret store under `secretRefs`, never in this record. */
+export interface Bridge {
+  id: string;
+  /** The account that added it; null in local mode (no accounts). */
+  ownerId: string | null;
+  visibility: Visibility;
+  kind: BridgeKind;
+  name: string;
+  /** The names of its secrets (for example "botToken"); the values are in the secret store. */
+  secretRefs: string[];
+  /** Platform user ids allowed to talk to it. Empty ignores everyone (FR-MSG-7). */
+  allow: string[];
+  links: BridgeLink[];
+  /** Who the app says the bridge is ("@smarty_bot"), from the last credentials check. */
+  account?: string;
+  createdAt: number;
+}
+
+export interface NewBridge {
+  kind: BridgeKind;
+  name: string;
+  /** Secret values by name, as the adapter asks for them; checked with the app before saving. */
+  secrets: Record<string, string>;
+  allow?: string[];
+}
+
+export type BridgeState = "stopped" | "connecting" | "connected" | "retrying" | "failed";
+
+/** How a bridge is doing, for the settings screen. */
+export interface BridgeStatus {
+  state: BridgeState;
+  /** Why it isn't connected, in plain words; never a token. */
+  error?: string;
+  /** When it tries again (ms), while retrying. */
+  retryAt?: number;
+  /** Messages, presses and edits dropped because their sender isn't on the allow list. */
+  dropped: number;
+}
+
+/** A bridge as the routes return it: never a secret value. */
+export interface PublicBridge extends Bridge {
+  status: BridgeStatus;
+}
+
+/** A file attached to an inbound message; the adapter fetches it only when asked (#320). */
+export interface BridgeFile {
+  id: string;
+  name: string;
+  size: number;
+  contentType?: string;
+}
+
+/** A message the bridge posted, to edit later. */
+export interface MessageRef {
+  chatId: string;
+  id: string;
+}
+
+/** What an adapter hands the core. Every id is the app's own; `id` is unique per event and used for dedupe. */
+export type BridgeEvent =
+  /** The connection is up: the core resets its backoff. */
+  | { kind: "ready" }
+  | {
+      kind: "message";
+      id: string;
+      chatId: string;
+      userId: string;
+      userName?: string;
+      chatName?: string;
+      text: string;
+      files?: BridgeFile[];
+      /** The app's thread the message is in, if any; replies go there. */
+      replyThread?: string;
+      at: number;
+    }
+  /** A message edited: `id` is unique per edit (for example "<messageId>@<editTime>"). */
+  | { kind: "edit"; id: string; messageId: string; chatId: string; userId: string; text: string; at: number }
+  | { kind: "delete"; id: string; messageId: string; chatId: string; userId?: string; at: number }
+  /** A button pressed; `payload` is the short opaque id the core put on it (#321). */
+  | { kind: "button"; id: string; chatId: string; userId: string; payload: string; message?: MessageRef; at: number };
+
+/** An event from a person (every kind but "ready"). */
+export type BridgeInput = Exclude<BridgeEvent, { kind: "ready" }>;
+
+export interface OutButton {
+  label: string;
+  /** A short opaque id; the core maps it back (#321). */
+  payload: string;
+  style?: "primary" | "danger";
+}
+
+/** A message to post. `text` is Markdown; the adapter converts it to the app's markup (#320). */
+export interface OutMessage {
+  text: string;
+  buttons?: OutButton[];
+  /** Files in the bot's workspace to upload with it. */
+  files?: { name: string; path: string }[];
+  /** The app's thread to post in. */
+  replyThread?: string;
+}
+
+/** What an app allows, so the core can split and pace replies. */
+export interface BridgeLimits {
+  /** The longest message text, in characters. */
+  textLength: number;
+  /** The shortest time between edits of one message (ms). */
+  editIntervalMs: number;
+  /** False when the app or chat can't edit messages: replies are posted once, when done. */
+  canEdit: boolean;
+  /** The largest file the app accepts (bytes). */
+  fileBytes: number;
+}
