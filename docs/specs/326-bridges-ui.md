@@ -34,7 +34,7 @@ threadId?, chatName?})`, `unlinkBridgeChat(id, chatId)`. Tokens go only in `addB
 | Slack | `botToken` (xoxb-…), `appToken` (xapp-…, Socket Mode) |
 | Telegram | `botToken` (from BotFather) |
 | Discord | `botToken` |
-| Teams | `appId`, `appPassword` (client secret), `tenantId` (optional, single-tenant bots) |
+| Teams | `appId`, `appPassword` (client secret), `tenantId`; allow-list IDs are Entra object IDs (`aadObjectId`) |
 
 **Settings › Bridges** (`settings/BridgesPage.tsx`, after Mailboxes). An intro line, an "Add bridge" button, then
 one row per bridge: the app's icon, its name, and "Slack · @smarty · Connected · 3 messages ignored" (or the

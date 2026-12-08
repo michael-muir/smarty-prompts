@@ -31,7 +31,7 @@ export const SECRET_FIELDS: Readonly<Record<BridgeKind, readonly SecretField[]>>
   teams: [
     { name: "appId", label: "Microsoft App ID", plain: true },
     { name: "appPassword", label: "Client secret" },
-    { name: "tenantId", label: "Tenant ID (single-tenant bots only)", optional: true, plain: true },
+    { name: "tenantId", label: "Tenant ID", plain: true },
   ],
 };
 
@@ -40,7 +40,7 @@ export const USER_ID_HINT: Readonly<Record<BridgeKind, string>> = {
   slack: "Slack member IDs, like U012AB3CD (a profile's ⋯ menu › Copy member ID).",
   telegram: "Telegram user IDs (numbers), like 123456789.",
   discord: "Discord user IDs, like 80351110224678912 (turn on Developer Mode, then Copy User ID).",
-  teams: "Teams user IDs (the AAD object ID), like 29:1a2b….",
+  teams: "Microsoft Entra object IDs, like 6f1c2e4a-… (Entra admin center › Users › the person › Object ID).",
 };
 
 /** Teams is the only app that calls the gateway: it needs more than a token. */

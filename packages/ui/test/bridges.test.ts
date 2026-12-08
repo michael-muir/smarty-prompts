@@ -33,7 +33,7 @@ const bridge = (patch: Partial<PublicBridge> = {}): PublicBridge => ({
   ...patch,
 });
 
-test("each app asks for its own tokens; Slack needs two, Teams an app id, secret and optional tenant", () => {
+test("each app asks for its own tokens; Slack needs two, Teams an app id, secret and tenant", () => {
   assert.deepEqual(BRIDGE_APPS, ["slack", "telegram", "discord", "teams"]);
   assert.deepEqual(
     SECRET_FIELDS.slack.map((f) => f.name),
@@ -52,7 +52,7 @@ test("each app asks for its own tokens; Slack needs two, Teams an app id, secret
     [
       ["appId", false],
       ["appPassword", false],
-      ["tenantId", true],
+      ["tenantId", false],
     ],
   );
 });
@@ -65,7 +65,12 @@ test("the Teams note names the Azure Bot, HTTPS and GATEWAY_PUBLIC_URL", () => {
 
 test("the add form needs a name, the app's required tokens and at least one person", () => {
   assert.deepEqual(Object.keys(bridgeProblems(emptyBridge())).sort(), ["allow", "appToken", "botToken", "name"]);
-  const teams = { kind: "teams" as const, name: "Work", secrets: { appId: "a", appPassword: "p" }, allow: "29:x" };
+  const teams = {
+    kind: "teams" as const,
+    name: "Work",
+    secrets: { appId: "a", appPassword: "p", tenantId: "t" },
+    allow: "6f1c",
+  };
   assert.deepEqual(bridgeProblems(teams), {});
 });
 
