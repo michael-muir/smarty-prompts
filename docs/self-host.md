@@ -97,6 +97,12 @@ mail, calendar or Drive, so Google always uses the redirect.
 
 Then add a model key in Settings › Models from any of them.
 
+## Messaging bridges
+
+People can talk to the bots from Slack, Telegram, Discord or Microsoft Teams (Settings › Bridges). Slack, Telegram
+and Discord connect out from the gateway and need nothing more. Teams needs an Azure Bot registration and the HTTPS
+address above set as `GATEWAY_PUBLIC_URL`. The [bridges guide](bridges.md) has the steps for each app.
+
 ## Update
 
 ```sh
