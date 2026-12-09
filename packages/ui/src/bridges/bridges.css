@@ -151,6 +151,15 @@
   resize: vertical;
 }
 
+/* Teams' fields and note make the dialog taller than a small window: the form scrolls, the buttons stay. */
+.bridge-dialog {
+  max-height: calc(100vh - var(--space-8));
+}
+
+.bridge-dialog .connector-body {
+  min-height: 0;
+}
+
 /* The bot's chat header (#326): where it answers besides the app. */
 .chat-bridged {
   color: var(--color-text-tertiary);
