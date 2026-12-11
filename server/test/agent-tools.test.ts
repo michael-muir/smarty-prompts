@@ -193,19 +193,37 @@ test("read_file reads a line range past the first 100 KB", async () => {
 
 test("a command that leaves a background process running still returns", async () => {
   const { ws } = workspace();
-  // The grandchild inherits the output pipes and outlives the shell by 4 seconds.
+  // The grandchild inherits the output pipes and outlives the shell by far more than the runner's grace period. It is
+  // detached because on Windows Node puts a child in a job object that kills it when its parent exits, so without it
+  // the grandchild died at once and the pipes closed by race. The test checks that the runner returned while the
+  // grandchild was still alive, not against a wall-clock budget that shell startup on a busy machine can use up (#346).
   const script =
-    "node -e \"require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 4000)'], { stdio: 'inherit' }).unref()\"";
-  const started = Date.now();
-  const r = await runShell(script, {
-    cwd: ws,
-    signal: new AbortController().signal,
-    timeoutMs: 20_000,
-    maxOutput: 1000,
-  });
-  assert.equal(r.exitCode, 0);
-  assert.ok(Date.now() - started < 3900, `returned after ${Date.now() - started} ms`);
+    "node -e \"const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit', detached: true }); require('fs').writeFileSync('bg.pid', String(c.pid)); c.unref()\"";
+  let pid: number | undefined;
+  try {
+    const r = await runShell(script, {
+      cwd: ws,
+      signal: new AbortController().signal,
+      timeoutMs: 30_000,
+      maxOutput: 1000,
+    });
+    pid = Number(readFileSync(join(ws, "bg.pid"), "utf8"));
+    assert.equal(r.exitCode, 0);
+    assert.equal(r.timedOut, false);
+    assert.ok(isAlive(pid), "the background process should still be running when the command returns");
+  } finally {
+    if (pid !== undefined && isAlive(pid)) process.kill(pid);
+  }
 });
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 test("shell output keeps multi-byte characters intact", async () => {
   const { ws } = workspace();
