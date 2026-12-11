@@ -9,6 +9,9 @@ export const APP_NAMES: Readonly<Record<BridgeKind, string>> = {
   telegram: "Telegram",
   discord: "Discord",
   teams: "Microsoft Teams",
+  whatsapp: "WhatsApp",
+  matrix: "Matrix",
+  signal: "Signal",
 };
 
 /** One token field. `name` is the secret's name the app's adapter asks for (issues 322 to 325). */
@@ -33,6 +36,10 @@ export const SECRET_FIELDS: Readonly<Record<BridgeKind, readonly SecretField[]>>
     { name: "appPassword", label: "Client secret" },
     { name: "tenantId", label: "Tenant ID", plain: true },
   ],
+  // Phase 11 apps (issue 351) aren't offered in the add dialog yet: issue 357 takes their fields from GET /bridges/apps.
+  whatsapp: [],
+  matrix: [],
+  signal: [],
 };
 
 /** Where each app shows a person's user id, for the allow list's hint. */
@@ -41,6 +48,9 @@ export const USER_ID_HINT: Readonly<Record<BridgeKind, string>> = {
   telegram: "Telegram user IDs (numbers), like 123456789.",
   discord: "Discord user IDs, like 80351110224678912 (turn on Developer Mode, then Copy User ID).",
   teams: "Microsoft Entra object IDs, like 6f1c2e4a-… (Entra admin center › Users › the person › Object ID).",
+  whatsapp: "Phone numbers with the country code, like +447700900123.",
+  matrix: "Matrix user IDs, like @ada:matrix.org.",
+  signal: "Phone numbers with the country code, like +447700900123.",
 };
 
 /** Teams is the only app that calls the gateway: it needs more than a token. */

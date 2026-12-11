@@ -119,12 +119,14 @@
 //
 // Messaging bridges (#318); no answer holds a token. See bridges/routes.ts.
 //   GET   /bridges                       the bridges you can see, each with {status}
-//   POST  /bridges                       {kind, name, secrets, allow?} -> 201 once the app accepts them; 502 {error}
+//   GET   /bridges/apps                  the apps this gateway can bridge, with their form fields (#351)
+//   POST  /bridges                       {kind, name, secrets, config?, allow?} -> 201 once the app accepts them
 //   PATCH /bridges/:id                   {name?, allow?, visibility?} (owner only)
 //   PUT   /bridges/:id/people/:userId    claims an allowed platform user as you;  DELETE forgets it
-//   POST  /bridges/:id/check             {secrets?} -> checked again and restarted
+//   POST  /bridges/:id/check             {secrets?, config?} -> checked again and restarted
 //   DELETE /bridges/:id                  -> 204, with its tokens
 //   PUT   /bridges/:id/links/:chatId     {botId, threadId?, chatName?};  DELETE unlinks
+//   GET|POST /bridges/:id/:kind/webhook  the app's own calls (#351), no gateway token; the adapter checks them
 //
 // Group chats (#37). A room's chat works like a bot's: the same entries, stream and card answers.
 //   GET   /rooms                         every room {id, name, botIds, leadId, createdAt, working}
@@ -166,7 +168,6 @@ import type { BotRegistry } from "./bots.ts";
 import type { BridgeManager } from "./bridges/manager.ts";
 import { bridgeRoute } from "./bridges/routes.ts";
 import type { BridgeStore } from "./bridges/store.ts";
-import type { TeamsHub } from "./bridges/teams.ts";
 import type { ComputerManager } from "./computer.ts";
 import type { ConnectorHub } from "./connectors/hub.ts";
 import { CALLBACK_PATH } from "./connectors/oauth.ts";
@@ -331,7 +332,7 @@ export interface HttpDeps {
   /** Mailboxes routines can watch (#280). */
   mail?: MailDeps;
   /** Messaging bridges (#318). */
-  bridges?: { manager: BridgeManager; store: BridgeStore; teams?: TeamsHub };
+  bridges?: { manager: BridgeManager; store: BridgeStore };
   /** The web app's build, served at / (#159). */
   webDir?: string;
   /** Accounts, sessions, devices and pairing (#160). */
@@ -466,17 +467,28 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       return send(res, 404, { error: "This link doesn't work any more." });
     return sendLibrary(res, servedItem(d.library, link.botId, link.itemId));
   }
-  // Teams (#325): Bot Framework posts activities here; its signed JWT is the authorization, checked by the adapter.
-  if (
-    method === "POST" &&
+  // Apps that call the gateway (#351): POST (and GET, for a verification handshake) to /bridges/:id/:kind/webhook.
+  // No gateway token: the adapter checks the app's own signature or JWT on the raw body. Teams (#325) also keeps
+  // its first address, /bridges/:id/teams/messages, which Azure Bots are already set up with.
+  const webhookPath =
     parts.length === 4 &&
     parts[0] === "bridges" &&
-    parts[2] === "teams" &&
-    parts[3] === "messages"
-  ) {
-    const id = parts[1];
-    if (!id || !d.bridges?.teams) return send(res, 404, { error: "There's no such bridge." });
-    const r = await d.bridges.teams.receive(id, req.headers.authorization, await readJson(req));
+    (parts[3] === "webhook" || (parts[2] === "teams" && parts[3] === "messages" && method === "POST"));
+  if (webhookPath && (method === "POST" || method === "GET")) {
+    const id = parts[1] ?? "";
+    const kind = parts[2] ?? "";
+    if (!d.bridges) return send(res, 404, { error: "There's no such bridge." });
+    const r = await d.bridges.manager.webhook(id, kind, {
+      method,
+      headers: plainHeaders(req),
+      query: Object.fromEntries([...new Set(url.searchParams.keys())].map((k) => [k, url.searchParams.get(k) ?? ""])),
+      body: method === "POST" ? await readRaw(req) : new Uint8Array(),
+    });
+    if (r.text !== undefined) {
+      res.writeHead(r.status, { "content-type": "text/plain; charset=utf-8" });
+      res.end(r.text);
+      return;
+    }
     return send(res, r.status, r.body ?? {});
   }
   const bearer = bearerOf(req);
@@ -1885,6 +1897,28 @@ function sendLibrary(res: ServerResponse, r: LibraryResponse): void {
 function send(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
+}
+
+/** A request's body as bytes, unparsed (#351: webhook signatures are over the raw body). */
+async function readRaw(req: IncomingMessage, max = MAX_BODY): Promise<Uint8Array> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > max) throw new Error(TOO_LARGE);
+    chunks.push(chunk as Buffer);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** Headers by lower-case name, repeated ones joined with ", ". */
+function plainHeaders(req: IncomingMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (v === undefined) continue;
+    out[k.toLowerCase()] = Array.isArray(v) ? v.join(", ") : v;
+  }
+  return out;
 }
 
 async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<Record<string, unknown>> {

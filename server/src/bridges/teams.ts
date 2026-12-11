@@ -1,7 +1,17 @@
-// The Microsoft Teams bridge (#325): Bot Framework activities arrive at POST /bridges/:id/teams/messages (JWT checked
-// with node:crypto against the published keys); replies go out through the Bot Connector REST API.
+// The Microsoft Teams bridge (#325): Bot Framework activities arrive at POST /bridges/:id/teams/messages or the shared
+// /bridges/:id/teams/webhook (#351) (JWT checked with node:crypto against the published keys); replies go out through
+// the Bot Connector REST API.
 import { createPublicKey, type JsonWebKey, verify } from "node:crypto";
-import type { Bridge, BridgeEvent, BridgeFile, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
+import type {
+  Bridge,
+  BridgeEvent,
+  BridgeFile,
+  BridgeLimits,
+  MessageRef,
+  OutMessage,
+  WebhookAnswer,
+  WebhookRequest,
+} from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
 import { fromApp, toMarkup } from "./markup.ts";
 
@@ -23,39 +33,7 @@ const KEYS_RETRY_MS = 60 * 1000;
 export const NEEDS_PUBLIC_URL =
   "Teams needs this gateway on a public https address. Set GATEWAY_PUBLIC_URL (for example https://bots.example.com) and restart.";
 
-/** What the inbound route answers. */
-export interface TeamsAnswer {
-  status: number;
-  body?: unknown;
-}
-
-type Receiver = (authorization: string | undefined, activity: unknown) => Promise<TeamsAnswer>;
-
-/**
- * Where the HTTP route hands activities to the running Teams adapters: each registers itself by bridge id while its
- * connection is open. The route needs no gateway token; the Bot Framework JWT is its authorization.
- */
-export class TeamsHub {
-  private readonly receivers = new Map<string, Receiver>();
-
-  register(bridgeId: string, receiver: Receiver): () => void {
-    this.receivers.set(bridgeId, receiver);
-    return () => {
-      if (this.receivers.get(bridgeId) === receiver) this.receivers.delete(bridgeId);
-    };
-  }
-
-  /** POST /bridges/:id/teams/messages. */
-  async receive(bridgeId: string, authorization: string | undefined, activity: unknown): Promise<TeamsAnswer> {
-    const r = this.receivers.get(bridgeId);
-    // Bot Framework retries a 503, so a message sent while the bridge reconnects still arrives.
-    if (!r) return { status: 503, body: { error: "This bridge isn't running." } };
-    return r(authorization, activity);
-  }
-}
-
 export interface TeamsOptions {
-  hub: TeamsHub;
   /** GATEWAY_PUBLIC_URL; Teams can't reach the gateway without an https one. */
   publicUrl: string | undefined;
   /** The OpenID metadata to take signing keys from; tests point it at a fake. */
@@ -71,6 +49,7 @@ export function teamsFactory(opts: TeamsOptions): AdapterFactory {
   return {
     kind: "teams",
     secretNames: ["appId", "appPassword", "tenantId"],
+    webhook: true,
     async check(secrets, signal) {
       if (!isHttps(opts.publicUrl)) throw new BridgeError(NEEDS_PUBLIC_URL);
       const tokens = new TokenSource(secrets, tokenUrl, opts.now ?? Date.now);
@@ -92,8 +71,9 @@ export class TeamsAdapter implements BridgeAdapter {
   readonly limits = TEAMS_LIMITS;
   private readonly bridgeId: string;
   private readonly appId: string;
-  private readonly hub: TeamsHub;
   private readonly publicUrl: string | undefined;
+  // Set while the connection is open: where activities from the webhook go.
+  private onEvent: ((event: BridgeEvent) => void) | undefined;
   private readonly keys: KeySet;
   private readonly tokens: TokenSource;
   private readonly now: () => number;
@@ -108,7 +88,6 @@ export class TeamsAdapter implements BridgeAdapter {
   ) {
     this.bridgeId = bridgeId;
     this.appId = secrets.appId ?? "";
-    this.hub = opts.hub;
     this.publicUrl = opts.publicUrl;
     this.keys = keys;
     this.now = opts.now ?? Date.now;
@@ -121,14 +100,15 @@ export class TeamsAdapter implements BridgeAdapter {
     if (!isHttps(this.publicUrl)) throw new BridgeAuthError(NEEDS_PUBLIC_URL);
     // A token now, so refused credentials show at once instead of on the first reply.
     await this.tokens.get(signal);
-    const unregister = this.hub.register(this.bridgeId, (auth, activity) => this.receive(auth, activity, onEvent));
+    if (signal.aborted) return;
+    this.onEvent = onEvent;
     onEvent({ kind: "ready" });
-    // Activities come in through the hub; this connection is open until the bridge stops.
+    // Activities come in through the webhook; this connection is open until the bridge stops.
     await new Promise<void>((resolve) => {
       signal.addEventListener(
         "abort",
         () => {
-          unregister();
+          if (this.onEvent === onEvent) this.onEvent = undefined;
           resolve();
         },
         { once: true },
@@ -136,11 +116,20 @@ export class TeamsAdapter implements BridgeAdapter {
     });
   }
 
+  /** POST /bridges/:id/teams/webhook (or /teams/messages): one activity, its Bot Framework JWT checked first. */
+  async webhook(req: WebhookRequest): Promise<WebhookAnswer> {
+    const onEvent = this.onEvent;
+    // Bot Framework retries a 503, so a message sent while the bridge reconnects still arrives.
+    if (!onEvent) return { status: 503, body: { error: "This bridge isn't running." } };
+    if (req.method !== "POST") return { status: 405, body: { error: "Teams posts activities." } };
+    return this.receive(req.headers.authorization, parseBody(req.body), onEvent);
+  }
+
   private async receive(
     authorization: string | undefined,
     activity: unknown,
     onEvent: (event: BridgeEvent) => void,
-  ): Promise<TeamsAnswer> {
+  ): Promise<WebhookAnswer> {
     if (!isRecord(activity)) return { status: 400, body: { error: "Expected an activity." } };
     const serviceUrl = typeof activity.serviceUrl === "string" ? activity.serviceUrl : "";
     const why = await this.verify(authorization, serviceUrl, String(activity.channelId ?? ""));
@@ -510,4 +499,15 @@ function time(v: unknown): number {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The body as JSON the way the gateway read it before #351: empty or unreadable is `{}`, so the JWT check decides. */
+function parseBody(body: Uint8Array): unknown {
+  if (body.byteLength === 0) return {};
+  try {
+    const v: unknown = JSON.parse(Buffer.from(body).toString("utf8"));
+    return typeof v === "object" && v !== null ? v : {};
+  } catch {
+    return {};
+  }
 }

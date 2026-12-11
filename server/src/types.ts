@@ -1398,10 +1398,10 @@ export interface MailMessage extends MailSummary {
   attachments: MailAttachment[];
 }
 
-// Messaging bridges (Phase 10, #318): a bot answers in Slack, Telegram, Discord or Teams. The contracts every
-// adapter and the bridge core share; docs/specs/318-bridge-core.md explains them.
+// Messaging bridges (Phase 10, #318; more apps in Phase 11, #351): a bot answers in a chat app. The contracts every
+// adapter and the bridge core share; docs/specs/318-bridge-core.md and 351-bridge-core-apps.md explain them.
 
-export const BRIDGE_KINDS = ["slack", "telegram", "discord", "teams"] as const;
+export const BRIDGE_KINDS = ["slack", "telegram", "discord", "teams", "whatsapp", "matrix", "signal"] as const;
 export type BridgeKind = (typeof BRIDGE_KINDS)[number];
 
 /** A chat (channel, group or DM) linked to one bot and one of its conversations (FR-MSG-3). */
@@ -1436,6 +1436,11 @@ export interface Bridge {
   links: BridgeLink[];
   /** Who the app says the bridge is ("@smarty_bot"), from the last credentials check. */
   account?: string;
+  /**
+   * Plain settings by name, as the adapter's fields ask for them (#351): a homeserver URL, a phone number ID. Never a
+   * secret; those are in the secret store.
+   */
+  config?: Record<string, string>;
   createdAt: number;
 }
 
@@ -1444,6 +1449,8 @@ export interface NewBridge {
   name: string;
   /** Secret values by name, as the adapter asks for them; checked with the app before saving. */
   secrets: Record<string, string>;
+  /** Plain settings by name (#351), for apps whose adapter declares them. */
+  config?: Record<string, string>;
   allow?: string[];
 }
 
@@ -1458,14 +1465,21 @@ export interface BridgeStatus {
   retryAt?: number;
   /** Messages, presses and edits dropped because their sender isn't on the allow list. */
   dropped: number;
+  /**
+   * Something the owner should know while the bridge runs (#351), in plain words: for example why a chat whose
+   * window is closed wasn't told a reply is waiting. Cleared when that chat writes again.
+   */
+  notice?: string;
 }
 
 /** A chat an allowed person wrote in that isn't linked yet (#344): offered in Settings to link in one step. */
 export interface RecentChat {
   /** The app's own id for the chat. */
   chatId: string;
-  /** What the app calls the chat, if it said. */
+  /** What the app calls the chat, if it said (or the adapter's `chatInfo` found, #351). */
   chatName?: string;
+  /** The chat is end-to-end encrypted and the bridge can't read it (#351): shown as unsupported. */
+  encrypted?: boolean;
   /** Who wrote there last, as the app names them. */
   userName?: string;
   /** When they last wrote (ms). */
@@ -1480,6 +1494,60 @@ export interface PublicBridge extends Bridge {
    * gets them; kept in memory, so a restart forgets them.
    */
   recentChats?: RecentChat[];
+  /**
+   * Where the app posts to this bridge (#351): `<GATEWAY_PUBLIC_URL>/bridges/:id/:kind/webhook`, for apps that call
+   * the gateway, when a public URL is set. Shown to copy into the app's settings.
+   */
+  webhookUrl?: string;
+}
+
+/** One field of a bridge's add form (#351), declared by its app's adapter factory. */
+export interface BridgeField {
+  /** The secret's or setting's name, as the adapter reads it ("accessToken", "homeserver"). */
+  name: string;
+  label: string;
+  /** Kept in the secret store and never shown again; otherwise a plain setting in `Bridge.config`. */
+  secret: boolean;
+  /** Must be filled in; an optional one left empty is left out. */
+  required: boolean;
+  /** A short hint or example under the field. */
+  hint?: string;
+  /** Used when a plain setting is left empty. */
+  default?: string;
+}
+
+/** A kind of app as GET /bridges/apps describes it (#351), so the add dialog needs no per-app code for fields. */
+export interface BridgeApp {
+  kind: BridgeKind;
+  fields: BridgeField[];
+  /** It receives at `/bridges/:id/:kind/webhook`, so it needs a public https GATEWAY_PUBLIC_URL. */
+  webhook: boolean;
+}
+
+/** What the core asks an adapter about a chat (#351); cached 24 hours per bridge. */
+export interface ChatInfo {
+  /** What the app calls the chat: a channel's or room's name, or the other person's name for a DM. */
+  name?: string;
+  /** The chat is end-to-end encrypted, which the bridge can't read. */
+  encrypted?: boolean;
+}
+
+/** A request to the shared webhook route `/bridges/:id/:kind/webhook` (#351), as the adapter gets it. */
+export interface WebhookRequest {
+  method: "GET" | "POST";
+  /** Header names in lower case; repeated headers joined with ", ". */
+  headers: Readonly<Record<string, string>>;
+  /** The query string's parameters (the first of each name). */
+  query: Readonly<Record<string, string>>;
+  /** The raw body, unparsed, so a signature over it can be checked. Empty for GET. */
+  body: Uint8Array;
+}
+
+/** The adapter's answer: JSON `body`, or plain `text` (a verification challenge echoed back). */
+export interface WebhookAnswer {
+  status: number;
+  body?: unknown;
+  text?: string;
 }
 
 /** Who sent a bridged message, in the app's own terms (#320); kept on the user entry, never used for access. */
@@ -1558,4 +1626,11 @@ export interface BridgeLimits {
   canEdit: boolean;
   /** The largest file the app accepts (bytes). */
   fileBytes: number;
+  /**
+   * The most buttons one message may carry (#351); 0 when the app has none. Absent: no limit the core needs to know.
+   * A message whose buttons don't fit is sent without them; approval cards keep their `approve N` / `deny N` line.
+   */
+  buttons?: number;
+  /** The longest button label, in characters (#351). Absent: no limit. */
+  buttonTitle?: number;
 }

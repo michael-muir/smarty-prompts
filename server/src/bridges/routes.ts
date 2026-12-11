@@ -23,10 +23,11 @@ export interface BridgeCaller {
  * Answers a /bridges request. `rest` follows /bridges; `signal` fires when the request closes.
  *
  *   GET    /bridges                          the bridges the caller can see, each with its status
- *   POST   /bridges                          {kind, name, secrets, allow?} -> 201; 400 bad input, 502 refused
+ *   GET    /bridges/apps                     the apps this gateway can bridge, with their fields (BridgeApp[])
+ *   POST   /bridges                          {kind, name, secrets, config?, allow?} -> 201; 400 bad input, 502 refused
  *   PATCH  /bridges/:id                      {name?, allow?, visibility?} (owner only)
  *   PUT    /bridges/:id/people/:userId       claims an allowed platform user as the caller; DELETE forgets it
- *   POST   /bridges/:id/check                {secrets?} -> the bridge, checked again and restarted
+ *   POST   /bridges/:id/check                {secrets?, config?} -> the bridge, checked again and restarted
  *   DELETE /bridges/:id                      -> 204, with its tokens (owner only)
  *   PUT    /bridges/:id/links/:chatId        {botId, threadId?, chatName?} -> the bridge
  *   DELETE /bridges/:id/links/:chatId        -> the bridge
@@ -50,6 +51,8 @@ export async function bridgeRoute(
     return others;
   };
   try {
+    // The apps this gateway can bridge and their add form's fields (#351). Bridge ids are UUIDs, never "apps".
+    if (rest.length === 1 && rest[0] === "apps" && method === "GET") return { status: 200, body: m.apps() };
     if (rest.length === 0 && method === "GET") {
       return {
         status: 200,
@@ -109,7 +112,9 @@ export async function bridgeRoute(
       const b = obj(body) ?? {};
       const secrets = b.secrets === undefined ? undefined : record(b.secrets);
       if (secrets === null) return bad("secrets must be an object of strings.");
-      return { status: 200, body: view(await m.check(bridge.id, signal, secrets)) };
+      const config = b.config === undefined ? undefined : record(b.config);
+      if (config === null) return bad("config must be an object of strings.");
+      return { status: 200, body: view(await m.check(bridge.id, signal, secrets, config)) };
     }
     if (rest.length === 3 && rest[1] === "links") {
       const chatId = rest[2] ?? "";
@@ -148,9 +153,11 @@ export function readNewBridge(body: unknown): NewBridge | string {
   if (typeof b.name !== "string") return "name must be a string.";
   const secrets = record(b.secrets);
   if (!secrets) return "secrets must be an object of strings.";
+  const config = b.config === undefined ? undefined : record(b.config);
+  if (config === null) return "config must be an object of strings.";
   const allow = b.allow === undefined ? [] : strings(b.allow);
   if (allow === null) return "allow must be a list of user ids.";
-  return { kind: b.kind as BridgeKind, name: b.name, secrets, allow };
+  return { kind: b.kind as BridgeKind, name: b.name, secrets, ...(config ? { config } : {}), allow };
 }
 
 const bad = (error: string): RouteAnswer => ({ status: 400, body: { error } });

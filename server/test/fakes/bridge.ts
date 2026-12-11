@@ -1,11 +1,26 @@
-// A fake messaging app for bridge tests (#318): the test drives its connections and sees what the core sends.
+// A fake messaging app for bridge tests (#318): the test drives its connections and sees what the core sends. For
+// #351 it can also close chats' windows, name chats, take webhooks and declare fields.
 import {
   type AdapterFactory,
+  type AdapterHost,
   type BridgeAdapter,
   BridgeAuthError,
+  BridgeError,
   RetryAfterError,
+  WindowClosedError,
 } from "../../src/bridges/adapter.ts";
-import type { BridgeEvent, BridgeFile, BridgeKind, BridgeLimits, MessageRef, OutMessage } from "../../src/types.ts";
+import type {
+  BridgeEvent,
+  BridgeField,
+  BridgeFile,
+  BridgeKind,
+  BridgeLimits,
+  ChatInfo,
+  MessageRef,
+  OutMessage,
+  WebhookAnswer,
+  WebhookRequest,
+} from "../../src/types.ts";
 
 export const FAKE_TOKEN = "fake-token-Xq93-secret";
 
@@ -36,17 +51,41 @@ export class FakeApp {
   files: Map<string, Uint8Array> | undefined;
   /** What the next edits throw, in order. */
   failEdits: unknown[] = [];
+  /** Chats whose window is closed (#351): sends to them throw WindowClosedError. */
+  readonly closed = new Set<string>();
+  /** Chats told a reply is waiting, in order (#351). */
+  readonly notices: string[] = [];
+  /** Set: `windowNotice` throws a BridgeError with this message (no template). */
+  noticeError: string | undefined;
+  /** What `chatInfo` answers per chat (#351); an Error is thrown. Undefined: the adapter has no `chatInfo`. */
+  chatInfos: Map<string, ChatInfo | Error> | undefined;
+  readonly infoCalls: string[] = [];
+  /** Webhook requests the adapter got (#351). */
+  readonly webhooks: WebhookRequest[] = [];
+  /** The config each check got, and the host each adapter got (#351). */
+  readonly checkedConfig: Readonly<Record<string, string>>[] = [];
+  readonly hosts: (AdapterHost | undefined)[] = [];
   private waiters: ((c: FakeConnection) => void)[] = [];
 
-  factory(kind: BridgeKind = "telegram"): AdapterFactory {
+  factory(
+    kind: BridgeKind = "telegram",
+    extra: { fields?: BridgeField[]; webhook?: boolean; secretNames?: string[] } = {},
+  ): AdapterFactory {
     return {
       kind,
-      secretNames: ["botToken"],
-      check: async (secrets) => {
-        if (secrets.botToken !== this.goodToken) throw new BridgeAuthError(`Token ${secrets.botToken} was refused.`);
+      secretNames: extra.secretNames ?? ["botToken"],
+      ...(extra.fields ? { fields: extra.fields } : {}),
+      ...(extra.webhook ? { webhook: true } : {}),
+      check: async (secrets, _signal, config) => {
+        this.checkedConfig.push(config ?? {});
+        if ((extra.secretNames ?? ["botToken"]).includes("botToken") && secrets.botToken !== this.goodToken)
+          throw new BridgeAuthError(`Token ${secrets.botToken} was refused.`);
         return { account: "@fake_bot" };
       },
-      create: (): BridgeAdapter => this.adapter(),
+      create: (_bridge, _secrets, host): BridgeAdapter => {
+        this.hosts.push(host);
+        return this.adapter();
+      },
     };
   }
 
@@ -88,7 +127,27 @@ export class FakeApp {
           if (w) w(c);
         });
       },
+      ...(this.chatInfos
+        ? {
+            chatInfo: async (chatId: string): Promise<ChatInfo> => {
+              app.infoCalls.push(chatId);
+              const info = app.chatInfos?.get(chatId);
+              if (info instanceof Error) throw info;
+              return info ?? {};
+            },
+          }
+        : {}),
+      windowNotice: async (chatId: string) => {
+        if (app.noticeError) throw new BridgeError(app.noticeError);
+        app.notices.push(chatId);
+      },
+      webhook: async (req: WebhookRequest): Promise<WebhookAnswer> => {
+        app.webhooks.push(req);
+        if (req.method === "GET") return { status: 200, text: req.query.challenge ?? "" };
+        return { status: 200, body: { ok: true } };
+      },
       send: async (chatId, message) => {
+        if (this.closed.has(chatId)) throw new WindowClosedError();
         const fail = this.failSends.shift();
         if (fail !== undefined) throw fail;
         this.sent.push({ chatId, message });
