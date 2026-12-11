@@ -173,6 +173,19 @@ function answer(name: string, args: readonly unknown[]): unknown {
       return REVIEW_BRIDGES.map((b) =>
         b.id === "br-slack" ? { ...b, ownerId: REVIEW_TEAM.me?.id ?? null, visibility: "team" as const } : b,
       );
+    // Chats people wrote in that aren't linked yet (issue 344), to pick instead of typing an id.
+    if (scene.id === "bridge-recent-chats")
+      return REVIEW_BRIDGES.map((b) =>
+        b.id === "br-slack"
+          ? {
+              ...b,
+              recentChats: [
+                { chatId: "C0789IJKL", chatName: "#design", userName: "Sam", lastSeen: Date.now() - 4 * 60_000 },
+                { chatId: "D0999MNOP", userName: "Alex", lastSeen: Date.now() - 2 * 3_600_000 },
+              ],
+            }
+          : b,
+      );
     return REVIEW_BRIDGES;
   }
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.

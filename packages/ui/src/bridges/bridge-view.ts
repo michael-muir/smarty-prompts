@@ -1,6 +1,6 @@
 // Settings › Bridges (issue 326), the parts without React: each app's token fields, the add form's checks and what it
 // sends, a bridge's status line, the allow list's parsing, link lines, and where a bot is bridged.
-import type { BridgeKind, NewBridge, PublicBridge, TeamView } from "../../../contracts/src/index.ts";
+import type { BridgeKind, NewBridge, PublicBridge, RecentChat, TeamView } from "../../../contracts/src/index.ts";
 
 export const BRIDGE_APPS: readonly BridgeKind[] = ["slack", "telegram", "discord", "teams"];
 
@@ -125,6 +125,25 @@ export function statusTone(b: PublicBridge): Tone {
 export function linkText(link: { chatId: string; chatName?: string; botId: string }, botName: (id: string) => string) {
   const chat = link.chatName ? `${link.chatName} (${link.chatId})` : link.chatId;
   return `${chat} → ${botName(link.botId)}`;
+}
+
+/** A recent unlinked chat's name (issue 344): the app's name for it, else who wrote there, else its id. */
+export function recentChatName(c: RecentChat): string {
+  return c.chatName ?? (c.userName ? `Chat with ${c.userName}` : c.chatId);
+}
+
+/** "ana · 5 min ago": who wrote last and when, in a few words. */
+export function recentChatLine(c: RecentChat, now: number): string {
+  const mins = Math.max(0, Math.floor((now - c.lastSeen) / 60_000));
+  const when =
+    mins < 1
+      ? "just now"
+      : mins < 60
+        ? `${mins} min ago`
+        : mins < 24 * 60
+          ? `${plural(Math.floor(mins / 60), "hour", "hours")} ago`
+          : `${plural(Math.floor(mins / (24 * 60)), "day", "days")} ago`;
+  return c.chatName && c.userName ? `${c.userName} · ${when}` : when;
 }
 
 /** The apps a bot answers in (for its chat header), in the apps' order, each once. */

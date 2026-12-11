@@ -1460,9 +1460,26 @@ export interface BridgeStatus {
   dropped: number;
 }
 
+/** A chat an allowed person wrote in that isn't linked yet (#344): offered in Settings to link in one step. */
+export interface RecentChat {
+  /** The app's own id for the chat. */
+  chatId: string;
+  /** What the app calls the chat, if it said. */
+  chatName?: string;
+  /** Who wrote there last, as the app names them. */
+  userName?: string;
+  /** When they last wrote (ms). */
+  lastSeen: number;
+}
+
 /** A bridge as the routes return it: never a secret value. */
 export interface PublicBridge extends Bridge {
   status: BridgeStatus;
+  /**
+   * Unlinked chats allowed people wrote in since the gateway started, newest first (#344). Only the bridge's owner
+   * gets them; kept in memory, so a restart forgets them.
+   */
+  recentChats?: RecentChat[];
 }
 
 /** Who sent a bridged message, in the app's own terms (#320); kept on the user entry, never used for access. */

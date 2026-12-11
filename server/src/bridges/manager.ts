@@ -12,6 +12,7 @@ import type {
   NewBridge,
   OutMessage,
   PublicBridge,
+  RecentChat,
 } from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
 import { Backoff, type BackoffOptions, sleep } from "./backoff.ts";
@@ -58,6 +59,9 @@ export interface BridgeSink {
 export const NOT_LINKED = "This chat isn't linked to a bot yet. Link it in Settings › Bridges.";
 /** Tries of one outbound call the app rate-limited, before giving up. */
 export const SEND_TRIES = 4;
+/** Unlinked chats remembered per bridge (#344); the oldest goes first. */
+export const MAX_RECENT_CHATS = 10;
+const MAX_RECENT_NAME = 60;
 
 interface Running {
   controller: AbortController;
@@ -96,6 +100,8 @@ export class BridgeManager {
   // Kept across restarts of one bridge, so a reconnect after a credentials check still drops repeats.
   private readonly dedupes = new Map<string, Dedupe>();
   private readonly dropped = new Map<string, number>();
+  // Unlinked chats allowed people wrote in (#344), by bridge then chat. In memory: they are only a shortcut.
+  private readonly recent = new Map<string, Map<string, RecentChat>>();
 
   constructor(opts: ManagerOptions) {
     this.store = opts.store;
@@ -126,7 +132,15 @@ export class BridgeManager {
   }
 
   view(b: Bridge): PublicBridge {
-    return { ...b, status: this.status(b.id) };
+    return { ...b, status: this.status(b.id), recentChats: this.recentChats(b) };
+  }
+
+  /** The bridge's unlinked chats that allowed people wrote in, newest first; linked ones drop out. */
+  recentChats(b: Bridge): RecentChat[] {
+    const linked = new Set(b.links.map((l) => l.chatId));
+    return [...(this.recent.get(b.id)?.values() ?? [])]
+      .filter((c) => !linked.has(c.chatId))
+      .sort((x, y) => y.lastSeen - x.lastSeen);
   }
 
   /** Checks the credentials with the app, then saves and starts the bridge (FR-MSG-1). */
@@ -157,6 +171,7 @@ export class BridgeManager {
     this.store.remove(id);
     this.dedupes.delete(id);
     this.dropped.delete(id);
+    this.recent.delete(id);
   }
 
   /** The app's limits for a running bridge. */
@@ -270,6 +285,8 @@ export class BridgeManager {
       r.status = { ...r.status, dropped: r.status.dropped + 1 };
       return;
     }
+    // Stamped as it arrives, not when its chat's queue gets to it.
+    if (event.kind === "message" && !bridge.links.some((l) => l.chatId === event.chatId)) this.remember(id, event);
     // One chat's events in order; chats don't wait for each other.
     const prev = r.chats.get(event.chatId) ?? Promise.resolve();
     const next = prev
@@ -306,6 +323,30 @@ export class BridgeManager {
     const authorId = senderOf(bridge, event.userId);
     for (const target of routed.targets) {
       await this.sink.message({ bridge, link: routed.link, target, event, reply, ...(authorId ? { authorId } : {}) });
+    }
+  }
+
+  /** Notes an unlinked chat an allowed person wrote in, for Settings to offer (#344). */
+  private remember(id: string, event: Extract<BridgeInput, { kind: "message" }>): void {
+    let chats = this.recent.get(id);
+    if (!chats) {
+      chats = new Map();
+      this.recent.set(id, chats);
+    }
+    const before = chats.get(event.chatId);
+    const chatName = shortName(event.chatName) ?? before?.chatName;
+    const userName = shortName(event.userName) ?? before?.userName;
+    // Re-inserted so the map's order is oldest first.
+    chats.delete(event.chatId);
+    chats.set(event.chatId, {
+      chatId: event.chatId,
+      ...(chatName ? { chatName } : {}),
+      ...(userName ? { userName } : {}),
+      lastSeen: this.now(),
+    });
+    for (const old of chats.keys()) {
+      if (chats.size <= MAX_RECENT_CHATS) break;
+      chats.delete(old);
     }
   }
 
@@ -367,6 +408,15 @@ export class BridgeManager {
     if (!b) throw new BridgeStoreError("There's no such bridge.");
     return b;
   }
+}
+
+/** A name from the app, made safe to show: no control characters, not too long. Undefined when empty. */
+function shortName(name: string | undefined): string | undefined {
+  const n = name
+    ?.replace(/\p{Cc}+/gu, " ")
+    .trim()
+    .slice(0, MAX_RECENT_NAME);
+  return n ? n : undefined;
 }
 
 const label = (kind: string) => (kind === "teams" ? "Microsoft Teams" : kind.charAt(0).toUpperCase() + kind.slice(1));

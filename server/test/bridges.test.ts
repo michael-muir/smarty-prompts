@@ -9,11 +9,18 @@ import { BridgeAuthError, BridgeError } from "../src/bridges/adapter.ts";
 import { Backoff, sleep } from "../src/bridges/backoff.ts";
 import { DEDUPE_TTL_MS, Dedupe } from "../src/bridges/dedupe.ts";
 import { route } from "../src/bridges/links.ts";
-import { BridgeManager, type BridgeSink, type Delivery, NOT_LINKED, redact } from "../src/bridges/manager.ts";
+import {
+  BridgeManager,
+  type BridgeSink,
+  type Delivery,
+  MAX_RECENT_CHATS,
+  NOT_LINKED,
+  redact,
+} from "../src/bridges/manager.ts";
 import { bridgeRoute, readNewBridge } from "../src/bridges/routes.ts";
 import { BridgeStore } from "../src/bridges/store.ts";
 import { MemorySecretStore } from "../src/secrets.ts";
-import type { Bridge, BridgeEvent } from "../src/types.ts";
+import type { Bridge, BridgeEvent, PublicBridge } from "../src/types.ts";
 import { FAKE_TOKEN, FakeApp, rateLimited } from "./fakes/bridge.ts";
 
 const BOTS = [
@@ -29,7 +36,7 @@ async function waitFor(check: () => boolean, what: string, ms = 2000): Promise<v
   }
 }
 
-function setup(over: { visible?: typeof BOTS; minMs?: number; maxMs?: number } = {}) {
+function setup(over: { visible?: typeof BOTS; minMs?: number; maxMs?: number; now?: () => number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "bridges-"));
   const secrets = new MemorySecretStore();
   const store = new BridgeStore(dir, secrets);
@@ -50,6 +57,7 @@ function setup(over: { visible?: typeof BOTS; minMs?: number; maxMs?: number } =
     factories: [app.factory("telegram")],
     sink,
     backoff: { minMs: over.minMs ?? 5, maxMs: over.maxMs ?? 40, random: () => 0 },
+    ...(over.now ? { now: over.now } : {}),
   });
   const cleanup = async () => {
     await manager.stopAll();
@@ -252,6 +260,49 @@ test("an unlinked chat gets one short reply, to allowed people only", async () =
   }
 });
 
+test("unlinked chats allowed people write in are offered to link, newest first, until linked (#344)", async () => {
+  let now = 1000;
+  const s = setup({ now: () => now });
+  try {
+    const { bridge, conn } = await addLinked(s);
+    const recent = () => s.manager.view(s.store.get(bridge.id) ?? bridge).recentChats;
+    conn.emit(msg("1", { chatId: "chat-2", userId: "stranger", chatName: "Secret room" }));
+    conn.emit(msg("2", { chatId: "chat-1" }));
+    await waitFor(() => s.delivered.length === 1, "the linked message");
+    assert.deepEqual(recent(), [], "strangers and linked chats aren't offered");
+    conn.emit(msg("3", { chatId: "chat-2", chatName: "Design\u0007 team", userName: "ana" }));
+    await waitFor(() => (recent()?.length ?? 0) === 1, "chat-2");
+    now = 2000;
+    conn.emit(msg("4", { chatId: "chat-3", userName: "bo" }));
+    await waitFor(() => (recent()?.length ?? 0) === 2, "chat-3");
+    assert.deepEqual(recent(), [
+      { chatId: "chat-3", userName: "bo", lastSeen: 2000 },
+      { chatId: "chat-2", chatName: "Design  team", userName: "ana", lastSeen: 1000 },
+    ]);
+    now = 3000;
+    conn.emit(msg("5", { chatId: "chat-2" }));
+    await waitFor(() => recent()?.[0]?.chatId === "chat-2", "chat-2 seen again");
+    assert.deepEqual(recent()?.[0], { chatId: "chat-2", chatName: "Design  team", userName: "ana", lastSeen: 3000 });
+    s.store.link(bridge.id, { chatId: "chat-2", botId: "sage" });
+    assert.deepEqual(
+      recent()?.map((c) => c.chatId),
+      ["chat-3"],
+      "a linked chat drops out",
+    );
+    for (let i = 0; i < MAX_RECENT_CHATS + 3; i++) {
+      now = 4000 + i;
+      conn.emit(msg(`m${i}`, { chatId: `many-${i}` }));
+    }
+    await waitFor(() => recent()?.[0]?.chatId === `many-${MAX_RECENT_CHATS + 2}`, "the newest");
+    assert.equal(recent()?.length, MAX_RECENT_CHATS);
+    assert.ok(!recent()?.some((c) => c.chatId === "chat-3"), "the oldest are forgotten");
+    await s.manager.remove(bridge.id);
+    assert.deepEqual(s.manager.recentChats(bridge), []);
+  } finally {
+    await s.cleanup();
+  }
+});
+
 test("a dropped connection reconnects with backoff, and repeats after the reconnect are dropped", async () => {
   const s = setup();
   try {
@@ -405,10 +456,15 @@ test("routes: add, list by access, owner-only delete, links only to visible bots
     const linked = await bridgeRoute(s.manager, s.store, me, "PUT", [id, "links", "c1"], { botId: "nova" }, signal);
     assert.equal(linked.status, 200);
     assert.equal((linked.body as Bridge).links[0]?.botId, "nova");
+    const mine = (await bridgeRoute(s.manager, s.store, me, "GET", [], {}, signal)).body as PublicBridge[];
+    assert.deepEqual(mine[0]?.recentChats, [], "the owner gets the chats to link");
     const renamed = await bridgeRoute(s.manager, s.store, me, "PATCH", [id], { name: "New", allow: ["u2"] }, signal);
     assert.deepEqual([(renamed.body as Bridge).name, (renamed.body as Bridge).allow], ["New", ["u2"]]);
     s.store.update(id, { visibility: "team" });
     assert.equal((await bridgeRoute(s.manager, s.store, them, "DELETE", [id], {}, signal)).status, 403);
+    const theirs = (await bridgeRoute(s.manager, s.store, them, "GET", [], {}, signal)).body as PublicBridge[];
+    assert.equal(theirs.length, 1);
+    assert.equal(theirs[0]?.recentChats, undefined, "only the owner sees who wrote where");
     const opened2 = s.app.nextConnection();
     const checked = await bridgeRoute(s.manager, s.store, me, "POST", [id, "check"], {}, signal);
     assert.equal(checked.status, 200);
