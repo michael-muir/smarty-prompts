@@ -430,6 +430,8 @@ test("429, 130429 and 131056 become RetryAfterError; 131047 a closed window; 190
       await waitFor(() => c.events.length === 1, "ready");
       await c.adapter.webhook(signed(payload([text("wamid.in1", "hi")])));
       const signal = new AbortController().signal;
+      // The read receipt goes out in the background; let it land so it can't take an injected failure.
+      await waitFor(() => wa.calls.some((x) => x.body.status === "read"), "the read receipt");
       const send = () => c.adapter.send(ANN, { text: "x" }, signal);
       wa.failWith("messages", { status: 429, code: 0, retryAfter: 3 });
       await assert.rejects(send(), (e: unknown) => e instanceof RetryAfterError && e.retryAfterMs === 3000);
