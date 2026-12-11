@@ -15,10 +15,13 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
       done();
       reject(signal.reason);
     };
-    const timer = setTimeout(() => {
-      done();
-      resolve();
-    }, ms);
+    const timer = setTimeout(
+      () => {
+        done();
+        resolve();
+      },
+      Math.max(0, ms),
+    );
     signal.addEventListener("abort", stop, { once: true });
   });
 }

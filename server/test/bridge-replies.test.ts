@@ -19,7 +19,7 @@ import {
 } from "../src/bridges/markup.ts";
 import { gatewaySink } from "../src/bridges/sink.ts";
 import { BridgeStore } from "../src/bridges/store.ts";
-import { NO_REPLY, ReplyStream, replyText, WORKING } from "../src/bridges/stream.ts";
+import { type Clock, NO_REPLY, ReplyStream, replyText, WORKING } from "../src/bridges/stream.ts";
 import { workspaceFileIn } from "../src/bridges/workspace.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
@@ -116,7 +116,56 @@ const entry = (id: string, body: EntryBody, runId = "run-1"): TranscriptEntry =>
   updatedAt: 0,
 });
 
+/** Settles the promise chains a timer started; the fake replier never waits on real time. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
+/** A clock that moves only when a test says so, so the pacing tests don't depend on the runner's speed (#342). */
+class ManualClock implements Clock {
+  private t = 1_000_000;
+  private ids = 0;
+  private timers: { id: number; at: number; fn: () => void }[] = [];
+  now(): number {
+    return this.t;
+  }
+  setTimeout(fn: () => void, ms: number): unknown {
+    assert.ok(ms >= 0, `a timer of ${ms} ms`);
+    const id = ++this.ids;
+    this.timers.push({ id, at: this.t + ms, fn });
+    return id;
+  }
+  clearTimeout(handle: unknown): void {
+    this.timers = this.timers.filter((x) => x.id !== handle);
+  }
+  /** Moves time forward, firing each timer that falls due in order and letting its work settle. */
+  async advance(ms: number): Promise<void> {
+    const until = this.t + ms;
+    await settle();
+    for (;;) {
+      const next = this.timers.filter((x) => x.at <= until).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+      if (!next) break;
+      this.timers = this.timers.filter((x) => x !== next);
+      this.t = next.at;
+      next.fn();
+      await settle();
+    }
+    this.t = until;
+  }
+}
+
+/** Finishes a stream, moving the clock on while its final edit waits out the interval. */
+async function finishOn(clock: ManualClock, stream: ReplyStream): Promise<void> {
+  let done = false;
+  const finished = stream.finish().then(() => {
+    done = true;
+  });
+  for (let i = 0; i < 100 && !done; i++) await clock.advance(10);
+  await finished;
+}
+
 function fakeReplier(limits: Partial<BridgeLimits> = {}) {
+  const clock = new ManualClock();
   const posts: { at: number; op: "send" | "edit"; message: OutMessage }[] = [];
   const failEdits: unknown[] = [];
   let n = 0;
@@ -124,16 +173,16 @@ function fakeReplier(limits: Partial<BridgeLimits> = {}) {
     limits: { textLength: 100, editIntervalMs: 40, canEdit: true, fileBytes: 1000, ...limits },
     signal: new AbortController().signal,
     send: async (message): Promise<MessageRef> => {
-      posts.push({ at: Date.now(), op: "send", message });
+      posts.push({ at: clock.now(), op: "send", message });
       return { chatId: "c", id: `m${++n}` };
     },
     edit: async (_ref, message) => {
       const fail = failEdits.shift();
       if (fail !== undefined) throw fail;
-      posts.push({ at: Date.now(), op: "edit", message });
+      posts.push({ at: clock.now(), op: "edit", message });
     },
   };
-  return { reply, posts, failEdits };
+  return { reply, posts, failEdits, clock };
 }
 
 test("replyText joins the run's text, shows errors, and says when a tool is working", () => {
@@ -147,8 +196,8 @@ test("replyText joins the run's text, shows errors, and says when a tool is work
 });
 
 test("a streamed reply posts once, edits at most once per interval, and ends with a final edit", async () => {
-  const { reply, posts } = fakeReplier();
-  const stream = new ReplyStream(reply, { minEditMs: 0 });
+  const { reply, posts, clock } = fakeReplier();
+  const stream = new ReplyStream(reply, { minEditMs: 0, clock });
   stream.take(entry("u", { kind: "user_message", text: "hi" }));
   stream.start("run-1");
   let text = "";
@@ -157,13 +206,13 @@ test("a streamed reply posts once, edits at most once per interval, and ends wit
     stream.take(entry("a", { kind: "assistant_text", text, streaming: true }));
     if (i === 3) stream.take(entry("s", { kind: "status", label: "Bash", tool: "Bash", state: "running" }));
     if (i === 6) stream.take(entry("s", { kind: "status", label: "Bash", tool: "Bash", state: "done" }));
-    await new Promise((r) => setTimeout(r, 10));
+    await clock.advance(10);
   }
-  await stream.finish();
+  await finishOn(clock, stream);
   assert.equal(posts.filter((p) => p.op === "send").length, 1, "one message");
   const gaps = posts.slice(1).map((p, i) => p.at - (posts[i]?.at ?? 0));
   assert.ok(
-    gaps.every((g) => g >= 35),
+    gaps.every((g) => g >= 40),
     `edits paced: ${gaps.join(",")}`,
   );
   assert.ok(
@@ -176,11 +225,11 @@ test("a streamed reply posts once, edits at most once per interval, and ends wit
 test("a reply longer than the limit ends as several messages; an app that can't edit gets the final reply only", async () => {
   const long = `${"alpha ".repeat(15)}\n\n${"beta ".repeat(15)}`;
   const a = fakeReplier();
-  const s1 = new ReplyStream(a.reply, { minEditMs: 0 });
+  const s1 = new ReplyStream(a.reply, { minEditMs: 0, clock: a.clock });
   s1.start("run-1");
   s1.take(entry("a", { kind: "assistant_text", text: long, streaming: false }));
-  await new Promise((r) => setTimeout(r, 60));
-  await s1.finish();
+  await a.clock.advance(60);
+  await finishOn(a.clock, s1);
   assert.ok(a.posts.every((p) => p.message.text.length <= 100));
   assert.deepEqual(
     a.posts.map((p) => p.op),
@@ -188,12 +237,12 @@ test("a reply longer than the limit ends as several messages; an app that can't 
   );
 
   const b = fakeReplier({ canEdit: false });
-  const s2 = new ReplyStream(b.reply, { minEditMs: 0 });
+  const s2 = new ReplyStream(b.reply, { minEditMs: 0, clock: b.clock });
   s2.start("run-1");
   s2.take(entry("a", { kind: "assistant_text", text: "one", streaming: true }));
-  await new Promise((r) => setTimeout(r, 60));
+  await b.clock.advance(60);
   s2.take(entry("a", { kind: "assistant_text", text: "one two", streaming: false }));
-  await s2.finish();
+  await finishOn(b.clock, s2);
   assert.deepEqual(
     b.posts.map((p) => [p.op, p.message.text]),
     [["send", "one two"]],
@@ -203,14 +252,14 @@ test("a reply longer than the limit ends as several messages; an app that can't 
 test("when edits start failing the final reply is posted on its own; an empty run says so", async () => {
   const a = fakeReplier();
   a.failEdits.push(new Error("message can't be edited"));
-  const s = new ReplyStream(a.reply, { minEditMs: 0 });
+  const s = new ReplyStream(a.reply, { minEditMs: 0, clock: a.clock });
   s.start("run-1");
   s.take(entry("a", { kind: "assistant_text", text: "one", streaming: true }));
-  await new Promise((r) => setTimeout(r, 20));
+  await a.clock.advance(20);
   s.take(entry("a", { kind: "assistant_text", text: "one two", streaming: true }));
-  await new Promise((r) => setTimeout(r, 80));
+  await a.clock.advance(80);
   s.take(entry("a", { kind: "assistant_text", text: "one two three", streaming: false }));
-  await s.finish();
+  await finishOn(a.clock, s);
   assert.deepEqual(
     a.posts.map((p) => [p.op, p.message.text]),
     [
@@ -219,9 +268,9 @@ test("when edits start failing the final reply is posted on its own; an empty ru
     ],
   );
   const b = fakeReplier();
-  const empty = new ReplyStream(b.reply, { minEditMs: 0 });
+  const empty = new ReplyStream(b.reply, { minEditMs: 0, clock: b.clock });
   empty.start("run-1");
-  await empty.finish();
+  await finishOn(b.clock, empty);
   assert.deepEqual(
     b.posts.map((p) => p.message.text),
     [NO_REPLY],

@@ -2,7 +2,6 @@
 // once per edit interval, then a final edit split at the app's limit. Apps or chats that can't edit get the final
 // reply only, and so does a chat whose edits start failing.
 import type { MessageRef, OutMessage, TranscriptEntry } from "../types.ts";
-import { sleep } from "./backoff.ts";
 import type { Replier } from "./manager.ts";
 import { linkedFiles, splitText } from "./markup.ts";
 
@@ -19,7 +18,41 @@ export interface WorkspaceFile {
   size: number;
 }
 
+/** Time and timers for the pacing: the real ones by default, a manual clock in tests (#342). */
+export interface Clock {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+export const realClock: Clock = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** Waits `ms` on the clock (never below 0), or rejects with the signal's reason as soon as it fires. */
+function wait(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const stop = () => {
+      clock.clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = clock.setTimeout(
+      () => {
+        signal.removeEventListener("abort", stop);
+        resolve();
+      },
+      Math.max(0, ms),
+    );
+    signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
 export interface StreamOptions {
+  /** Time and timers (tests pass a manual clock). */
+  clock?: Clock;
   /** The floor under the app's edit interval (tests lower it). */
   minEditMs?: number;
   /** Looks up a file in the bot's workspace by its relative path; undefined when there's none. */
@@ -54,7 +87,8 @@ export class ReplyStream {
   private ref: MessageRef | undefined;
   private shown = "";
   private lastPost = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly clock: Clock;
+  private timer: unknown;
   private queue: Promise<void> = Promise.resolve();
   private finished = false;
   /** An edit failed (not a rate limit, which the queue retries): post the final reply on its own. */
@@ -66,6 +100,7 @@ export class ReplyStream {
     this.reply = reply;
     this.interval = Math.max(opts.minEditMs ?? MIN_EDIT_MS, reply.limits.editIntervalMs);
     this.workspaceFile = opts.workspaceFile;
+    this.clock = opts.clock ?? realClock;
   }
 
   /** Hears every entry of the run as it's written or changed. */
@@ -96,7 +131,7 @@ export class ReplyStream {
   async finish(): Promise<void> {
     if (this.finished) return;
     this.finished = true;
-    if (this.timer) clearTimeout(this.timer);
+    if (this.timer !== undefined) this.clock.clearTimeout(this.timer);
     this.timer = undefined;
     await this.queue;
     if (this.reply.signal.aborted || this.runId === undefined) return;
@@ -107,8 +142,8 @@ export class ReplyStream {
     let rest = pieces;
     if (this.ref && !this.editsFailed && pieces[0] !== undefined) {
       try {
-        // The final edit keeps the pace too.
-        await sleep(this.lastPost + this.interval - Date.now(), this.reply.signal);
+        // The final edit keeps the pace too; when the last edit is older than the interval there's no wait (#342).
+        await wait(this.clock, this.lastPost + this.interval - this.clock.now(), this.reply.signal);
         if (pieces[0] !== this.shown) await this.reply.edit(this.ref, { text: pieces[0] });
         rest = pieces.slice(1);
       } catch (err) {
@@ -125,12 +160,12 @@ export class ReplyStream {
   }
 
   private schedule(): void {
-    if (this.finished || this.timer || !this.reply.limits.canEdit || this.editsFailed) return;
-    const wait = Math.max(0, this.lastPost + this.interval - Date.now());
-    this.timer = setTimeout(() => {
+    if (this.finished || this.timer !== undefined || !this.reply.limits.canEdit || this.editsFailed) return;
+    const delay = Math.max(0, this.lastPost + this.interval - this.clock.now());
+    this.timer = this.clock.setTimeout(() => {
       this.timer = undefined;
       this.queue = this.queue.then(() => this.flush());
-    }, wait);
+    }, delay);
   }
 
   private async flush(): Promise<void> {
@@ -147,7 +182,7 @@ export class ReplyStream {
       console.warn("A bridged reply stopped streaming:", err instanceof Error ? err.message : err);
       this.editsFailed = true;
     } finally {
-      this.lastPost = Date.now();
+      this.lastPost = this.clock.now();
     }
   }
 
