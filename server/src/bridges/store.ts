@@ -1,6 +1,7 @@
-// Bridges saved to <dataDir>/bridges.json (FR-MSG-1); their tokens in the secret store, never in the file.
+// Bridges saved to <dataDir>/bridges.json (FR-MSG-1); their tokens in the secret store, never in the file. Each
+// adapter's own small state (#351) is in <dataDir>/bridge-state/<id>.json.
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SecretStore } from "../secrets.ts";
 import { BRIDGE_KINDS, type Bridge, type BridgeKind, type BridgeLink, type Visibility } from "../types.ts";
@@ -10,6 +11,10 @@ export const MAX_ALLOW = 500;
 const MAX_ID = 200;
 const MAX_SECRET = 10_000;
 const SECRET_NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+const MAX_CONFIG = 20;
+const MAX_CONFIG_VALUE = 2000;
+/** An adapter's saved state is a cursor or a few timestamps; a larger one is a bug, refused rather than written. */
+export const MAX_STATE_BYTES = 256 * 1024;
 
 /** A change the store refuses, with a message for the user. */
 export class BridgeStoreError extends Error {}
@@ -18,12 +23,14 @@ const secretAccount = (id: string, name: string) => `bridge:${id}/${name}`;
 
 export class BridgeStore {
   private readonly file: string;
+  private readonly stateDir: string;
   private readonly secrets: SecretStore;
   private readonly bridges = new Map<string, Bridge>();
 
   constructor(dataDir: string, secrets: SecretStore) {
     mkdirSync(dataDir, { recursive: true });
     this.file = join(dataDir, "bridges.json");
+    this.stateDir = join(dataDir, "bridge-state");
     this.secrets = secrets;
     if (existsSync(this.file)) {
       const saved = JSON.parse(readFileSync(this.file, "utf8")) as { bridges?: Bridge[] };
@@ -41,12 +48,19 @@ export class BridgeStore {
 
   /** Saves a bridge whose credentials were already checked; `account` is who the app said it is. */
   create(
-    input: { kind: BridgeKind; name: string; secrets: Readonly<Record<string, string>>; allow?: readonly string[] },
+    input: {
+      kind: BridgeKind;
+      name: string;
+      secrets: Readonly<Record<string, string>>;
+      config?: Readonly<Record<string, string>>;
+      allow?: readonly string[];
+    },
     ownerId: string | null,
     account?: string,
   ): Bridge {
     if (!(BRIDGE_KINDS as readonly string[]).includes(input.kind)) throw new BridgeStoreError("Unknown kind of app.");
     const values = checkSecrets(input.secrets);
+    const config = checkConfig(input.config ?? {});
     const bridge: Bridge = {
       id: randomUUID(),
       ownerId,
@@ -57,6 +71,7 @@ export class BridgeStore {
       allow: cleanIds(input.allow ?? []),
       links: [],
       ...(account ? { account } : {}),
+      ...(Object.keys(config).length ? { config } : {}),
       createdAt: Date.now(),
     };
     for (const [k, v] of Object.entries(values)) this.secrets.set(secretAccount(bridge.id, k), v);
@@ -77,13 +92,58 @@ export class BridgeStore {
     return out;
   }
 
-  /** New secret values (already checked with the app); names not given are kept. */
-  setSecrets(id: string, values: Readonly<Record<string, string>>, account?: string): Bridge {
+  /**
+   * New secret values (already checked with the app); names not given are kept. `config`, when given, replaces the
+   * plain settings whole (#351).
+   */
+  setSecrets(
+    id: string,
+    values: Readonly<Record<string, string>>,
+    account?: string,
+    config?: Readonly<Record<string, string>>,
+  ): Bridge {
     const b = this.need(id);
     const checked = checkSecrets(values);
+    const settings = config === undefined ? undefined : checkConfig(config);
     for (const [k, v] of Object.entries(checked)) this.secrets.set(secretAccount(id, k), v);
     const refs = [...new Set([...b.secretRefs, ...Object.keys(checked)])];
-    return this.put({ ...b, secretRefs: refs, ...(account ? { account } : {}) });
+    const { config: oldConfig, ...rest } = b;
+    const nextConfig = settings ?? oldConfig;
+    return this.put({
+      ...rest,
+      secretRefs: refs,
+      ...(account ? { account } : {}),
+      ...(nextConfig && Object.keys(nextConfig).length ? { config: nextConfig } : {}),
+    });
+  }
+
+  /** The adapter's saved state (#351); undefined when none was saved or it can't be read (logged). */
+  stateOf(id: string): unknown {
+    this.need(id);
+    const file = this.stateFile(id);
+    if (!existsSync(file)) return undefined;
+    try {
+      return JSON.parse(readFileSync(file, "utf8")) as unknown;
+    } catch (err) {
+      console.warn(`Couldn't read bridge ${id}'s saved state:`, err instanceof Error ? err.message : err);
+      return undefined;
+    }
+  }
+
+  /** Saves the adapter's state whole (#351). Throws when it's too big or can't be written. */
+  setState(id: string, value: unknown): void {
+    this.need(id);
+    const text = JSON.stringify(value ?? null);
+    if (Buffer.byteLength(text) > MAX_STATE_BYTES) throw new BridgeStoreError("The bridge's saved state is too big.");
+    mkdirSync(this.stateDir, { recursive: true });
+    const file = this.stateFile(id);
+    writeFileSync(`${file}.tmp`, text);
+    renameSync(`${file}.tmp`, file);
+  }
+
+  // Bridge ids are made here (UUIDs), so they are safe as file names.
+  private stateFile(id: string): string {
+    return join(this.stateDir, `${id}.json`);
   }
 
   update(id: string, change: { name?: string; allow?: readonly string[]; visibility?: Visibility }): Bridge {
@@ -140,6 +200,11 @@ export class BridgeStore {
     const b = this.need(id);
     this.bridges.delete(id);
     this.save();
+    try {
+      rmSync(this.stateFile(id), { force: true });
+    } catch (err) {
+      console.warn(`Couldn't remove bridge ${id}'s saved state:`, err instanceof Error ? err.message : err);
+    }
     for (const name of b.secretRefs) {
       try {
         this.secrets.delete(secretAccount(id, name));
@@ -184,6 +249,19 @@ function cleanId(id: string, what: string): string {
 function cleanIds(ids: readonly string[]): string[] {
   if (ids.length > MAX_ALLOW) throw new BridgeStoreError(`Allow at most ${MAX_ALLOW} people.`);
   return [...new Set(ids.map((i) => cleanId(i, "user id")))];
+}
+
+/** Plain settings (#351): short names, one-line values; empty ones are left out. */
+function checkConfig(values: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) {
+    if (!SECRET_NAME.test(k)) throw new BridgeStoreError("That setting's name isn't valid.");
+    if (typeof v !== "string" || v.length > MAX_CONFIG_VALUE || /\p{Cc}/u.test(v))
+      throw new BridgeStoreError(`The ${k} isn't valid.`);
+    if (v.trim()) out[k] = v.trim();
+  }
+  if (Object.keys(out).length > MAX_CONFIG) throw new BridgeStoreError("Too many settings.");
+  return out;
 }
 
 function checkSecrets(values: Readonly<Record<string, string>>): Record<string, string> {

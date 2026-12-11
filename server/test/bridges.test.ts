@@ -473,7 +473,7 @@ test("routes: add, list by access, owner-only delete, links only to visible bots
     assert.equal(s.store.list().length, 0);
     assert.equal(
       readNewBridge({ kind: "fax", name: "x", secrets: {} }),
-      "kind must be one of slack, telegram, discord, teams.",
+      "kind must be one of slack, telegram, discord, teams, whatsapp, matrix, signal.",
     );
   } finally {
     await s.cleanup();

@@ -20,6 +20,7 @@ import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type { ApprovalMode, MemoryChange, ModelRoles, SkillInput } from "../../../server/src/types.ts";
 import {
   type ApprovalDecision,
+  BRIDGE_KINDS,
   type CardAnswerIn,
   type CardKind,
   type ComputerSettings,
@@ -347,20 +348,29 @@ function isEmailTrigger(v: unknown): v is EmailTrigger {
   );
 }
 
-/** A new bridge (#318): one of the four apps, a name, its tokens by name and the allowed user ids. */
+/** Secret or setting values by name (#318, #351): at most 20, short names, bounded values. */
+function isNamedValues(v: unknown): v is Record<string, string> {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    !Array.isArray(v) &&
+    Object.keys(v).length <= 20 &&
+    Object.entries(v).every(([k, x]) => k.length > 0 && k.length <= 50 && isText(4000)(x))
+  );
+}
+
+/** A new bridge (#318): one of the apps, a name, its tokens and settings by name and the allowed user ids. */
 function isNewBridge(v: unknown): v is NewBridge {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
   const b = v as Record<string, unknown>;
   return (
-    (b.kind === "slack" || b.kind === "telegram" || b.kind === "discord" || b.kind === "teams") &&
+    typeof b.kind === "string" &&
+    (BRIDGE_KINDS as readonly string[]).includes(b.kind) &&
     isText(100)(b.name) &&
-    typeof b.secrets === "object" &&
-    b.secrets !== null &&
-    !Array.isArray(b.secrets) &&
-    Object.keys(b.secrets).length <= 10 &&
-    Object.entries(b.secrets).every(([k, x]) => k.length > 0 && k.length <= 50 && isText(4000)(x)) &&
+    isNamedValues(b.secrets) &&
+    optional(isNamedValues)(b.config) &&
     optional(isUserIds)(b.allow) &&
-    Object.keys(b).every((k) => ["kind", "name", "secrets", "allow"].includes(k))
+    Object.keys(b).every((k) => ["kind", "name", "secrets", "config", "allow"].includes(k))
   );
 }
 

@@ -11,14 +11,7 @@ import { BotRegistry } from "../src/bots.ts";
 import { BridgeAuthError, BridgeError, RetryAfterError } from "../src/bridges/adapter.ts";
 import { BridgeManager, type BridgeSink, type Delivery } from "../src/bridges/manager.ts";
 import { BridgeStore } from "../src/bridges/store.ts";
-import {
-  NEEDS_PUBLIC_URL,
-  TeamsHub,
-  teamsEndpoint,
-  teamsFactory,
-  toActivity,
-  toInbound,
-} from "../src/bridges/teams.ts";
+import { NEEDS_PUBLIC_URL, teamsEndpoint, teamsFactory, toActivity, toInbound } from "../src/bridges/teams.ts";
 import { LocalFolderComputers } from "../src/computer.ts";
 import { Gateway } from "../src/gateway.ts";
 import { createHttpServer } from "../src/http.ts";
@@ -62,18 +55,28 @@ async function withFake(run: (fake: FakeBotFramework) => Promise<void>): Promise
   }
 }
 
-function factory(fake: FakeBotFramework, hub = new TeamsHub(), publicUrl: string | undefined = PUBLIC) {
-  return teamsFactory({ hub, publicUrl, openIdUrl: fake.openIdUrl, tokenUrl: fake.tokenUrl });
+function factory(fake: FakeBotFramework, publicUrl: string | undefined = PUBLIC) {
+  return teamsFactory({ publicUrl, openIdUrl: fake.openIdUrl, tokenUrl: fake.tokenUrl });
 }
 
-/** A running adapter registered on `hub`, with the events it hands the core. */
+/** A running adapter, with the events it hands the core and `hub.receive` posting an activity to its webhook. */
 async function running(fake: FakeBotFramework) {
-  const hub = new TeamsHub();
-  const a = factory(fake, hub).create(BRIDGE, TEAMS_SECRETS);
+  const a = factory(fake).create(BRIDGE, TEAMS_SECRETS);
   const ctl = new AbortController();
   const events: BridgeEvent[] = [];
   const done = a.connect(ctl.signal, (e) => events.push(e));
   await waitFor(() => events.some((e) => e.kind === "ready"), "ready");
+  const hub = {
+    receive: (_id: string, authorization: string | undefined, activity: unknown) => {
+      assert.ok(a.webhook);
+      return a.webhook({
+        method: "POST",
+        headers: authorization ? { authorization } : {},
+        query: {},
+        body: Buffer.from(JSON.stringify(activity)),
+      });
+    },
+  };
   return { a, hub, ctl, events, done };
 }
 
@@ -82,7 +85,7 @@ test("check needs an https public URL and the app's credentials", async () => {
     const signal = AbortSignal.timeout(2000);
     for (const url of ["", "http://bots.example.test", "not a url"]) {
       await assert.rejects(
-        factory(fake, new TeamsHub(), url).check(TEAMS_SECRETS, signal),
+        factory(fake, url).check(TEAMS_SECRETS, signal),
         (err: unknown) => err instanceof BridgeError && err.message === NEEDS_PUBLIC_URL,
       );
     }
@@ -95,7 +98,7 @@ test("check needs an https public URL and the app's credentials", async () => {
 
 test("without an https public URL the bridge doesn't start and says why", async () => {
   await withFake(async (fake) => {
-    const a = factory(fake, new TeamsHub(), "http://bots.example.test").create(BRIDGE, TEAMS_SECRETS);
+    const a = factory(fake, "http://bots.example.test").create(BRIDGE, TEAMS_SECRETS);
     await assert.rejects(
       a.connect(AbortSignal.timeout(2000), () => {}),
       (err: unknown) => err instanceof BridgeAuthError && /GATEWAY_PUBLIC_URL/.test(err.message),
@@ -145,8 +148,6 @@ test("a signed activity reaches the core; bad tokens are refused with 401 before
     assert.equal(events.filter((e) => e.kind === "message").length, 1);
     // Keys are cached: an unknown kid doesn't refetch more than once a minute.
     assert.equal(fake.keyFetches, 1);
-    // Nothing is running for another bridge id.
-    assert.equal((await hub.receive("t2", `Bearer ${fake.jwt()}`, act)).status, 503);
     ctl.abort();
     await done;
     assert.equal((await hub.receive("t1", `Bearer ${fake.jwt()}`, act)).status, 503, "unregistered on abort");
@@ -284,13 +285,12 @@ test("channel threads, edits, deletes and files map both ways; a 429 is RetryAft
   });
 });
 
-test("POST /bridges/:id/teams/messages needs no gateway token, only the Bot Framework JWT", async () => {
+test("POST /bridges/:id/teams/messages (and /teams/webhook) needs no gateway token, only the Bot Framework JWT", async () => {
   const dir = mkdtempSync(join(tmpdir(), "teams-http-"));
   const fake = new FakeBotFramework();
   await fake.start();
   let server: Server | undefined;
   const store = new BridgeStore(dir, new MemorySecretStore());
-  const hub = new TeamsHub();
   const delivered: Delivery[] = [];
   const sink: BridgeSink = {
     visibleBots: () => [{ id: "nova", name: "Nova" }],
@@ -298,7 +298,7 @@ test("POST /bridges/:id/teams/messages needs no gateway token, only the Bot Fram
       delivered.push(d);
     },
   };
-  const manager = new BridgeManager({ store, factories: [factory(fake, hub)], sink });
+  const manager = new BridgeManager({ store, factories: [factory(fake)], sink });
   try {
     const bridge = store.create(
       { kind: "teams", name: "Teams", secrets: TEAMS_SECRETS, allow: ["aad-ada"] },
@@ -323,21 +323,27 @@ test("POST /bridges/:id/teams/messages needs no gateway token, only the Bot Fram
       providers,
       credentials,
       token: "launch-token",
-      bridges: { manager, store, teams: hub },
+      bridges: { manager, store },
     });
     await new Promise<void>((r) => server?.listen(0, "127.0.0.1", r));
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/bridges/${bridge.id}/teams/messages`;
-    const post = (auth: string) =>
-      fetch(url, {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/bridges`;
+    const url = `${base}/${bridge.id}/teams/messages`;
+    const post = (auth: string, to = url, id = "act-1") =>
+      fetch(to, {
         method: "POST",
         headers: { authorization: auth, "content-type": "application/json" },
-        body: JSON.stringify(fake.activity()),
+        body: JSON.stringify(fake.activity({ id })),
       });
     assert.equal((await post("Bearer launch-token")).status, 401, "the gateway token isn't a Bot Framework token");
     assert.equal((await post(`Bearer ${fake.jwt()}`)).status, 200);
     await waitFor(() => delivered.length === 1, "delivery");
     assert.equal(delivered[0]?.target.botId, "nova");
     assert.equal(delivered[0]?.event.text, "hello");
+    // The shared webhook route (#351) reaches the same adapter.
+    assert.equal((await post(`Bearer ${fake.jwt()}`, `${base}/${bridge.id}/teams/webhook`, "act-2")).status, 200);
+    await waitFor(() => delivered.length === 2, "delivery through the shared route");
+    assert.equal((await post(`Bearer ${fake.jwt()}`, `${base}/nope/teams/webhook`)).status, 404, "no such bridge");
+    assert.equal((await post(`Bearer ${fake.jwt()}`, `${base}/${bridge.id}/slack/webhook`)).status, 404, "wrong app");
     // Other bridge routes still need the gateway token.
     const list = await fetch(url.replace(/\/[^/]+\/teams\/messages$/, ""));
     assert.equal(list.status, 401);
