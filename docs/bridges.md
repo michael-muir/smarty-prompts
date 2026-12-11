@@ -112,8 +112,11 @@ signing keys) and drops anything else.
 
 ## Linking chats
 
-In **Settings › Bridges**, press **Manage** on a bridge. Under **Chats**, type the chat ID, an optional name, pick
-the bot and press **Link**. Linking a chat that is already linked moves it to the bot you pick. **Unlink** stops
+In **Settings › Bridges**, press **Manage** on a bridge. Under **Chats**, pick the bot in **Link chats to**. The
+easy way: have someone on the allow list write to the bot in the chat (it answers that the chat isn't linked yet),
+then open **Manage** again; the chat is listed under **Recent chats**, and **Link** links it. The list lives in the
+gateway's memory, so it starts empty after a restart. You can also type the chat ID and an optional name and press
+**Link**. Linking a chat that is already linked moves it to the bot you pick. **Unlink** stops
 the bot answering there; the chat then gets the "not linked" reply.
 
 ## Troubleshooting

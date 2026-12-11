@@ -411,9 +411,11 @@ function BridgeDetails({
         )}
         {bots.length > 0 && (
           <div className="bridge-inline">
+            <label className="bridge-subtitle" htmlFor={`${uid}-bot`}>
+              Link chats to
+            </label>
             <Select
               id={`${uid}-bot`}
-              label="Bot that answers"
               value={botId}
               options={bots.map((b) => ({ value: b.id, label: b.name }))}
               onChange={setBotId}
