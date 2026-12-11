@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { BridgeAuthError, BridgeError, RetryAfterError } from "../src/bridges/adapter.ts";
 import { BridgeManager, type Delivery } from "../src/bridges/manager.ts";
-import { escapeSlack, SlackAdapter, slackFactory, slackInbound } from "../src/bridges/slack.ts";
+import { SlackAdapter, slackFactory, slackInbound } from "../src/bridges/slack.ts";
 import { BridgeStore } from "../src/bridges/store.ts";
 import { MemorySecretStore } from "../src/secrets.ts";
 import type { BridgeEvent } from "../src/types.ts";
@@ -260,7 +260,27 @@ test("send posts escaped text in its thread with Block Kit buttons; edit replace
 
     await adapter.send("C1", { text: "plain" }, signal);
     assert.equal(slack.calls.at(-1)?.params.blocks, undefined, "no blocks without buttons");
-    assert.equal(escapeSlack("a<b>&c"), "a&lt;b&gt;&amp;c");
+  });
+});
+
+test("markup: replies go out as mrkdwn and what people write comes in as Markdown", async () => {
+  await withSlack(async (slack) => {
+    const adapter = new SlackAdapter(SECRETS, { apiBase: slack.apiBase });
+    await adapter.send("C1", { text: "**Done** see [docs](https://x.test) & `a<b`" }, new AbortController().signal);
+    assert.equal(slack.calls.at(-1)?.params.text, "*Done* see <https://x.test|docs> &amp; `a<b`");
+  });
+  const [m] = slackInbound("events_api", {
+    event: { type: "message", channel: "C1", user: "U1", ts: "1.0", text: "see <https://x.test|docs> &amp; a &lt; b" },
+  });
+  assert.equal(m?.kind === "message" ? m.text : "", "see [docs](https://x.test) & a < b");
+});
+
+test("download fetches an inbound file through files.info with the bot token", async () => {
+  await withSlack(async (slack) => {
+    const adapter = new SlackAdapter(SECRETS, { apiBase: slack.apiBase });
+    const bytes = await adapter.download({ id: "F9", name: "a.txt", size: 13 }, new AbortController().signal);
+    assert.equal(Buffer.from(bytes).toString(), "contents of F9");
+    assert.equal(slack.calls.at(-1)?.method, "files.info");
   });
 });
 

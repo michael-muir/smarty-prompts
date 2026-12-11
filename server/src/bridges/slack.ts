@@ -1,8 +1,9 @@
 // Slack bridge adapter (#322): Socket Mode over Node's WebSocket for events, the Web API over fetch for replies.
 import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
-import type { Bridge, BridgeEvent, BridgeInput, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
+import type { Bridge, BridgeEvent, BridgeFile, BridgeInput, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
+import { fromApp, toMarkup } from "./markup.ts";
 
 export const SLACK_API = "https://slack.com/api";
 
@@ -48,14 +49,9 @@ const tsMs = (ts: string | undefined): number => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : Date.now();
 };
 
-/** Slack treats &, < and > as control characters in message text; everything else passes through. */
-export function escapeSlack(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 /** Block Kit for a message with buttons: the text in sections, then one row of buttons. */
 export function slackBlocks(message: OutMessage): Json[] {
-  const text = escapeSlack(message.text);
+  const text = toMarkup("slack", message.text);
   const blocks: Json[] = [];
   for (let i = 0; i < text.length && blocks.length < MAX_SECTIONS; i += SECTION_CHARS) {
     blocks.push({ type: "section", text: { type: "mrkdwn", text: text.slice(i, i + SECTION_CHARS) } });
@@ -98,7 +94,7 @@ export function slackInbound(envelopeType: string, payload: Json): BridgeInput[]
           messageId: ts,
           chatId,
           userId,
-          text: typeof m.text === "string" ? m.text : "",
+          text: fromApp("slack", typeof m.text === "string" ? m.text : ""),
           at: tsMs(editTs),
         },
       ];
@@ -137,7 +133,7 @@ export function slackInbound(envelopeType: string, payload: Json): BridgeInput[]
         id: ts,
         chatId,
         userId,
-        text: typeof e.text === "string" ? e.text : "",
+        text: fromApp("slack", typeof e.text === "string" ? e.text : ""),
         ...(files.length > 0 ? { files } : {}),
         ...(thread ? { replyThread: thread } : {}),
         at: tsMs(ts),
@@ -277,7 +273,7 @@ export class SlackAdapter implements BridgeAdapter {
       this.botToken,
       {
         channel: chatId,
-        text: escapeSlack(message.text),
+        text: toMarkup("slack", message.text),
         thread_ts: message.replyThread,
         blocks: message.buttons?.length ? slackBlocks(message) : undefined,
       },
@@ -297,12 +293,23 @@ export class SlackAdapter implements BridgeAdapter {
       {
         channel: ref.chatId,
         ts: ref.id,
-        text: escapeSlack(message.text),
+        text: toMarkup("slack", message.text),
         // An empty list takes the buttons away once the approval is answered.
         blocks: message.buttons?.length ? slackBlocks(message) : [],
       },
       signal,
     );
+  }
+
+  /** Fetches a file someone sent: its private download address comes from files.info, read with the bot token. */
+  async download(file: BridgeFile, signal: AbortSignal): Promise<Uint8Array> {
+    const info = rec((await slackCall(this.opts, "files.info", this.botToken, { file: file.id }, signal)).file);
+    const url = str(info.url_private_download) ?? str(info.url_private);
+    if (!url) throw new BridgeError(`Slack didn't give a download address for ${file.name}.`);
+    const res = await this.opts.fetch(url, { headers: { authorization: `Bearer ${this.botToken}` }, signal });
+    if (res.status === 429) throw new RetryAfterError(retryAfterMs(res.headers.get("retry-after")));
+    if (!res.ok) throw new BridgeError(`Slack didn't hand over ${file.name} (${res.status}).`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   /** Refuses the whole message before posting anything when a file is missing or too big. */

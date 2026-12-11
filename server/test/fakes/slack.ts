@@ -104,6 +104,12 @@ export async function startFakeSlack(): Promise<FakeSlack> {
         res.writeHead(200);
         return res.end("OK");
       }
+      const download = /^\/download\/(\w+)$/.exec(path);
+      if (download?.[1]) {
+        const ok = req.headers.authorization === `Bearer ${BOT_TOKEN}`;
+        res.writeHead(ok ? 200 : 403);
+        return res.end(ok ? `contents of ${download[1]}` : "");
+      }
       const method = path.replace(/^\/api\//, "");
       const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
       const params = Object.fromEntries(new URLSearchParams(body.toString()));
@@ -127,6 +133,11 @@ export async function startFakeSlack(): Promise<FakeSlack> {
         case "files.getUploadURLExternal":
           files += 1;
           return json(res, 200, { ok: true, upload_url: `${url}/upload/F${files}`, file_id: `F${files}` });
+        case "files.info":
+          return json(res, 200, {
+            ok: true,
+            file: { id: params.file, url_private_download: `${url}/download/${params.file}` },
+          });
         case "files.completeUploadExternal":
           return json(res, 200, { ok: true });
         default:
