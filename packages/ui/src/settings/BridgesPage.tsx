@@ -1,5 +1,5 @@
 // Settings › Bridges (issue 326): the Slack, Telegram, Discord and Teams bridges, each with its status, Check, Remove
-// and details (who may talk to it, which chats go to which bot), and Add bridge.
+// and details (who may talk to it, which chats go to which bot, picked from recent chats, issue 344), and Add bridge.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PublicBot, PublicBridge } from "../../../contracts/src/index.ts";
 import { BridgeDialog } from "../bridges/BridgeDialog.tsx";
@@ -8,6 +8,8 @@ import {
   GUIDE_NOTE,
   linkText,
   parseUserIds,
+  recentChatLine,
+  recentChatName,
   showsBridgeShare,
   statusTone,
   USER_ID_HINT,
@@ -177,7 +179,11 @@ export function BridgesPage({
                       aria-expanded={open === b.id}
                       aria-controls={open === b.id ? detailsId : undefined}
                       aria-label={`Manage ${b.name}`}
-                      onClick={() => setOpen(open === b.id ? undefined : b.id)}
+                      onClick={() => {
+                        // Fresh on open: chats people wrote in since the page loaded show up to link.
+                        if (open !== b.id) void reload();
+                        setOpen(open === b.id ? undefined : b.id);
+                      }}
                     >
                       Manage
                     </button>
@@ -208,6 +214,7 @@ export function BridgesPage({
                       id={detailsId}
                       bridge={b}
                       bots={bots}
+                      now={now}
                       onChanged={replace}
                       onShare={onShare && showsBridgeShare(b, team) ? share : undefined}
                     />
@@ -258,12 +265,14 @@ function BridgeDetails({
   id,
   bridge,
   bots,
+  now,
   onChanged,
   onShare,
 }: {
   id: string;
   bridge: PublicBridge;
   bots: readonly PublicBot[];
+  now(): number;
   onChanged(b: PublicBridge): void;
   onShare?(id: string, shared: boolean): Promise<PublicBridge>;
 }) {
@@ -302,21 +311,22 @@ function BridgeDetails({
     }
   };
 
+  const linkChat = (chat: string, name: string) =>
+    run(() => call("linkBridgeChat", bridge.id, chat, { botId, ...(name !== "" ? { chatName: name } : {}) }));
+
   const link = async () => {
     const chat = chatId.trim();
     if (chat === "" || botId === "") {
       setProblem(chat === "" ? "Type the chat's ID." : "Pick a bot.");
       return;
     }
-    const name = chatName.trim();
-    const ok = await run(() =>
-      call("linkBridgeChat", bridge.id, chat, { botId, ...(name !== "" ? { chatName: name } : {}) }),
-    );
-    if (ok) {
+    if (await linkChat(chat, chatName.trim())) {
       setChatId("");
       setChatName("");
     }
   };
+
+  const recent = bridge.recentChats ?? [];
 
   return (
     <div id={id} className="bridge-details">
@@ -399,6 +409,48 @@ function BridgeDetails({
             ))}
           </ul>
         )}
+        {bots.length > 0 && (
+          <div className="bridge-inline">
+            <label className="bridge-subtitle" htmlFor={`${uid}-bot`}>
+              Link chats to
+            </label>
+            <Select
+              id={`${uid}-bot`}
+              value={botId}
+              options={bots.map((b) => ({ value: b.id, label: b.name }))}
+              onChange={setBotId}
+            />
+          </div>
+        )}
+        {recent.length > 0 && (
+          <>
+            <span className="bridge-subtitle" id={`${uid}-recent`}>
+              Recent chats
+            </span>
+            <ul className="bridge-links bridge-recent" aria-labelledby={`${uid}-recent`}>
+              {recent.map((c) => (
+                <li key={c.chatId} className="bridge-link">
+                  <span className="bridge-recent-text">
+                    <span className="bridge-link-text">{recentChatName(c)}</span>
+                    <span className="bridge-recent-meta">
+                      <span className="connector-mono">{c.chatId}</span> · {recentChatLine(c, now())}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    aria-label={`Link ${recentChatName(c)}`}
+                    disabled={busy || botId === ""}
+                    onClick={() => void linkChat(c.chatId, c.chatName ?? "")}
+                  >
+                    Link
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <span className="bridge-subtitle">{recent.length > 0 ? "Or type a chat ID" : "Link a chat by its ID"}</span>
         <div className="bridge-inline">
           <input
             className="connector-input connector-mono"
@@ -417,20 +469,16 @@ function BridgeDetails({
             autoComplete="off"
             onChange={(e) => setChatName(e.target.value)}
           />
-          {bots.length > 0 && (
-            <Select
-              id={`${uid}-bot`}
-              label="Bot that answers"
-              value={botId}
-              options={bots.map((b) => ({ value: b.id, label: b.name }))}
-              onChange={setBotId}
-            />
-          )}
           <button type="button" className="button secondary small" disabled={busy} onClick={() => void link()}>
             Link
           </button>
         </div>
-        <span className="connector-hint">Linking a chat that's already linked moves it to the bot you pick.</span>
+        <span className="connector-hint">
+          {recent.length > 0
+            ? "Chats show up here when an allowed person writes in one that isn't linked. "
+            : "Write to the bot from the chat and it shows up here to pick. "}
+          Linking a chat that's already linked moves it to the bot you pick.
+        </span>
       </fieldset>
 
       {onShare && (

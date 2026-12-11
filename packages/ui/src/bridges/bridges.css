@@ -119,6 +119,27 @@
   white-space: nowrap;
 }
 
+.bridge-subtitle {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Recent unlinked chats (#344): the name over its id and when someone last wrote there. */
+.bridge-recent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.bridge-recent-meta {
+  overflow: hidden;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bridge-inline {
   display: flex;
   flex-wrap: wrap;

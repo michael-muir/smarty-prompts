@@ -12,6 +12,8 @@ import {
   emptyBridge,
   linkText,
   parseUserIds,
+  recentChatLine,
+  recentChatName,
   SECRET_FIELDS,
   showsBridgeShare,
   statusTone,
@@ -135,6 +137,18 @@ test("link lines name the chat and the bot", () => {
   const name = (id: string) => (id === "nova" ? "Nova" : "?");
   assert.equal(linkText({ chatId: "C1", chatName: "#general", botId: "nova" }, name), "#general (C1) → Nova");
   assert.equal(linkText({ chatId: "C1", botId: "nova" }, name), "C1 → Nova");
+});
+
+test("a recent chat shows its name, else who wrote there, and when (issue 344)", () => {
+  const named = { chatId: "-100", chatName: "Design team", userName: "ana", lastSeen: NOW - 5 * 60_000 };
+  assert.equal(recentChatName(named), "Design team");
+  assert.equal(recentChatLine(named, NOW), "ana · 5 min ago");
+  const dm = { chatId: "42", userName: "bo", lastSeen: NOW - 10_000 };
+  assert.equal(recentChatName(dm), "Chat with bo");
+  assert.equal(recentChatLine(dm, NOW), "just now");
+  assert.equal(recentChatName({ chatId: "C9", lastSeen: NOW }), "C9");
+  assert.equal(recentChatLine({ chatId: "C9", lastSeen: NOW - 2 * 3_600_000 }, NOW), "2 hours ago");
+  assert.equal(recentChatLine({ chatId: "C9", lastSeen: NOW - 25 * 3_600_000 }, NOW), "1 day ago");
 });
 
 test("a bot's chat header lists each app it is bridged to once, in the apps' order", () => {

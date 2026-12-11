@@ -1,7 +1,7 @@
 // The /bridges routes (#318, #319): list, add (credentials checked first), check, change, share, remove, link chats
 // to bots, and claim a platform user as yourself. Only the owner changes a bridge. No answer holds a token.
 import { canAdmin, canSee, type Person } from "../auth/access.ts";
-import { BRIDGE_KINDS, type BridgeKind, type NewBridge } from "../types.ts";
+import { BRIDGE_KINDS, type Bridge, type BridgeKind, type NewBridge, type PublicBridge } from "../types.ts";
 import { BridgeAuthError, BridgeError } from "./adapter.ts";
 import type { BridgeManager } from "./manager.ts";
 import { type BridgeStore, BridgeStoreError } from "./store.ts";
@@ -30,6 +30,8 @@ export interface BridgeCaller {
  *   DELETE /bridges/:id                      -> 204, with its tokens (owner only)
  *   PUT    /bridges/:id/links/:chatId        {botId, threadId?, chatName?} -> the bridge
  *   DELETE /bridges/:id/links/:chatId        -> the bridge
+ *
+ * Each bridge's owner also gets `recentChats`, the unlinked chats allowed people wrote in (#344), to link from.
  */
 export async function bridgeRoute(
   m: BridgeManager,
@@ -40,6 +42,13 @@ export async function bridgeRoute(
   body: unknown,
   signal: AbortSignal,
 ): Promise<RouteAnswer> {
+  // Who wrote in which unlinked chat is for the owner, who links chats; others see the bridge without it.
+  const view = (b: Bridge): PublicBridge => {
+    const v = m.view(b);
+    if (canAdmin(who.person, b)) return v;
+    const { recentChats: _owner, ...others } = v;
+    return others;
+  };
   try {
     if (rest.length === 0 && method === "GET") {
       return {
@@ -47,13 +56,13 @@ export async function bridgeRoute(
         body: store
           .list()
           .filter((b) => canSee(who.person, b))
-          .map((b) => m.view(b)),
+          .map(view),
       };
     }
     if (rest.length === 0 && method === "POST") {
       const input = readNewBridge(body);
       if (typeof input === "string") return bad(input);
-      return { status: 201, body: m.view(await m.add(input, who.ownerId, signal)) };
+      return { status: 201, body: view(await m.add(input, who.ownerId, signal)) };
     }
     const bridge = rest[0] ? store.get(rest[0]) : undefined;
     if (!bridge || !canSee(who.person, bridge)) return { status: 404, body: { error: "There's no such bridge." } };
@@ -71,12 +80,12 @@ export async function bridgeRoute(
         const claimed = bridge.people?.[userId];
         if (claimed !== undefined && claimed !== who.person.id)
           return { status: 409, body: { error: "Someone else already said that user is them. Ask the owner." } };
-        return { status: 200, body: m.view(store.claim(bridge.id, userId, who.person.id)) };
+        return { status: 200, body: view(store.claim(bridge.id, userId, who.person.id)) };
       }
       if (method === "DELETE") {
         const mine = who.person.kind === "person" && bridge.people?.[userId] === who.person.id;
         if (!mine && !canAdmin(who.person, bridge)) return forbidden();
-        return { status: 200, body: m.view(store.unclaim(bridge.id, userId)) };
+        return { status: 200, body: view(store.unclaim(bridge.id, userId)) };
       }
     }
     // FR-MSG-8: only the owner changes a bridge, even a shared one.
@@ -94,17 +103,17 @@ export async function bridgeRoute(
         ...(allow ? { allow } : {}),
         ...(visibility ? { visibility } : {}),
       };
-      return { status: 200, body: m.view(store.update(bridge.id, change)) };
+      return { status: 200, body: view(store.update(bridge.id, change)) };
     }
     if (rest.length === 2 && rest[1] === "check" && method === "POST") {
       const b = obj(body) ?? {};
       const secrets = b.secrets === undefined ? undefined : record(b.secrets);
       if (secrets === null) return bad("secrets must be an object of strings.");
-      return { status: 200, body: m.view(await m.check(bridge.id, signal, secrets)) };
+      return { status: 200, body: view(await m.check(bridge.id, signal, secrets)) };
     }
     if (rest.length === 3 && rest[1] === "links") {
       const chatId = rest[2] ?? "";
-      if (method === "DELETE") return { status: 200, body: m.view(store.unlink(bridge.id, chatId)) };
+      if (method === "DELETE") return { status: 200, body: view(store.unlink(bridge.id, chatId)) };
       if (method === "PUT") {
         const b = obj(body);
         if (!b || typeof b.botId !== "string") return bad("botId must be a string.");
@@ -117,7 +126,7 @@ export async function bridgeRoute(
           ...(typeof b.threadId === "string" ? { threadId: b.threadId } : {}),
           ...(typeof b.chatName === "string" ? { chatName: b.chatName } : {}),
         });
-        return { status: 200, body: m.view(linked) };
+        return { status: 200, body: view(linked) };
       }
     }
     return { status: 404, body: { error: "Not found" } };
