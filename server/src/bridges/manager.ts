@@ -168,11 +168,26 @@ export class BridgeManager {
   }
 
   /** The kinds of app this gateway can bridge, with their add form's fields (#351). */
+  /** A link QR code as a data: URL (#357), or undefined when this gateway's app of that kind can't make one. */
+  async linkQr(kind: string, config: Record<string, string>, signal: AbortSignal): Promise<string | undefined> {
+    const f = this.factories.get(kind);
+    if (!f?.linkQr) return undefined;
+    const png = await f.linkQr(config, signal);
+    return `data:image/png;base64,${Buffer.from(png).toString("base64")}`;
+  }
+
   apps(): BridgeApp[] {
+    // The app posts to the gateway, so without a public https address it can't reach it (#357).
+    const reachable = this.publicUrl?.startsWith("https://") === true;
     return [...this.factories.values()].map((f) => ({
       kind: f.kind,
       fields: fieldsOf(f),
       webhook: f.webhook === true,
+      ...(f.webhook && !reachable
+        ? {
+            unavailable: `${LABELS[f.kind]} needs this gateway reachable over HTTPS: set GATEWAY_PUBLIC_URL to an https:// address.`,
+          }
+        : {}),
     }));
   }
 

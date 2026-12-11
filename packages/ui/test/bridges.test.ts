@@ -2,22 +2,32 @@
 // allow list's parsing, link lines and where a bot is bridged.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { PublicBridge } from "../../contracts/src/index.ts";
+import type { BridgeApp, PublicBridge } from "../../contracts/src/index.ts";
 import {
+  APP_NOTES,
   BRIDGE_APPS,
   bridgedApps,
   bridgeLine,
   bridgeProblems,
   bridgeToNew,
+  ENCRYPTED_CHAT,
   emptyBridge,
+  fieldsFor,
   linkText,
+  newVerifyToken,
+  offeredApps,
   parseUserIds,
   recentChatLine,
   recentChatName,
   SECRET_FIELDS,
+  SIGNAL_LINK_STEPS,
   showsBridgeShare,
+  signalConfig,
   statusTone,
   TEAMS_NOTE,
+  USER_ID_HINT,
+  VERIFY_TOKEN,
+  WEBHOOK_HINT,
 } from "../src/bridges/bridge-view.ts";
 
 const NOW = 1_000_000;
@@ -175,4 +185,155 @@ test("the share switch shows only to the bridge's owner, on a team with someone 
   assert.equal(showsBridgeShare(mine, { me: mia, people, invites: [] }), true);
   assert.equal(showsBridgeShare(mine, { me: cy, people, invites: [] }), false, "an admin isn't the owner");
   assert.equal(showsBridgeShare(bridge({ ownerId: null }), { me: mia, people, invites: [] }), false);
+});
+
+const APPS: BridgeApp[] = [
+  { kind: "slack", fields: [{ name: "botToken", label: "botToken", secret: true, required: true }], webhook: false },
+  {
+    kind: "whatsapp",
+    webhook: true,
+    fields: [
+      { name: "phoneNumberId", label: "Phone number ID", secret: false, required: true },
+      { name: "accessToken", label: "Access token", secret: true, required: true },
+      { name: "appSecret", label: "App secret", secret: true, required: true },
+      { name: VERIFY_TOKEN, label: "Verify token", secret: true, required: true },
+      { name: "template", label: "Template name", secret: false, required: false, hint: "Approved in Meta." },
+      { name: "language", label: "Template language", secret: false, required: false, default: "en_US" },
+    ],
+  },
+  {
+    kind: "matrix",
+    webhook: false,
+    fields: [
+      { name: "homeserver", label: "Homeserver URL", secret: false, required: true },
+      { name: "accessToken", label: "Access token", secret: true, required: true },
+    ],
+  },
+  {
+    kind: "signal",
+    webhook: false,
+    fields: [
+      { name: "serverUrl", label: "Server URL", secret: false, required: true, default: "http://signal-cli:8080" },
+      { name: "number", label: "Phone number", secret: false, required: true },
+    ],
+  },
+];
+
+test("fields come from the gateway for the new apps; the Phase 10 apps keep their own (#357)", () => {
+  assert.deepEqual(
+    fieldsFor("matrix", APPS).map((f) => [f.name, f.secret, f.required]),
+    [
+      ["homeserver", false, true],
+      ["accessToken", true, true],
+    ],
+  );
+  // Slack's hand-written labels win over the gateway's bare secret names.
+  assert.equal(fieldsFor("slack", APPS)[0]?.label, "Bot token");
+  assert.equal(fieldsFor("slack", APPS).length, 2);
+  // An app the gateway didn't list has no fields.
+  assert.deepEqual(fieldsFor("signal", undefined), []);
+  const wa = fieldsFor("whatsapp", APPS);
+  assert.equal(wa.find((f) => f.name === "template")?.hint, "Approved in Meta.");
+  assert.equal(wa.find((f) => f.name === "language")?.placeholder, "en_US");
+});
+
+test("secret fields are masked, plain ones shown; the verify token is shown to copy (#357)", () => {
+  const masked = Object.fromEntries(fieldsFor("whatsapp", APPS).map((f) => [f.name, f.masked]));
+  assert.deepEqual(masked, {
+    phoneNumberId: false,
+    accessToken: true,
+    appSecret: true,
+    [VERIFY_TOKEN]: false,
+    template: false,
+    language: false,
+  });
+  // Teams' IDs are secrets the adapter asks for, shown as typed.
+  assert.deepEqual(
+    fieldsFor("teams", undefined).map((f) => [f.secret, f.masked]),
+    [
+      [true, false],
+      [true, true],
+      [true, false],
+    ],
+  );
+});
+
+test("a verify token is 32 fresh hex characters", () => {
+  const a = newVerifyToken();
+  assert.match(a, /^[0-9a-f]{32}$/);
+  assert.notEqual(a, newVerifyToken());
+});
+
+test("Add sends secrets as secrets and plain settings as config; defaults are left to the gateway (#357)", () => {
+  const fields = fieldsFor("whatsapp", APPS);
+  const form = {
+    kind: "whatsapp" as const,
+    name: "Shop",
+    secrets: {
+      phoneNumberId: " 1055 ",
+      accessToken: "EAAG",
+      appSecret: "s3",
+      [VERIFY_TOKEN]: "abc",
+      template: "",
+      language: "",
+    },
+    allow: "+447700900123",
+  };
+  assert.deepEqual(bridgeProblems(form, fields), {});
+  assert.deepEqual(bridgeToNew(form, fields), {
+    kind: "whatsapp",
+    name: "Shop",
+    secrets: { accessToken: "EAAG", appSecret: "s3", [VERIFY_TOKEN]: "abc" },
+    config: { phoneNumberId: "1055" },
+    allow: ["+447700900123"],
+  });
+  const missing = bridgeProblems({ ...form, secrets: {} }, fields);
+  assert.equal(missing.phoneNumberId, "Fill in the phone number id.");
+  assert.equal(missing.accessToken, "Paste the access token.");
+  assert.equal(missing.language, undefined, "a field with a default needn't be filled");
+  // Signal's link step gets the plain settings typed so far, with defaults.
+  const signal = { kind: "signal" as const, name: "S", secrets: { number: " +447700900123 " }, allow: "" };
+  assert.deepEqual(signalConfig(signal, fieldsFor("signal", APPS)), {
+    serverUrl: "http://signal-cli:8080",
+    number: "+447700900123",
+  });
+  // Apps without plain settings send no config, as before.
+  assert.equal(
+    bridgeToNew({ kind: "telegram", name: "T", secrets: { botToken: "1:a" }, allow: "1" }).config,
+    undefined,
+  );
+});
+
+test("apps the gateway can't serve are offered but disabled with its reason; an old gateway offers the four", () => {
+  assert.deepEqual(
+    offeredApps(undefined),
+    BRIDGE_APPS.map((kind) => ({ kind })),
+  );
+  const reason = "WhatsApp needs this gateway reachable over HTTPS: set GATEWAY_PUBLIC_URL to an https:// address.";
+  const apps = APPS.map((a) => (a.kind === "whatsapp" ? { ...a, unavailable: reason } : a));
+  assert.deepEqual(offeredApps(apps), [
+    { kind: "slack" },
+    { kind: "whatsapp", unavailable: reason },
+    { kind: "matrix" },
+    { kind: "signal" },
+  ]);
+});
+
+test("the new apps' notes say their limits in plain words (FR-MSG2-8)", () => {
+  assert.match(APP_NOTES.whatsapp ?? "", /24 hours/);
+  assert.match(APP_NOTES.whatsapp ?? "", /template/);
+  assert.match(APP_NOTES.whatsapp ?? "", /verify token/);
+  assert.match(APP_NOTES.matrix ?? "", /unencrypted rooms only/i);
+  assert.match(APP_NOTES.signal ?? "", /no official bot API/);
+  assert.match(SIGNAL_LINK_STEPS, /Linked devices/);
+  assert.match(WEBHOOK_HINT.whatsapp ?? "", /messages/);
+  assert.match(USER_ID_HINT.whatsapp, /country code/);
+  assert.match(USER_ID_HINT.matrix, /@ada:matrix\.org/);
+  assert.match(USER_ID_HINT.signal, /country code/);
+});
+
+test("a bot bridged on a newer app lists it too", () => {
+  const list = [bridge({ kind: "matrix", links: [{ chatId: "!r:m", botId: "nova", linkedAt: 0 }] })];
+  assert.deepEqual(bridgedApps(list, "nova"), ["Matrix"]);
+  assert.equal(ENCRYPTED_CHAT, "Encrypted: not supported");
 });

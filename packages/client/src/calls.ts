@@ -79,6 +79,8 @@ export const CLIENT_CALLS: ClientCalls = {
   removeBridge: (c, [id]) => done(c.removeBridge(id)),
   linkBridgeChat: (c, [id, chatId, link]) => c.linkBridgeChat(id, chatId, link),
   unlinkBridgeChat: (c, [id, chatId]) => c.unlinkBridgeChat(id, chatId),
+  listBridgeApps: (c) => c.listBridgeApps(),
+  linkSignal: (c, [config]) => c.linkSignal(config),
   // Mailboxes (#280): passed on as they are; nothing here logs them.
   listMailboxes: (c) => c.listMailboxes(),
   addMailbox: (c, [input]) => c.addMailbox(input),

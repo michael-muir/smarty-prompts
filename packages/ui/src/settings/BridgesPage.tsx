@@ -5,6 +5,7 @@ import type { PublicBot, PublicBridge } from "../../../contracts/src/index.ts";
 import { BridgeDialog } from "../bridges/BridgeDialog.tsx";
 import {
   bridgeLine,
+  ENCRYPTED_CHAT,
   GUIDE_NOTE,
   linkText,
   parseUserIds,
@@ -13,6 +14,9 @@ import {
   showsBridgeShare,
   statusTone,
   USER_ID_HINT,
+  VERIFY_TOKEN,
+  WEBHOOK_HINT,
+  WEBHOOK_HINT_DEFAULT,
 } from "../bridges/bridge-view.ts";
 import "../bridges/bridges.css";
 import "../connectors/connectors.css";
@@ -113,8 +117,8 @@ export function BridgesPage({
   return (
     <>
       <p className="settings-note connectors-intro">
-        Talk to your bots from Slack, Telegram, Discord or Microsoft Teams. Only the people you allow can reach them,
-        and each chat goes to the bot you link it to. {GUIDE_NOTE}
+        Talk to your bots from Slack, Telegram, Discord, Microsoft Teams, WhatsApp, Matrix or Signal. Only the people
+        you allow can reach them, and each chat goes to the bot you link it to. {GUIDE_NOTE}
       </p>
       {error && (
         <p className="settings-note connectors-intro" data-tone="error" role="alert">
@@ -162,6 +166,11 @@ export function BridgesPage({
                       <span className="bridge-dot" data-tone={tone} aria-hidden="true" />
                       {bridgeLine(b, now())}
                     </span>
+                    {b.status.notice && (
+                      <span className="settings-description bridge-notice" data-tone="attention">
+                        {b.status.notice}
+                      </span>
+                    )}
                     {status?.id === b.id && (
                       <span
                         className="settings-description bridge-status"
@@ -283,6 +292,7 @@ function BridgeDetails({
   const [chatId, setChatId] = useState("");
   const [chatName, setChatName] = useState("");
   const [botId, setBotId] = useState(bots[0]?.id ?? "");
+  const [copied, setCopied] = useState<string>();
   const personInput = useRef<HTMLInputElement>(null);
   const botName = (botId: string) => bots.find((b) => b.id === botId)?.name ?? "a bot you can't see";
 
@@ -328,8 +338,62 @@ function BridgeDetails({
 
   const recent = bridge.recentChats ?? [];
 
+  const copy = async (what: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+    } catch (err) {
+      setProblem(`Couldn't copy: ${message(err)}`);
+    }
+  };
+  const verifyToken = bridge.config?.[VERIFY_TOKEN];
+
   return (
     <div id={id} className="bridge-details">
+      {bridge.webhookUrl && (
+        // Apps that post to the gateway (#351): the address to paste into the app's settings.
+        <fieldset className="bridge-section">
+          <legend className="bridge-section-title">Webhook</legend>
+          <div className="bridge-inline">
+            <input
+              className="connector-input connector-mono"
+              value={bridge.webhookUrl}
+              readOnly
+              aria-label="Webhook URL"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="button secondary small"
+              aria-label="Copy the webhook URL"
+              onClick={() => void copy("url", bridge.webhookUrl ?? "")}
+            >
+              {copied === "url" ? "Copied" : "Copy"}
+            </button>
+          </div>
+          {verifyToken && (
+            <div className="bridge-inline">
+              <input
+                className="connector-input connector-mono"
+                value={verifyToken}
+                readOnly
+                aria-label="Verify token"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                className="button secondary small"
+                aria-label="Copy the verify token"
+                onClick={() => void copy("token", verifyToken)}
+              >
+                {copied === "token" ? "Copied" : "Copy"}
+              </button>
+            </div>
+          )}
+          <span className="connector-hint">{WEBHOOK_HINT[bridge.kind] ?? WEBHOOK_HINT_DEFAULT}</span>
+        </fieldset>
+      )}
+
       <fieldset className="bridge-section">
         <legend className="bridge-section-title">Who can talk to it</legend>
         {bridge.allow.length === 0 ? (
@@ -436,15 +500,20 @@ function BridgeDetails({
                       <span className="connector-mono">{c.chatId}</span> · {recentChatLine(c, now())}
                     </span>
                   </span>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    aria-label={`Link ${recentChatName(c)}`}
-                    disabled={busy || botId === ""}
-                    onClick={() => void linkChat(c.chatId, c.chatName ?? "")}
-                  >
-                    Link
-                  </button>
+                  {c.encrypted ? (
+                    // The bridge can't read end-to-end encrypted chats (#353), so there's nothing to link.
+                    <span className="bridge-unsupported">{ENCRYPTED_CHAT}</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      aria-label={`Link ${recentChatName(c)}`}
+                      disabled={busy || botId === ""}
+                      onClick={() => void linkChat(c.chatId, c.chatName ?? "")}
+                    >
+                      Link
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

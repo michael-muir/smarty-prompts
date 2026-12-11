@@ -54,19 +54,22 @@ only server change; it applies to Teams too, which can't receive messages withou
 
 ### Verify token
 
-If the app declares a field named `verifyToken`, the dialog pre-fills it with 32 random hex characters
+If the app declares a field named `verifyToken` (a plain required setting in #352), the dialog pre-fills it with 32 random hex characters
 (`crypto.getRandomValues`) and shows it read-only with Copy, so the owner pastes the same value into Meta. It is sent
 like any field (secret or plain, as declared). Without such a field nothing is shown, so the adapter decides.
 
 ### Signal QR
 
 `linkSignal(config)` → `POST /bridges/apps/signal/link` with `{config}` (the dialog's server URL and number) →
-`{qr: string}`, a `data:image/png;base64,…` URL the gateway made from signal-cli's `/v1/qrcodelink`. The dialog shows
+`{qr: string}`, a `data:image/png;base64,…` URL. The route (behind the gateway token) calls the factory's optional
+`linkQr(config, signal)` (#362 implements it for Signal, applying its local-address rule); an app without one is 404.
+Signal's `allowRemote` field is a checkbox, "I've secured the Signal server myself", sent as `yes` when ticked. The dialog shows
 it as an image with alt text and the steps; a 404 says the gateway can't link Signal numbers yet.
 
 ## Interfaces
 
-- `server/src/types.ts`: `BridgeApp.unavailable?: string`.
+- `server/src/types.ts`: `BridgeApp.unavailable?: string`. `AdapterFactory.linkQr?`, `BridgeManager.linkQr(kind, config, signal)`,
+  route `POST /bridges/apps/:kind/link`.
 - `packages/contracts/src/gateway-calls.ts`: `listBridgeApps: { args: []; result: BridgeApp[] }`,
   `linkSignal: { args: [config: Record<string, string>]; result: { qr: string } }`.
 - `GatewayClient.listBridgeApps()`, `.linkSignal(config)`; IPC guards for both.

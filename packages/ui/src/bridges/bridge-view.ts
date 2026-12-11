@@ -1,6 +1,14 @@
 // Settings › Bridges (issue 326), the parts without React: each app's token fields, the add form's checks and what it
 // sends, a bridge's status line, the allow list's parsing, link lines, and where a bot is bridged.
-import type { BridgeKind, NewBridge, PublicBridge, RecentChat, TeamView } from "../../../contracts/src/index.ts";
+import {
+  BRIDGE_KINDS,
+  type BridgeApp,
+  type BridgeKind,
+  type NewBridge,
+  type PublicBridge,
+  type RecentChat,
+  type TeamView,
+} from "../../../contracts/src/index.ts";
 
 export const BRIDGE_APPS: readonly BridgeKind[] = ["slack", "telegram", "discord", "teams"];
 
@@ -36,7 +44,7 @@ export const SECRET_FIELDS: Readonly<Record<BridgeKind, readonly SecretField[]>>
     { name: "appPassword", label: "Client secret" },
     { name: "tenantId", label: "Tenant ID", plain: true },
   ],
-  // Phase 11 apps (issue 351) aren't offered in the add dialog yet: issue 357 takes their fields from GET /bridges/apps.
+  // Phase 11 apps (issue 357) take their fields from GET /bridges/apps: see fieldsFor.
   whatsapp: [],
   matrix: [],
   signal: [],
@@ -60,9 +68,106 @@ export const TEAMS_NOTE =
 
 export const GUIDE_NOTE = "Step-by-step setup for each app is in the bridges guide (docs/bridges.md).";
 
+/**
+ * One field of the add form (#357): a secret (`secrets`) or a plain setting (`config`). `masked` ones are password
+ * inputs, never shown again; Teams' IDs are secrets shown as typed.
+ */
+export interface FormField {
+  name: string;
+  label: string;
+  secret: boolean;
+  masked: boolean;
+  required: boolean;
+  hint?: string;
+  placeholder?: string;
+  /** The gateway fills a plain setting left empty with this. */
+  default?: string;
+}
+
+/** The field WhatsApp's webhook handshake checks (#352): the dialog fills it with a fresh token to copy into Meta. */
+export const VERIFY_TOKEN = "verifyToken";
+
+/** Signal's "the server is secured" setting (#354): a checkbox here, "yes" when ticked. */
+export const ALLOW_REMOTE = "allowRemote";
+export const REMOTE_YES = "yes";
+export const ALLOW_REMOTE_LABEL = "I've secured the Signal server myself";
+
+/** A random verify token: 32 hex characters. */
+export function newVerifyToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The add form's fields for an app: the hand-written ones for the Phase 10 apps, otherwise what the gateway declares
+ * (GET /bridges/apps, #351). An app the gateway didn't list has none.
+ */
+export function fieldsFor(kind: BridgeKind, apps: readonly BridgeApp[] | undefined): FormField[] {
+  const own = SECRET_FIELDS[kind];
+  if (own.length > 0)
+    return own.map((f) => ({
+      name: f.name,
+      label: f.label,
+      secret: true,
+      masked: f.plain !== true,
+      required: f.optional !== true,
+      ...(f.placeholder ? { placeholder: f.placeholder } : {}),
+    }));
+  const app = apps?.find((a) => a.kind === kind);
+  return (app?.fields ?? []).map((f) => ({
+    name: f.name,
+    label: f.label,
+    secret: f.secret,
+    masked: f.secret && f.name !== VERIFY_TOKEN,
+    required: f.required,
+    ...(f.hint ? { hint: f.hint } : {}),
+    ...(f.default ? { default: f.default, placeholder: f.default } : {}),
+  }));
+}
+
+/** An app in the add dialog: offered, or listed but disabled with the gateway's reason. */
+export interface OfferedApp {
+  kind: BridgeKind;
+  unavailable?: string;
+}
+
+/**
+ * The apps the add dialog offers, in the apps' order: those the gateway lists, or the Phase 10 four when it couldn't
+ * say (an older gateway, or the call failed).
+ */
+export function offeredApps(apps: readonly BridgeApp[] | undefined): OfferedApp[] {
+  if (!apps) return BRIDGE_APPS.map((kind) => ({ kind }));
+  return BRIDGE_KINDS.flatMap((kind) => {
+    const app = apps.find((a) => a.kind === kind);
+    if (!app) return [];
+    return [app.unavailable ? { kind, unavailable: app.unavailable } : { kind }];
+  });
+}
+
+/** Each newer app's limits in plain words (FR-MSG2-8), under its fields in the add dialog. */
+export const APP_NOTES: Partial<Readonly<Record<BridgeKind, string>>> = {
+  whatsapp:
+    "WhatsApp can't edit messages, so each reply arrives whole, and approvals come as Approve and Deny buttons. Bots " +
+    "can only write within 24 hours of a person's last message; after that, only your approved template goes out " +
+    "and the reply waits until they write again. Once it's added, copy its webhook URL and this verify token into " +
+    "your Meta app.",
+  matrix:
+    "Works in unencrypted rooms only: encrypted rooms show as not supported. Invite the bot's account to a room, " +
+    "then approve by replying approve N or reacting ✅ or ❌.",
+  signal:
+    "Signal has no official bot API. This uses a spare number linked like a second device through your own " +
+    "signal-cli server, and Signal may limit numbers that act like bots. Replies arrive whole; approve by replying " +
+    "approve N.",
+};
+
+/** Under Signal's QR code: where to scan it. */
+export const SIGNAL_LINK_STEPS =
+  "On the phone with that number, open Signal › Settings › Linked devices › Link new device and scan this.";
+
 export interface BridgeForm {
   kind: BridgeKind;
   name: string;
+  /** What was typed in each field, by its name: secrets and plain settings alike. */
   secrets: Record<string, string>;
   allow: string;
 }
@@ -74,26 +179,53 @@ export function parseUserIds(text: string): string[] {
   return [...new Set(text.split(/[\s,]+/).filter((s) => s.length > 0))];
 }
 
-export function bridgeProblems(form: BridgeForm): Partial<Record<string, string>> {
+export function bridgeProblems(
+  form: BridgeForm,
+  fields: readonly FormField[] = fieldsFor(form.kind, undefined),
+): Partial<Record<string, string>> {
   const problems: Record<string, string> = {};
   if (form.name.trim() === "") problems.name = "Give the bridge a name.";
-  for (const f of SECRET_FIELDS[form.kind]) {
-    if (!f.optional && (form.secrets[f.name] ?? "").trim() === "")
-      problems[f.name] = `Paste the ${f.label.toLowerCase()}.`;
+  for (const f of fields) {
+    if (f.required && f.default === undefined && (form.secrets[f.name] ?? "").trim() === "")
+      problems[f.name] = f.secret ? `Paste the ${f.label.toLowerCase()}.` : `Fill in the ${f.label.toLowerCase()}.`;
   }
   if (parseUserIds(form.allow).length === 0)
     problems.allow = "Add at least one person: the bridge ignores everyone else.";
   return problems;
 }
 
-/** What Add sends: only this app's fields, trimmed, and optional ones only when filled. */
-export function bridgeToNew(form: BridgeForm): NewBridge {
+/**
+ * What Add sends: only this app's fields, trimmed, secrets in `secrets` and plain settings in `config`, and optional
+ * ones (or ones with a default) only when filled.
+ */
+export function bridgeToNew(
+  form: BridgeForm,
+  fields: readonly FormField[] = fieldsFor(form.kind, undefined),
+): NewBridge {
   const secrets: Record<string, string> = {};
-  for (const f of SECRET_FIELDS[form.kind]) {
+  const config: Record<string, string> = {};
+  for (const f of fields) {
     const v = (form.secrets[f.name] ?? "").trim();
-    if (v !== "") secrets[f.name] = v;
+    if (v !== "") (f.secret ? secrets : config)[f.name] = v;
   }
-  return { kind: form.kind, name: form.name.trim(), secrets, allow: parseUserIds(form.allow) };
+  return {
+    kind: form.kind,
+    name: form.name.trim(),
+    secrets,
+    ...(Object.keys(config).length > 0 ? { config } : {}),
+    allow: parseUserIds(form.allow),
+  };
+}
+
+/** The plain settings Signal's link step needs, from what's typed so far (defaults filled). */
+export function signalConfig(form: BridgeForm, fields: readonly FormField[]): Record<string, string> {
+  const config: Record<string, string> = {};
+  for (const f of fields) {
+    if (f.secret) continue;
+    const v = (form.secrets[f.name] ?? "").trim() || f.default;
+    if (v) config[f.name] = v;
+  }
+  return config;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -131,6 +263,18 @@ export function statusTone(b: PublicBridge): Tone {
   return undefined;
 }
 
+/** Under a bridge's webhook URL (#357): where it goes in the app. */
+export const WEBHOOK_HINT: Partial<Readonly<Record<BridgeKind, string>>> = {
+  whatsapp:
+    "Paste these into your Meta app › WhatsApp › Configuration › Webhook, then subscribe to messages. WhatsApp " +
+    "posts each message here.",
+  teams: "Set this as your Azure Bot's messaging endpoint.",
+};
+export const WEBHOOK_HINT_DEFAULT = "Paste this into the app's settings: it posts each message here.";
+
+/** A recent chat's line when the bridge can't read it (#357): an encrypted Matrix room. */
+export const ENCRYPTED_CHAT = "Encrypted: not supported";
+
 /** "#general (C0123) → Nova", or the id alone when the app gave no name. */
 export function linkText(link: { chatId: string; chatName?: string; botId: string }, botName: (id: string) => string) {
   const chat = link.chatName ? `${link.chatName} (${link.chatId})` : link.chatId;
@@ -159,7 +303,7 @@ export function recentChatLine(c: RecentChat, now: number): string {
 /** The apps a bot answers in (for its chat header), in the apps' order, each once. */
 export function bridgedApps(bridges: readonly PublicBridge[], botId: string): string[] {
   const kinds = new Set(bridges.filter((b) => b.links.some((l) => l.botId === botId)).map((b) => b.kind));
-  return BRIDGE_APPS.filter((k) => kinds.has(k)).map((k) => APP_NAMES[k]);
+  return BRIDGE_KINDS.filter((k) => kinds.has(k)).map((k) => APP_NAMES[k]);
 }
 
 /**

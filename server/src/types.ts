@@ -1522,6 +1522,8 @@ export interface BridgeApp {
   fields: BridgeField[];
   /** It receives at `/bridges/:id/:kind/webhook`, so it needs a public https GATEWAY_PUBLIC_URL. */
   webhook: boolean;
+  /** Why it can't be added on this gateway (#357), in plain words: a webhook app without an https public URL. */
+  unavailable?: string;
 }
 
 /** What the core asks an adapter about a chat (#351); cached 24 hours per bridge. */

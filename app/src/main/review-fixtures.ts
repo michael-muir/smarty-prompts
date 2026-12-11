@@ -4,6 +4,7 @@ import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import type {
   BotActivity,
   BotTask,
+  BridgeApp,
   LibraryItem,
   MemoryList,
   NewInvite,
@@ -266,6 +267,142 @@ export const REVIEW_BRIDGES: readonly PublicBridge[] = [
     account: "@smarty_family_bot",
     createdAt: 0,
     status: { state: "retrying", error: "The connection dropped.", retryAt: Date.now() + 20_000, dropped: 0 },
+  },
+];
+
+/**
+ * The Phase 11 apps (#357), as GET /bridges/apps would list them with their adapters' fields: only in the scenes
+ * that add one, so the earlier dialog captures keep the four apps.
+ */
+export const REVIEW_BRIDGE_APPS: readonly BridgeApp[] = [
+  ...(["slack", "telegram", "discord", "teams"] as const).map((kind) => ({
+    kind,
+    fields: [],
+    webhook: kind === "teams",
+  })),
+  {
+    kind: "whatsapp",
+    webhook: true,
+    fields: [
+      {
+        name: "phoneNumberId",
+        label: "Phone number ID",
+        secret: false,
+        required: true,
+        hint: "Meta app › WhatsApp › API Setup.",
+      },
+      { name: "accessToken", label: "Access token (system user)", secret: true, required: true },
+      { name: "appSecret", label: "App secret", secret: true, required: true },
+      { name: "verifyToken", label: "Verify token", secret: false, required: true },
+      {
+        name: "template",
+        label: "Template name",
+        secret: false,
+        required: false,
+        hint: "An approved template, sent when a chat's 24-hour window has closed.",
+      },
+      { name: "language", label: "Template language", secret: false, required: false, default: "en_US" },
+    ],
+  },
+  {
+    kind: "matrix",
+    webhook: false,
+    fields: [
+      { name: "homeserver", label: "Homeserver URL", secret: false, required: true, hint: "Like https://matrix.org." },
+      { name: "accessToken", label: "Access token", secret: true, required: true },
+    ],
+  },
+  {
+    kind: "signal",
+    webhook: false,
+    fields: [
+      {
+        name: "serverUrl",
+        label: "signal-cli server URL",
+        secret: false,
+        required: true,
+        default: "http://signal-cli:8080",
+      },
+      {
+        name: "number",
+        label: "Phone number",
+        secret: false,
+        required: true,
+        hint: "With the country code, like +447700900123.",
+      },
+      {
+        name: "allowRemote",
+        label: "I've secured this server",
+        secret: false,
+        required: false,
+        hint: "Only for a server off this machine: it has no password.",
+      },
+    ],
+  },
+];
+
+/** A made-up QR-like picture for Signal's link step (#357): finder squares and a fixed pattern, not a real code. */
+export const REVIEW_SIGNAL_QR = ((): string => {
+  const n = 25;
+  const cells: string[] = [];
+  const finder = (x: number, y: number) =>
+    `<rect x="${x}" y="${y}" width="7" height="7"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const inFinder = (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+      if (!inFinder && (x * 7 + y * 13 + x * y) % 3 === 0) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+    }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges">${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}${cells.join("")}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+})();
+
+/**
+ * A WhatsApp bridge with its webhook URL and a chat waiting for its 24-hour window, and a Matrix one with an
+ * encrypted room among its recent chats (#357). Only in their scenes.
+ */
+export const REVIEW_NEW_APP_BRIDGES: readonly PublicBridge[] = [
+  {
+    id: "br-whatsapp",
+    ownerId: "owner",
+    visibility: "private",
+    kind: "whatsapp",
+    name: "Shop WhatsApp",
+    secretRefs: ["accessToken", "appSecret"],
+    config: { phoneNumberId: "105512345678901", verifyToken: "3f9c0a7d51e24b6c8a1d0e9f7b2c4d6e", language: "en_US" },
+    allow: ["447700900123"],
+    links: [{ chatId: "447700900123", chatName: "Sam", botId: "smarty", linkedAt: 0 }],
+    account: "+44 7700 900456",
+    createdAt: 0,
+    webhookUrl: "https://bots.example.com/bridges/br-whatsapp/whatsapp/webhook",
+    status: {
+      state: "connected",
+      dropped: 0,
+      notice: "A reply is waiting for Sam: their 24-hour window closed and no message template is set.",
+    },
+  },
+  {
+    id: "br-matrix",
+    ownerId: "owner",
+    visibility: "private",
+    kind: "matrix",
+    name: "Home Matrix",
+    secretRefs: ["accessToken"],
+    config: { homeserver: "https://matrix.example.org" },
+    allow: ["@ada:example.org"],
+    links: [{ chatId: "!kTqv:example.org", chatName: "Projects", botId: "smarty", linkedAt: 0 }],
+    account: "@smarty:example.org",
+    createdAt: 0,
+    status: { state: "connected", dropped: 0 },
+    recentChats: [
+      { chatId: "!pLmx:example.org", chatName: "Reading group", userName: "Ada", lastSeen: Date.now() - 6 * 60_000 },
+      {
+        chatId: "!eNcr:example.org",
+        chatName: "Family",
+        encrypted: true,
+        userName: "Ada",
+        lastSeen: Date.now() - 3 * 3_600_000,
+      },
+    ],
   },
 ];
 
@@ -1303,6 +1440,85 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: ".bridge-note",
+  },
+  {
+    id: "bridge-add-whatsapp",
+    title: "Add a WhatsApp bridge",
+    reference: null,
+    note: "Issue 357: fields from the gateway, the 24-hour window in plain words, and a verify token to copy.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Bridges" },
+      { kind: "wait", selector: ".bridge-row" },
+      { kind: "click", text: "Add bridge" },
+      { kind: "wait", selector: ".bridge-dialog input[value='whatsapp']" },
+      { kind: "press", selector: ".bridge-dialog input[value='whatsapp']" },
+      { kind: "wait", selector: ".bridge-note" },
+    ],
+    start: chatStart,
+    until: ".bridge-note",
+  },
+  {
+    id: "bridge-add-signal",
+    title: "Link a Signal number",
+    reference: null,
+    note: "Issue 357: Signal's server and number, the no-official-API note, and the QR code to link the number.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Bridges" },
+      { kind: "wait", selector: ".bridge-row" },
+      { kind: "click", text: "Add bridge" },
+      { kind: "wait", selector: ".bridge-dialog input[value='signal']" },
+      { kind: "press", selector: ".bridge-dialog input[value='signal']" },
+      { kind: "click", text: "Link a new number" },
+      { kind: "wait", selector: ".bridge-qr img" },
+      { kind: "scroll", selector: ".bridge-qr" },
+    ],
+    start: chatStart,
+    until: ".bridge-qr",
+  },
+  {
+    id: "bridge-whatsapp",
+    title: "A WhatsApp bridge",
+    reference: null,
+    note: "Issue 357: the webhook URL to copy into Meta, and a chat whose 24-hour window closed shown on the row.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Bridges" },
+      { kind: "wait", selector: ".bridge-notice" },
+      { kind: "press", selector: "[aria-label='Manage Shop WhatsApp']" },
+      { kind: "wait", selector: ".bridge-details" },
+    ],
+    start: chatStart,
+    until: ".bridge-details",
+  },
+  {
+    id: "bridge-matrix",
+    title: "A Matrix bridge with an encrypted room",
+    reference: null,
+    note: "Issue 357: recent chats mark encrypted rooms as not supported, with nothing to link.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Bridges" },
+      { kind: "wait", selector: ".bridge-row" },
+      { kind: "press", selector: "[aria-label='Manage Home Matrix']" },
+      { kind: "wait", selector: ".bridge-unsupported" },
+      { kind: "scroll", selector: ".bridge-recent" },
+    ],
+    start: chatStart,
+    until: ".bridge-recent",
   },
   {
     id: "chat-bridged",

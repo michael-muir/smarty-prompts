@@ -94,6 +94,12 @@ test("bridges (#318, #326) are checked for shape", () => {
   bad("linkBridgeChat", ["b1", "C1", { botId: "" }]);
   bad("linkBridgeChat", ["b1", "", { botId: "nova" }]);
   ok("unlinkBridgeChat", ["b1", "C1"]);
+  // #357: the apps' fields, and Signal's link QR code from the settings being added.
+  ok("listBridgeApps", []);
+  bad("listBridgeApps", ["x"]);
+  ok("linkSignal", [{ serverUrl: "http://signal-cli:8080", number: "+447700900123" }]);
+  bad("linkSignal", [{ serverUrl: 8080 }]);
+  bad("linkSignal", []);
 });
 
 test("known calls with the right arguments pass, paired with their name", () => {

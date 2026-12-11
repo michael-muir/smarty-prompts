@@ -1,21 +1,34 @@
-// Adding a bridge (issue 326): pick the app, name it, paste its tokens and say who may talk to it. The gateway checks
-// the tokens with the app before it keeps anything, so Add waits for that and shows its answer.
+// Adding a bridge (issues 326, 357): pick the app, name it, fill in its fields and say who may talk to it. The fields
+// come from the gateway for the newer apps. The gateway checks the credentials with the app before it keeps anything,
+// so Add waits for that and shows its answer.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { NewBridge } from "../../../contracts/src/index.ts";
+import type { BridgeApp, NewBridge } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
+import { call } from "../gateway.ts";
 import {
+  ALLOW_REMOTE,
+  ALLOW_REMOTE_LABEL,
   APP_NAMES,
-  BRIDGE_APPS,
+  APP_NOTES,
   type BridgeForm,
   bridgeProblems,
   bridgeToNew,
   emptyBridge,
+  type FormField,
+  fieldsFor,
   GUIDE_NOTE,
-  SECRET_FIELDS,
+  newVerifyToken,
+  offeredApps,
+  REMOTE_YES,
+  SIGNAL_LINK_STEPS,
+  signalConfig,
   TEAMS_NOTE,
   USER_ID_HINT,
+  VERIFY_TOKEN,
 } from "./bridge-view.ts";
 import "./bridges.css";
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export function BridgeDialog({
   onAdd,
@@ -26,19 +39,51 @@ export function BridgeDialog({
   onClose(): void;
 }) {
   const [form, setForm] = useState<BridgeForm>(emptyBridge);
+  const [apps, setApps] = useState<BridgeApp[]>();
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [copied, setCopied] = useState<string>();
+  const [qr, setQr] = useState<
+    { state: "loading" } | { state: "shown"; image: string } | { state: "error"; text: string }
+  >();
   const dialog = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLInputElement>(null);
   const id = useId();
-  const problems = bridgeProblems(form);
+  const fields = fieldsFor(form.kind, apps);
+  const problems = bridgeProblems(form, fields);
   const shown = tried ? problems : {};
   const set = (patch: Partial<BridgeForm>) => setForm((f) => ({ ...f, ...patch }));
 
   useEffect(() => {
     first.current?.focus();
   }, []);
+
+  // The apps this gateway can bridge (#351). An older gateway, or a failed call, leaves the Phase 10 four.
+  useEffect(() => {
+    let live = true;
+    call("listBridgeApps").then(
+      (list) => {
+        if (live) setApps(list);
+      },
+      (err: unknown) => console.warn("Couldn't list the bridge apps:", message(err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // WhatsApp's verify token: made here, so the owner can copy the same one into Meta (#357).
+  const needsToken = fields.some((f) => f.name === VERIFY_TOKEN) && !form.secrets[VERIFY_TOKEN];
+  useEffect(() => {
+    if (needsToken) setForm((f) => ({ ...f, secrets: { ...f.secrets, [VERIFY_TOKEN]: newVerifyToken() } }));
+  }, [needsToken]);
+
+  const pick = (kind: BridgeForm["kind"]) => {
+    set({ kind });
+    setQr(undefined);
+    setCopied(undefined);
+  };
 
   const add = async () => {
     if (busy) return;
@@ -47,10 +92,32 @@ export function BridgeDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await onAdd(bridgeToNew(form));
+      await onAdd(bridgeToNew(form, fields));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(message(err));
       setBusy(false);
+    }
+  };
+
+  const copy = async (name: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(name);
+    } catch (err) {
+      setError(`Couldn't copy: ${message(err)}`);
+    }
+  };
+
+  const linkSignal = async () => {
+    setQr({ state: "loading" });
+    try {
+      const { qr: image } = await call("linkSignal", signalConfig(form, fields));
+      setQr({ state: "shown", image });
+    } catch (err) {
+      const text = /not found|404/i.test(message(err))
+        ? "This gateway can't link Signal numbers yet. Update it, or link from the signal-cli server."
+        : message(err);
+      setQr({ state: "error", text });
     }
   };
 
@@ -62,7 +129,7 @@ export function BridgeDialog({
       // Focus stays inside: Tab from the last control goes back to the first, and the other way round.
       const focusable = [
         ...(dialog.current?.querySelectorAll<HTMLElement>(
-          "input:not([type='radio']), input[type='radio']:checked, textarea, button:not(:disabled):not([tabindex='-1'])",
+          "input:not([type='radio']):not(:disabled), input[type='radio']:checked, textarea, button:not(:disabled):not([tabindex='-1'])",
         ) ?? []),
       ];
       const head = focusable[0];
@@ -76,6 +143,79 @@ export function BridgeDialog({
       }
     }
   };
+
+  const field = (f: FormField) => {
+    const value = form.secrets[f.name] ?? "";
+    const hintId = `${id}-${f.name}-hint`;
+    if (f.name === ALLOW_REMOTE) {
+      // Signal's server has no password (#354): the owner says so in one tick, sent as "yes".
+      return (
+        <label key={`${form.kind}-${f.name}`} className="connector-check bridge-remote">
+          <input
+            type="checkbox"
+            checked={value === REMOTE_YES}
+            aria-describedby={f.hint ? hintId : undefined}
+            onChange={(e) => set({ secrets: { ...form.secrets, [f.name]: e.target.checked ? REMOTE_YES : "" } })}
+          />
+          {ALLOW_REMOTE_LABEL}
+          {f.hint && (
+            <span id={hintId} className="connector-hint">
+              {f.hint}
+            </span>
+          )}
+        </label>
+      );
+    }
+    if (f.name === VERIFY_TOKEN) {
+      return (
+        <div key={`${form.kind}-${f.name}`} className="connector-form-field">
+          <label className="connector-form-label" htmlFor={`${id}-${f.name}`}>
+            {f.label}
+          </label>
+          <div className="bridge-inline">
+            <input
+              id={`${id}-${f.name}`}
+              className="connector-input connector-mono"
+              value={value}
+              readOnly
+              spellCheck={false}
+              aria-describedby={hintId}
+            />
+            <button type="button" className="button secondary small" onClick={() => void copy(f.name, value)}>
+              {copied === f.name ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <span id={hintId} className="connector-hint">
+            {f.hint ?? "Made for you. Paste it into your Meta app's webhook settings with the webhook URL."}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <label key={`${form.kind}-${f.name}`} className="connector-form-field">
+        <span className="connector-form-label">{f.label}</span>
+        <input
+          className={f.masked ? "connector-input" : "connector-input connector-mono"}
+          type={f.masked ? "password" : "text"}
+          value={value}
+          placeholder={f.placeholder ?? (f.required ? undefined : "Optional")}
+          autoComplete={f.masked ? "new-password" : "off"}
+          spellCheck={false}
+          aria-invalid={shown[f.name] !== undefined || undefined}
+          aria-describedby={f.hint ? hintId : undefined}
+          onChange={(e) => set({ secrets: { ...form.secrets, [f.name]: e.target.value } })}
+        />
+        {shown[f.name] && <span className="connector-error">{shown[f.name]}</span>}
+        {f.hint && (
+          <span id={hintId} className="connector-hint">
+            {f.hint}
+          </span>
+        )}
+      </label>
+    );
+  };
+
+  const note = APP_NOTES[form.kind];
 
   return (
     <div className="dialog-scrim">
@@ -113,23 +253,37 @@ export function BridgeDialog({
         >
           <fieldset className="connector-form-field connector-kinds">
             <legend className="connector-form-label">App</legend>
-            {BRIDGE_APPS.map((k) => (
-              <label key={k} className="connector-check">
+            {offeredApps(apps).map((a) => (
+              <label key={a.kind} className="connector-check" data-disabled={a.unavailable ? "true" : undefined}>
                 <input
                   type="radio"
                   name={`${id}-kind`}
-                  value={k}
-                  checked={form.kind === k}
-                  onChange={() => set({ kind: k })}
+                  value={a.kind}
+                  checked={form.kind === a.kind}
+                  disabled={a.unavailable !== undefined}
+                  aria-describedby={a.unavailable ? `${id}-${a.kind}-off` : undefined}
+                  onChange={() => pick(a.kind)}
                 />
-                {APP_NAMES[k]}
+                {APP_NAMES[a.kind]}
               </label>
             ))}
           </fieldset>
+          {offeredApps(apps)
+            .filter((a) => a.unavailable)
+            .map((a) => (
+              <span key={a.kind} id={`${id}-${a.kind}-off`} className="connector-hint bridge-unavailable">
+                {a.unavailable}
+              </span>
+            ))}
 
           {form.kind === "teams" && (
             <p className="bridge-note" role="note">
               {TEAMS_NOTE}
+            </p>
+          )}
+          {note && (
+            <p className="bridge-note" role="note">
+              {note}
             </p>
           )}
 
@@ -147,22 +301,34 @@ export function BridgeDialog({
             {shown.name && <span className="connector-error">{shown.name}</span>}
           </label>
 
-          {SECRET_FIELDS[form.kind].map((f) => (
-            <label key={`${form.kind}-${f.name}`} className="connector-form-field">
-              <span className="connector-form-label">{f.label}</span>
-              <input
-                className={f.plain ? "connector-input connector-mono" : "connector-input"}
-                type={f.plain ? "text" : "password"}
-                value={form.secrets[f.name] ?? ""}
-                placeholder={f.placeholder ?? (f.optional ? "Optional" : undefined)}
-                autoComplete={f.plain ? "off" : "new-password"}
-                spellCheck={false}
-                aria-invalid={shown[f.name] !== undefined || undefined}
-                onChange={(e) => set({ secrets: { ...form.secrets, [f.name]: e.target.value } })}
-              />
-              {shown[f.name] && <span className="connector-error">{shown[f.name]}</span>}
-            </label>
-          ))}
+          {fields.map(field)}
+
+          {form.kind === "signal" && (
+            <div className="connector-form-field bridge-qr-step">
+              <div className="bridge-inline">
+                <button
+                  type="button"
+                  className="button secondary small"
+                  disabled={qr?.state === "loading"}
+                  onClick={() => void linkSignal()}
+                >
+                  {qr?.state === "loading" ? "Asking the server…" : "Link a new number"}
+                </button>
+                <span className="connector-hint">For a number that isn't on this signal-cli server yet.</span>
+              </div>
+              {qr?.state === "shown" && (
+                <figure className="bridge-qr">
+                  <img src={qr.image} alt="QR code to link this number in Signal" />
+                  <figcaption className="connector-hint">{SIGNAL_LINK_STEPS}</figcaption>
+                </figure>
+              )}
+              {qr?.state === "error" && (
+                <span className="connector-error" role="alert">
+                  {qr.text}
+                </span>
+              )}
+            </div>
+          )}
 
           <label className="connector-form-field">
             <span className="connector-form-label">People allowed</span>

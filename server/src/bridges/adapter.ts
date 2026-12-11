@@ -82,6 +82,8 @@ export interface AdapterFactory {
   fields?: readonly BridgeField[];
   /** It receives at `/bridges/:id/:kind/webhook` (#351); bridge views then carry their `webhookUrl`. */
   webhook?: boolean;
+  /** A PNG QR code to link the account from a phone (#357; Signal), from the settings being added. */
+  linkQr?(config: Readonly<Record<string, string>>, signal: AbortSignal): Promise<Uint8Array>;
   /**
    * Checks the credentials with the app. Resolves with who the app says the bridge is ("@smarty_bot"); throws
    * `BridgeAuthError` when they're refused, `BridgeError` for anything else the user should read. `config` holds the

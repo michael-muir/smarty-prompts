@@ -12,6 +12,7 @@ import type {
   BotComputerStatus,
   BotTask,
   BotVoice,
+  BridgeApp,
   CardAnswerIn,
   CardKind,
   CatalogEntry,
@@ -462,6 +463,16 @@ export class GatewayClient {
 
   unlinkBridgeChat(id: string, chatId: string): Promise<PublicBridge> {
     return this.request("DELETE", `/bridges/${enc(id)}/links/${enc(chatId)}`);
+  }
+
+  /** The apps this gateway can bridge, with their add form's fields (#351). */
+  listBridgeApps(): Promise<BridgeApp[]> {
+    return this.request("GET", "/bridges/apps");
+  }
+
+  /** Signal (#357): the gateway asks signal-cli for a link QR code, from the server URL and number being added. */
+  linkSignal(config: Record<string, string>): Promise<{ qr: string }> {
+    return this.request("POST", "/bridges/apps/signal/link", { config });
   }
 
   /** Mailboxes (#280): none of these answers holds a password or token. */
