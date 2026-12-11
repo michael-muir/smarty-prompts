@@ -70,6 +70,29 @@ test("mailboxes and email triggers (#280-#282) are checked for shape", () => {
   bad("updateRoutine", ["nova", "r1", { email: "yes" }]);
 });
 
+test("bridges (#318, #326) are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  const slack = { kind: "slack", name: "Team", secrets: { botToken: "xoxb-1", appToken: "xapp-1" }, allow: ["U1"] };
+  ok("listBridges", []);
+  ok("addBridge", [slack]);
+  ok("addBridge", [{ kind: "telegram", name: "TG", secrets: { botToken: "1:a" } }]);
+  bad("addBridge", [{ ...slack, kind: "irc" }]);
+  bad("addBridge", [{ ...slack, secrets: { botToken: 1 } }]);
+  bad("addBridge", [{ ...slack, allow: "U1" }]);
+  bad("addBridge", [{ ...slack, extra: true }]);
+  ok("updateBridge", ["b1", { allow: ["U1", "U2"] }]);
+  ok("updateBridge", ["b1", { name: "New" }]);
+  bad("updateBridge", ["b1", { visibility: "team" }]);
+  ok("checkBridge", ["b1"]);
+  ok("removeBridge", ["b1"]);
+  bad("removeBridge", [""]);
+  ok("linkBridgeChat", ["b1", "C1", { botId: "nova", chatName: "#general" }]);
+  bad("linkBridgeChat", ["b1", "C1", { botId: "" }]);
+  bad("linkBridgeChat", ["b1", "", { botId: "nova" }]);
+  ok("unlinkBridgeChat", ["b1", "C1"]);
+});
+
 test("known calls with the right arguments pass, paired with their name", () => {
   assert.deepEqual(checkCall("listBots", []), { name: "listBots", args: [] });
   assert.deepEqual(checkCall("sendMessage", ["nova", "hi"]), { name: "sendMessage", args: ["nova", "hi"] });

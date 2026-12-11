@@ -70,6 +70,14 @@ export const CLIENT_CALLS: ClientCalls = {
   addVaultItem: (c, [input]) => c.addVaultItem(input),
   updateVaultItem: (c, [id, input]) => c.updateVaultItem(id, input),
   removeVaultItem: (c, [id]) => done(c.removeVaultItem(id)),
+  // Bridges (#318): passed on as they are; nothing here logs them, since addBridge carries tokens.
+  listBridges: (c) => c.listBridges(),
+  addBridge: (c, [input]) => c.addBridge(input),
+  updateBridge: (c, [id, change]) => c.updateBridge(id, change),
+  checkBridge: (c, [id]) => c.checkBridge(id),
+  removeBridge: (c, [id]) => done(c.removeBridge(id)),
+  linkBridgeChat: (c, [id, chatId, link]) => c.linkBridgeChat(id, chatId, link),
+  unlinkBridgeChat: (c, [id, chatId]) => c.unlinkBridgeChat(id, chatId),
   // Mailboxes (#280): passed on as they are; nothing here logs them.
   listMailboxes: (c) => c.listMailboxes(),
   addMailbox: (c, [input]) => c.addMailbox(input),

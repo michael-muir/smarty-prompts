@@ -49,6 +49,7 @@ import type {
   MemoryList,
   ModelRoles,
   NewBot,
+  NewBridge,
   NewConnector,
   NewInvite,
   NewMailbox,
@@ -57,6 +58,7 @@ import type {
   ProviderId,
   ProviderSummary,
   PublicBot,
+  PublicBridge,
   PublicConnector,
   PublicMailbox,
   PublicRoom,
@@ -151,6 +153,17 @@ export interface Calls {
   addMailbox: { args: [input: NewMailbox]; result: PublicMailbox };
   checkMailbox: { args: [id: string]; result: PublicMailbox };
   removeMailbox: { args: [id: string]; result: undefined };
+  /** Messaging bridges (#318, #326): adding and checking ask the app first; no answer holds a token. */
+  listBridges: { args: []; result: PublicBridge[] };
+  addBridge: { args: [input: NewBridge]; result: PublicBridge };
+  updateBridge: { args: [id: string, change: { name?: string; allow?: string[] }]; result: PublicBridge };
+  checkBridge: { args: [id: string]; result: PublicBridge };
+  removeBridge: { args: [id: string]; result: undefined };
+  linkBridgeChat: {
+    args: [id: string, chatId: string, link: { botId: string; threadId?: string; chatName?: string }];
+    result: PublicBridge;
+  };
+  unlinkBridgeChat: { args: [id: string, chatId: string]; result: PublicBridge };
   /** Routines (#33): one bot's, or every bot's without an id. */
   listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
   createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };

@@ -28,6 +28,7 @@ import type {
   MemoryList,
   ModelRoles,
   NewBot,
+  NewBridge,
   NewConnector,
   NewInvite,
   NewMailbox,
@@ -36,6 +37,7 @@ import type {
   ProviderId,
   ProviderSummary,
   PublicBot,
+  PublicBridge,
   PublicConnector,
   PublicMailbox,
   PublicRoom,
@@ -421,6 +423,40 @@ export class GatewayClient {
 
   async removeVaultItem(id: string): Promise<void> {
     await this.request("DELETE", `/vault/${enc(id)}`);
+  }
+
+  /** Messaging bridges (#318): tokens go out only in addBridge; no answer holds one. */
+  listBridges(): Promise<PublicBridge[]> {
+    return this.request("GET", "/bridges");
+  }
+
+  /** Checks the credentials with the app first. */
+  addBridge(input: NewBridge): Promise<PublicBridge> {
+    return this.request("POST", "/bridges", input);
+  }
+
+  updateBridge(id: string, change: { name?: string; allow?: string[] }): Promise<PublicBridge> {
+    return this.request("PATCH", `/bridges/${enc(id)}`, change);
+  }
+
+  checkBridge(id: string): Promise<PublicBridge> {
+    return this.request("POST", `/bridges/${enc(id)}/check`, {});
+  }
+
+  async removeBridge(id: string): Promise<void> {
+    await this.request("DELETE", `/bridges/${enc(id)}`);
+  }
+
+  linkBridgeChat(
+    id: string,
+    chatId: string,
+    link: { botId: string; threadId?: string; chatName?: string },
+  ): Promise<PublicBridge> {
+    return this.request("PUT", `/bridges/${enc(id)}/links/${enc(chatId)}`, link);
+  }
+
+  unlinkBridgeChat(id: string, chatId: string): Promise<PublicBridge> {
+    return this.request("DELETE", `/bridges/${enc(id)}/links/${enc(chatId)}`);
   }
 
   /** Mailboxes (#280): none of these answers holds a password or token. */

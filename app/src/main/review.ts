@@ -13,6 +13,7 @@ import {
   CAPTURE_WIDTH,
   REVIEW_ACTIVITY,
   REVIEW_BOTS,
+  REVIEW_BRIDGES,
   REVIEW_CATALOG,
   REVIEW_CONNECTORS,
   REVIEW_EMAIL_ROUTINE,
@@ -163,6 +164,8 @@ function answer(name: string, args: readonly unknown[]): unknown {
     return all.filter((r) => botId === undefined || r.botId === botId);
   }
   if (name === "listMailboxes") return REVIEW_MAILBOXES;
+  // Bridges (#326) only in their scenes: elsewhere the chat header stays as it was captured.
+  if (name === "listBridges") return scene.id.includes("bridge") ? REVIEW_BRIDGES : [];
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };
