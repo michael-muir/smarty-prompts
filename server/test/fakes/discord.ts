@@ -95,6 +95,12 @@ export class FakeDiscord {
       res.writeHead(status, { "content-type": "application/json", ...headers });
       res.end(json === undefined ? "" : JSON.stringify(json));
     };
+    // The CDN: signed addresses, no token.
+    if (method === "GET" && path.startsWith("/attachments/")) {
+      res.writeHead(req.headers.authorization === undefined ? 200 : 400);
+      res.end(`contents of ${path}`);
+      return;
+    }
     if (req.headers.authorization !== `Bot ${DISCORD_TOKEN}`) return answer(401, { message: "401: Unauthorized" });
     const limit = this.rateLimits.shift();
     if (limit !== undefined) return answer(429, { message: "You are being rate limited.", retry_after: limit });

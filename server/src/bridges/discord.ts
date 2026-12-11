@@ -4,6 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import type { Bridge, BridgeEvent, BridgeFile, BridgeLimits, MessageRef, OutButton, OutMessage } from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
 import { sleep } from "./backoff.ts";
+import { fromApp, toMarkup } from "./markup.ts";
 
 export const DISCORD_API = "https://discord.com/api/v10";
 
@@ -69,6 +70,8 @@ export class DiscordAdapter implements BridgeAdapter {
   private selfId = "";
   // Per route: no call before this time, from the X-RateLimit headers of the last answer.
   private readonly buckets = new Map<string, number>();
+  // Attachment id → its CDN address, from the messages seen, so `download` can fetch it (newest few hundred kept).
+  private readonly attachments = new Map<string, string>();
 
   private readonly api: string;
   private readonly token: string;
@@ -224,6 +227,15 @@ export class DiscordAdapter implements BridgeAdapter {
       onEvent(press);
       return;
     }
+    if (type === "MESSAGE_CREATE" && Array.isArray(d.attachments)) {
+      for (const a of d.attachments.filter(isRecord)) {
+        if (typeof a.url === "string") this.attachments.set(String(a.id), a.url);
+      }
+      for (const old of this.attachments.keys()) {
+        if (this.attachments.size <= 500) break;
+        this.attachments.delete(old);
+      }
+    }
     const event = toInbound(type, d, this.selfId);
     if (event) onEvent(event);
   }
@@ -258,6 +270,16 @@ export class DiscordAdapter implements BridgeAdapter {
       signal,
       `PATCH /channels/${ref.chatId}/messages/:id`,
     );
+  }
+
+  /** Fetches a file someone sent from Discord's CDN. The address is signed, so the token isn't sent with it. */
+  async download(file: BridgeFile, signal: AbortSignal): Promise<Uint8Array> {
+    const url = this.attachments.get(file.id);
+    if (!url) throw new BridgeError(`Discord's address for ${file.name} is no longer known. Send it again.`);
+    const res = await fetch(url, { headers: { "user-agent": USER_AGENT }, signal });
+    if (res.status === 429) throw new RetryAfterError(1000, "Discord asked to slow down.");
+    if (!res.ok) throw new BridgeError(`Discord didn't hand over ${file.name} (${res.status}).`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   /** A REST call that first waits out its route's bucket, then notes what the answer says about the next one. */
@@ -338,7 +360,7 @@ export function toInbound(type: string, d: Record<string, unknown>, selfId: stri
       chatId,
       userId: String(author.id),
       userName: String(author.global_name ?? author.username ?? ""),
-      text: mentionsToNames(String(d.content ?? ""), d.mentions),
+      text: fromApp("discord", mentionsToNames(String(d.content ?? ""), d.mentions)),
       ...(files.length ? { files } : {}),
       at: time(d.timestamp),
     };
@@ -353,7 +375,7 @@ export function toInbound(type: string, d: Record<string, unknown>, selfId: stri
       messageId: d.id,
       chatId,
       userId: String(author.id),
-      text: mentionsToNames(d.content, d.mentions),
+      text: fromApp("discord", mentionsToNames(d.content, d.mentions)),
       at: time(d.edited_timestamp),
     };
   }
@@ -386,7 +408,7 @@ export function toButton(d: Record<string, unknown>): BridgeEvent | undefined {
 /** The JSON body for a post or edit: text, buttons as components (rows of five), and no pings from bot text. */
 export function toPayload(message: OutMessage): Record<string, unknown> {
   return {
-    content: message.text,
+    content: toMarkup("discord", message.text),
     components: toComponents(message.buttons ?? []),
     // A model's reply must never ping @everyone or a role.
     allowed_mentions: { parse: [] },

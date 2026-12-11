@@ -216,6 +216,28 @@ test("files upload as multipart within Discord's limit; a larger one is refused"
   }
 });
 
+test("download fetches an attachment seen in a message from its CDN address, without the token", async () => {
+  await withDiscord(async (fake) => {
+    const { a, ctl, events, s, done } = await open(fake);
+    fake.dispatch(s, "MESSAGE_CREATE", {
+      id: "300",
+      channel_id: "c1",
+      author: { id: "42" },
+      content: "see",
+      attachments: [
+        { id: "a9", filename: "n.txt", size: 3, url: `${fake.api.replace(/\/api\/v10$/, "")}/attachments/a9/n.txt` },
+      ],
+    });
+    await waitFor(() => events.some((e) => e.kind === "message"), "the message");
+    assert.ok(a.download);
+    const bytes = await a.download({ id: "a9", name: "n.txt", size: 3 }, AbortSignal.timeout(2000));
+    assert.equal(Buffer.from(bytes).toString(), "contents of /attachments/a9/n.txt");
+    await assert.rejects(a.download({ id: "zz", name: "x", size: 1 }, AbortSignal.timeout(2000)), BridgeError);
+    ctl.abort();
+    await done;
+  });
+});
+
 test("a 429 is RetryAfterError, a refused token BridgeAuthError, an empty bucket waits before the next call", async () => {
   await withDiscord(async (fake) => {
     const a = adapter(fake);
