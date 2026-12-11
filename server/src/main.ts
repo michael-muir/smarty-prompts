@@ -363,6 +363,8 @@ const bridgeStore = new BridgeStore(dataDir, secretStore);
 const bridges = new BridgeManager({
   store: bridgeStore,
   factories: [],
+  // A claim by someone who has left the team counts for nothing (#319).
+  isMember: (accountId) => auth.account(accountId) !== undefined,
   sink: gatewaySink({
     bots: () => bots.list(),
     seesBot: (personId, botId) => personId === undefined || team.seesBot(personId, botId),

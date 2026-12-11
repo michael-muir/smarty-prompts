@@ -1,6 +1,6 @@
-// The /bridges routes (#318): list, add (credentials checked first), check, rename, remove, and link chats to bots.
-// No answer holds a token.
-import { canAdmin, canEdit, canSee, type Person } from "../auth/access.ts";
+// The /bridges routes (#318, #319): list, add (credentials checked first), check, change, share, remove, link chats
+// to bots, and claim a platform user as yourself. Only the owner changes a bridge. No answer holds a token.
+import { canAdmin, canSee, type Person } from "../auth/access.ts";
 import { BRIDGE_KINDS, type BridgeKind, type NewBridge } from "../types.ts";
 import { BridgeAuthError, BridgeError } from "./adapter.ts";
 import type { BridgeManager } from "./manager.ts";
@@ -24,7 +24,8 @@ export interface BridgeCaller {
  *
  *   GET    /bridges                          the bridges the caller can see, each with its status
  *   POST   /bridges                          {kind, name, secrets, allow?} -> 201; 400 bad input, 502 refused
- *   PATCH  /bridges/:id                      {name?, allow?}
+ *   PATCH  /bridges/:id                      {name?, allow?, visibility?} (owner only)
+ *   PUT    /bridges/:id/people/:userId       claims an allowed platform user as the caller; DELETE forgets it
  *   POST   /bridges/:id/check                {secrets?} -> the bridge, checked again and restarted
  *   DELETE /bridges/:id                      -> 204, with its tokens (owner only)
  *   PUT    /bridges/:id/links/:chatId        {botId, threadId?, chatName?} -> the bridge
@@ -61,14 +62,38 @@ export async function bridgeRoute(
       await m.remove(bridge.id);
       return { status: 204, body: undefined };
     }
-    if (!canEdit(who.person, bridge)) return forbidden();
+    // A team member says which allowed platform user they are (#319); their runs then use their own memory and
+    // secrets. Only for themselves: nobody can make another person's account answer.
+    if (rest.length === 3 && rest[1] === "people") {
+      const userId = rest[2] ?? "";
+      if (method === "PUT") {
+        if (who.person.kind !== "person") return bad("Sign in to a team account to say which user is you.");
+        const claimed = bridge.people?.[userId];
+        if (claimed !== undefined && claimed !== who.person.id)
+          return { status: 409, body: { error: "Someone else already said that user is them. Ask the owner." } };
+        return { status: 200, body: m.view(store.claim(bridge.id, userId, who.person.id)) };
+      }
+      if (method === "DELETE") {
+        const mine = who.person.kind === "person" && bridge.people?.[userId] === who.person.id;
+        if (!mine && !canAdmin(who.person, bridge)) return forbidden();
+        return { status: 200, body: m.view(store.unclaim(bridge.id, userId)) };
+      }
+    }
+    // FR-MSG-8: only the owner changes a bridge, even a shared one.
+    if (!canAdmin(who.person, bridge)) return forbidden();
     if (rest.length === 1 && method === "PATCH") {
       const b = obj(body);
       if (!b) return bad("Send the change as a JSON object.");
       if (b.name !== undefined && typeof b.name !== "string") return bad("name must be a string.");
       const allow = b.allow === undefined ? undefined : strings(b.allow);
       if (allow === null) return bad("allow must be a list of user ids.");
-      const change = { ...(typeof b.name === "string" ? { name: b.name } : {}), ...(allow ? { allow } : {}) };
+      const visibility = b.visibility === "private" ? "private" : b.visibility === "team" ? "team" : undefined;
+      if (b.visibility !== undefined && !visibility) return bad("visibility must be private or team.");
+      const change: Parameters<BridgeStore["update"]>[1] = {
+        ...(typeof b.name === "string" ? { name: b.name } : {}),
+        ...(allow ? { allow } : {}),
+        ...(visibility ? { visibility } : {}),
+      };
       return { status: 200, body: m.view(store.update(bridge.id, change)) };
     }
     if (rest.length === 2 && rest[1] === "check" && method === "POST") {

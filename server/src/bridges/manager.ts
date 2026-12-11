@@ -16,6 +16,7 @@ import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, 
 import { Backoff, type BackoffOptions, sleep } from "./backoff.ts";
 import { Dedupe } from "./dedupe.ts";
 import { type Named, route, type Target } from "./links.ts";
+import { senderOf } from "./people.ts";
 import { type BridgeStore, BridgeStoreError } from "./store.ts";
 
 /** What a reply goes through: the bridge's paced outbound queue, into the chat the message came from. */
@@ -34,6 +35,11 @@ export interface Delivery {
   target: Target;
   event: Extract<BridgeInput, { kind: "message" }>;
   reply: Replier;
+  /**
+   * Who sent it on the team (#319): the account the platform user claimed, else the bridge's owner. The run uses
+   * their memory, vault and apps. Undefined in local mode.
+   */
+  authorId?: string;
 }
 
 /** Where routed traffic goes: the gateway, through code that alone writes transcript entries. */
@@ -72,6 +78,8 @@ export interface ManagerOptions {
   sink: BridgeSink;
   backoff?: BackoffOptions;
   now?: () => number;
+  /** Whether an account is still on the team (#319); a claim by someone who left is dropped. Default: yes. */
+  isMember?: (accountId: string) => boolean;
 }
 
 export class BridgeManager {
@@ -80,6 +88,7 @@ export class BridgeManager {
   private readonly sink: BridgeSink;
   private readonly backoffOpts: BackoffOptions;
   private readonly now: () => number;
+  private readonly isMember: (accountId: string) => boolean;
   private readonly running = new Map<string, Running>();
   // Kept across restarts of one bridge, so a reconnect after a credentials check still drops repeats.
   private readonly dedupes = new Map<string, Dedupe>();
@@ -91,6 +100,7 @@ export class BridgeManager {
     this.sink = opts.sink;
     this.backoffOpts = opts.backoff ?? {};
     this.now = opts.now ?? Date.now;
+    this.isMember = opts.isMember ?? (() => true);
   }
 
   /** Whether bridges of this kind can be added here yet. */
@@ -252,8 +262,8 @@ export class BridgeManager {
     if (!r.dedupe.first(`${event.kind}:${event.chatId}:${event.id}`)) return;
     const bridge = this.store.get(id);
     if (!bridge) return;
-    // FR-MSG-7: before any bot or model sees it. #319 adds the team checks.
-    if (event.userId === undefined || !bridge.allow.includes(event.userId)) {
+    // FR-MSG-7/8: before any bot or model sees it. Someone who claimed an id and then left the team is nobody.
+    if (!this.allowed(bridge, event.userId)) {
       r.status = { ...r.status, dropped: r.status.dropped + 1 };
       return;
     }
@@ -270,6 +280,13 @@ export class BridgeManager {
     });
   }
 
+  /** On the allow list, and not claimed by an account that has since left the team (#319). */
+  private allowed(bridge: Bridge, userId: string | undefined): boolean {
+    if (userId === undefined || !bridge.allow.includes(userId)) return false;
+    const person = bridge.people?.[userId];
+    return person === undefined || this.isMember(person);
+  }
+
   private async handle(bridge: Bridge, r: Running, event: BridgeInput): Promise<void> {
     const reply = this.replier(bridge.id, r, event.chatId, event.kind === "message" ? event.replyThread : undefined);
     if (event.kind !== "message") {
@@ -283,8 +300,9 @@ export class BridgeManager {
       await reply.send({ text: NOT_LINKED });
       return;
     }
+    const authorId = senderOf(bridge, event.userId);
     for (const target of routed.targets) {
-      await this.sink.message({ bridge, link: routed.link, target, event, reply });
+      await this.sink.message({ bridge, link: routed.link, target, event, reply, ...(authorId ? { authorId } : {}) });
     }
   }
 
