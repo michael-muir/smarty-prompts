@@ -1,7 +1,7 @@
 # SmartyPrompts
 
 A desktop agent app (repository `smarty-prompts`), its interface modeled on Grok Bot's, keeping its agent
-behavior, with a swappable model backend. Roadmap and issues: GitHub milestones "Phase 1" to "Phase 10".
+behavior, with a swappable model backend. Roadmap and issues: GitHub milestones "Phase 1" to "Phase 11".
 
 ## How work is done
 

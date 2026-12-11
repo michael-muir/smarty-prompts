@@ -219,3 +219,32 @@ connection to one of those apps; it carries messages both ways and never changes
 Out of scope for Phase 10: WhatsApp, Signal, iMessage, Matrix and other apps; voice and video calls in bridged
 apps; a hosted relay for Teams without a public URL; slash-command menus beyond text commands; bridging one
 conversation into several apps at once.
+
+## 13. Phase 11: more chat apps
+
+Added 2026-12-10. People also talk to their bots from WhatsApp, Matrix and Signal, on the same bridges as
+Phase 10, and Slack and Discord chats show their real names. Each app works differently, and the app and guide
+say plainly what that means:
+
+- **WhatsApp** uses Meta's official WhatsApp Cloud API. Meta calls the gateway, so it needs the public HTTPS
+  address (`GATEWAY_PUBLIC_URL`). A bot may reply freely only within 24 hours of the person's last message. After
+  that, WhatsApp allows only a pre-approved template message (for example "Your bot has an answer, reply to see
+  it"), so a long task or a late approval waits until the person writes again.
+- **Matrix** connects out to any homeserver; no public address is needed. Only unencrypted rooms are supported.
+- **Signal** has no official bot API. It works through the community signal-cli REST API server, run beside the
+  gateway, using a phone number linked like a second device. Signal may limit numbers that behave like bots; a
+  spare number is recommended.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-MSG2-1 | A person can connect a WhatsApp, Matrix or Signal bridge from Settings, with fields that fit each app, and see whether it is connected. | M |
+| P-MSG2-2 | WhatsApp uses the official Cloud API: replies within the 24-hour window, an approved template outside it, approval buttons in the chat, and files both ways. The app explains the window and the public-address need. | M |
+| P-MSG2-3 | Matrix works with any homeserver through an access token, with no public address, in unencrypted rooms. | M |
+| P-MSG2-4 | Signal works through a signal-cli REST API server the owner runs (a ready compose service is provided) and a linked number, with approvals by text reply. The app says it is not an official bot API. | M |
+| P-MSG2-5 | Slack and Discord recent chats and links show the channel or person's name instead of an ID. | S |
+| P-MSG2-6 | Everything from Phase 10 holds for the new apps: allow lists, one bot per chat with @mentions, in-chat approvals (buttons where the app has them, `approve N` otherwise), team sharing, tokens as secrets, reconnecting, and a guide for each app. | M |
+
+Out of scope for Phase 11: end-to-end encrypted Matrix rooms; WhatsApp groups, the WhatsApp Business app
+(non-API) and unofficial WhatsApp clients; Signal without the REST server, or registering a new Signal number
+from the app; iMessage, SMS and other apps; voice and video calls; editing replies in place on WhatsApp and
+Signal; marketing or bulk template messages.
