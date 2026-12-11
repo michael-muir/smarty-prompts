@@ -56,7 +56,7 @@ export const USER_ID_HINT: Readonly<Record<BridgeKind, string>> = {
   telegram: "Telegram user IDs (numbers), like 123456789.",
   discord: "Discord user IDs, like 80351110224678912 (turn on Developer Mode, then Copy User ID).",
   teams: "Microsoft Entra object IDs, like 6f1c2e4a-… (Entra admin center › Users › the person › Object ID).",
-  whatsapp: "Phone numbers with the country code, like +447700900123.",
+  whatsapp: "Phone numbers with the country code, digits only, like 447700900123.",
   matrix: "Matrix user IDs, like @ada:matrix.org.",
   signal: "Phone numbers with the country code, like +447700900123.",
 };
