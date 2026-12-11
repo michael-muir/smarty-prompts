@@ -166,6 +166,7 @@ import type { BotRegistry } from "./bots.ts";
 import type { BridgeManager } from "./bridges/manager.ts";
 import { bridgeRoute } from "./bridges/routes.ts";
 import type { BridgeStore } from "./bridges/store.ts";
+import type { TeamsHub } from "./bridges/teams.ts";
 import type { ComputerManager } from "./computer.ts";
 import type { ConnectorHub } from "./connectors/hub.ts";
 import { CALLBACK_PATH } from "./connectors/oauth.ts";
@@ -330,7 +331,7 @@ export interface HttpDeps {
   /** Mailboxes routines can watch (#280). */
   mail?: MailDeps;
   /** Messaging bridges (#318). */
-  bridges?: { manager: BridgeManager; store: BridgeStore };
+  bridges?: { manager: BridgeManager; store: BridgeStore; teams?: TeamsHub };
   /** The web app's build, served at / (#159). */
   webDir?: string;
   /** Accounts, sessions, devices and pairing (#160). */
@@ -464,6 +465,19 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     if (!link || !d.library || !d.bots.get(link.botId) || !makerSees(d, by, link.botId, link.itemId))
       return send(res, 404, { error: "This link doesn't work any more." });
     return sendLibrary(res, servedItem(d.library, link.botId, link.itemId));
+  }
+  // Teams (#325): Bot Framework posts activities here; its signed JWT is the authorization, checked by the adapter.
+  if (
+    method === "POST" &&
+    parts.length === 4 &&
+    parts[0] === "bridges" &&
+    parts[2] === "teams" &&
+    parts[3] === "messages"
+  ) {
+    const id = parts[1];
+    if (!id || !d.bridges?.teams) return send(res, 404, { error: "There's no such bridge." });
+    const r = await d.bridges.teams.receive(id, req.headers.authorization, await readJson(req));
+    return send(res, r.status, r.body ?? {});
   }
   const bearer = bearerOf(req);
   const cookie = cookieOf(req, SESSION_COOKIE);
