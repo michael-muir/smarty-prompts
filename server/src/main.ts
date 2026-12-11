@@ -12,6 +12,7 @@ import { discordFactory } from "./bridges/discord.ts";
 import { BridgeManager } from "./bridges/manager.ts";
 import { matrixFactory } from "./bridges/matrix.ts";
 import { mayAnswerRun } from "./bridges/people.ts";
+import { signalFactory } from "./bridges/signal.ts";
 import { gatewaySink } from "./bridges/sink.ts";
 import { slackFactory } from "./bridges/slack.ts";
 import { BridgeStore } from "./bridges/store.ts";
@@ -378,6 +379,7 @@ const bridges = new BridgeManager({
     teamsFactory({ publicUrl }),
     matrixFactory(),
     whatsappFactory({ publicUrl }),
+    signalFactory(),
   ],
   publicUrl,
   // A claim by someone who has left the team counts for nothing (#319).
