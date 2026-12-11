@@ -3,6 +3,7 @@
 import type {
   Bridge,
   BridgeEvent,
+  BridgeFile,
   BridgeInput,
   BridgeLimits,
   BridgeLink,
@@ -23,6 +24,8 @@ import { type BridgeStore, BridgeStoreError } from "./store.ts";
 export interface Replier {
   send(message: OutMessage): Promise<MessageRef>;
   edit(ref: MessageRef, message: OutMessage): Promise<void>;
+  /** Fetches a file of the message (#320); undefined when the app's adapter can't. */
+  download?(file: BridgeFile): Promise<Uint8Array>;
   limits: BridgeLimits;
   /** Fires when the bridge stops. */
   signal: AbortSignal;
@@ -309,9 +312,20 @@ export class BridgeManager {
   private replier(id: string, r: Running, chatId: string, replyThread: string | undefined): Replier {
     const thread = replyThread ? { replyThread } : {};
     const limits = r.adapter?.limits ?? { textLength: 2000, editIntervalMs: 1500, canEdit: false, fileBytes: 0 };
+    const canDownload = r.adapter?.download !== undefined;
     return {
       send: (m) => this.send(id, chatId, { ...thread, ...m }),
       edit: (ref, m) => this.edit(id, ref, m),
+      // Downloads go through the paced queue too: they are calls to the app's API.
+      ...(canDownload
+        ? {
+            download: (file: BridgeFile) =>
+              this.outbound(id, (a, signal) => {
+                if (!a.download) throw new BridgeError("This app can't send files to the bot.");
+                return a.download(file, signal);
+              }),
+          }
+        : {}),
       limits,
       signal: r.controller.signal,
     };

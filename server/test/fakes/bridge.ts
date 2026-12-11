@@ -5,7 +5,7 @@ import {
   BridgeAuthError,
   RetryAfterError,
 } from "../../src/bridges/adapter.ts";
-import type { BridgeEvent, BridgeKind, BridgeLimits, MessageRef, OutMessage } from "../../src/types.ts";
+import type { BridgeEvent, BridgeFile, BridgeKind, BridgeLimits, MessageRef, OutMessage } from "../../src/types.ts";
 
 export const FAKE_TOKEN = "fake-token-Xq93-secret";
 
@@ -30,6 +30,12 @@ export class FakeApp {
   failSends: unknown[] = [];
   /** Credentials the app accepts. */
   goodToken = FAKE_TOKEN;
+  /** The app's limits, read by each adapter when asked (#320 tests change them). */
+  limits: BridgeLimits = FAKE_LIMITS;
+  /** Files people sent, by id, for `download` (#320); none: the adapter has no download. */
+  files: Map<string, Uint8Array> | undefined;
+  /** What the next edits throw, in order. */
+  failEdits: unknown[] = [];
   private waiters: ((c: FakeConnection) => void)[] = [];
 
   factory(kind: BridgeKind = "telegram"): AdapterFactory {
@@ -51,8 +57,20 @@ export class FakeApp {
 
   private adapter(): BridgeAdapter {
     let count = 0;
+    const app = this;
     return {
-      limits: FAKE_LIMITS,
+      get limits() {
+        return app.limits;
+      },
+      ...(this.files
+        ? {
+            download: async (file: BridgeFile) => {
+              const content = app.files?.get(file.id);
+              if (!content) throw new Error(`no file ${file.id}`);
+              return content;
+            },
+          }
+        : {}),
       connect: (signal, onEvent) => {
         const fail = this.failConnects.shift();
         if (fail !== undefined) return Promise.reject(fail);
@@ -78,6 +96,8 @@ export class FakeApp {
         return { chatId, id: `m${count}` };
       },
       edit: async (ref, message) => {
+        const fail = this.failEdits.shift();
+        if (fail !== undefined) throw fail;
         this.edits.push({ ref, message });
       },
     };

@@ -36,6 +36,8 @@ export type EntryBody =
       routine?: RoutineMark;
       /** Who sent it, on a gateway with a team (#285): their account id. */
       authorId?: string;
+      /** Sent through a messaging bridge (#320): the app and its own id for the sender, as metadata. */
+      via?: BridgeSender;
     }
   | { kind: "assistant_text"; text: string; streaming: boolean }
   | { kind: "status"; label: string; tool: string; state: "running" | "done" | "failed" }
@@ -1461,6 +1463,15 @@ export interface BridgeStatus {
 /** A bridge as the routes return it: never a secret value. */
 export interface PublicBridge extends Bridge {
   status: BridgeStatus;
+}
+
+/** Who sent a bridged message, in the app's own terms (#320); kept on the user entry, never used for access. */
+export interface BridgeSender {
+  bridgeId: string;
+  kind: BridgeKind;
+  /** The app's id for the person. */
+  userId: string;
+  userName?: string;
 }
 
 /** A file attached to an inbound message; the adapter fetches it only when asked (#320). */

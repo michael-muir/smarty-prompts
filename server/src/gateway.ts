@@ -35,6 +35,7 @@ import {
   type ApprovalDecision,
   type Bot,
   type BotActivity,
+  type BridgeSender,
   CARD_KINDS,
   type CardAnswer,
   type CardKind,
@@ -571,6 +572,11 @@ export class Gateway {
     cardKinds: readonly CardKind[] = [],
     /** Who sent it on a team (#285): the run uses their memory, vault and connected apps. */
     authorId?: string,
+    /**
+     * From a messaging bridge (#320): files written to the bot's workspace before the run, and the app's own id for
+     * the sender, kept on the entry as metadata.
+     */
+    extra: { files?: readonly RunFile[]; via?: BridgeSender } = {},
   ): Promise<{ entry: TranscriptEntry; done: Promise<void> }> {
     const bot = this.bots.get(botId);
     if (!bot) throw new BotNotFoundError(`Unknown bot ${botId}`);
@@ -592,11 +598,24 @@ export class Gateway {
       bot,
       provider,
       prompt,
-      { runId, threadId, session, cardKinds: [...cardKinds], ...by },
+      {
+        runId,
+        threadId,
+        session,
+        cardKinds: [...cardKinds],
+        ...by,
+        ...(extra.files?.length ? { files: extra.files } : {}),
+      },
       () => {
         entry = this.store.append(
           botId,
-          { kind: "user_message", text, ...(clientNonce ? { clientNonce } : {}), ...(authorId ? { authorId } : {}) },
+          {
+            kind: "user_message",
+            text,
+            ...(clientNonce ? { clientNonce } : {}),
+            ...(authorId ? { authorId } : {}),
+            ...(extra.via ? { via: extra.via } : {}),
+          },
           { runId, threadId },
         );
       },

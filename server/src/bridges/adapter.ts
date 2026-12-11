@@ -1,5 +1,5 @@
 // The one interface every messaging app's adapter implements (#318), and the errors adapters throw to steer the core.
-import type { Bridge, BridgeEvent, BridgeKind, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
+import type { Bridge, BridgeEvent, BridgeFile, BridgeKind, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
 
 /**
  * A live connection to one app for one bridge. Adapters only turn the app's traffic into `BridgeEvent`s and
@@ -18,6 +18,11 @@ export interface BridgeAdapter {
   send(chatId: string, message: OutMessage, signal: AbortSignal): Promise<MessageRef>;
   /** Replaces a posted message's text and buttons; throws `RetryAfterError` on a rate limit. */
   edit(ref: MessageRef, message: OutMessage, signal: AbortSignal): Promise<void>;
+  /**
+   * Fetches an inbound message's file through the app's file API (#320). Optional: without it, files sent to the
+   * bot are refused with a reply. The core checks the size against `limits.fileBytes` before asking.
+   */
+  download?(file: BridgeFile, signal: AbortSignal): Promise<Uint8Array>;
 }
 
 /** Makes adapters of one kind, and checks credentials before a bridge is saved. */
