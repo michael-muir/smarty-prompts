@@ -122,6 +122,14 @@ export class FakeBotFramework {
       if (!good) return answer(401, { error: "invalid_client" });
       return answer(200, { token_type: "Bearer", access_token: "connector-token", expires_in: 3600 });
     }
+    // An inline attachment on the connector needs the token; a pre-signed file address must not get it.
+    if (path.startsWith("/connector/attachments/") || path.startsWith("/files/")) {
+      const needs = path.startsWith("/connector/");
+      const ok = needs ? req.headers.authorization === "Bearer connector-token" : !req.headers.authorization;
+      res.writeHead(ok ? 200 : 401);
+      res.end(ok ? `contents of ${path}` : "");
+      return;
+    }
     if (path.startsWith("/connector/v3/conversations/")) {
       const limit = this.rateLimits.shift();
       if (limit !== undefined) return answer(429, { error: "Too many requests" }, { "retry-after": String(limit) });

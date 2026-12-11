@@ -209,6 +209,32 @@ test("replies, updates and Adaptive Card buttons go through the connector; a car
   });
 });
 
+test("download fetches inbound files, with the bot's token only on the connector's own addresses", async () => {
+  await withFake(async (fake) => {
+    const { a, hub, ctl, done } = await running(fake);
+    await hub.receive("t1", `Bearer ${fake.jwt()}`, fake.activity());
+    assert.ok(a.download);
+    const signal = AbortSignal.timeout(2000);
+    const inline = await a.download({ id: `${fake.serviceUrl}attachments/i1`, name: "i.png", size: 0 }, signal);
+    assert.equal(Buffer.from(inline).toString(), "contents of /connector/attachments/i1");
+    const signed = await a.download({ id: `${fake.base}/files/plan.pdf`, name: "plan.pdf", size: 0 }, signal);
+    assert.equal(Buffer.from(signed).toString(), "contents of /files/plan.pdf");
+    ctl.abort();
+    await done;
+  });
+});
+
+test("markup: Teams HTML comes in as Markdown with @mentions", () => {
+  const m = toInbound({
+    type: "message",
+    id: "m1",
+    conversation: { id: "a:c" },
+    from: { id: "u" },
+    text: "<p><at>Smarty</at>&nbsp;a &amp; b</p>",
+  });
+  assert.equal(m?.kind === "message" ? m.text : "", "@Smarty a & b");
+});
+
 test("channel threads, edits, deletes and files map both ways; a 429 is RetryAfterError", async () => {
   await withFake(async (fake) => {
     const { a, hub, ctl, events, done } = await running(fake);

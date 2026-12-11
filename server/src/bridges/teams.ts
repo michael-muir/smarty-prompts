@@ -3,6 +3,7 @@
 import { createPublicKey, type JsonWebKey, verify } from "node:crypto";
 import type { Bridge, BridgeEvent, BridgeFile, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
+import { fromApp, toMarkup } from "./markup.ts";
 
 export const BOT_FRAMEWORK_OPENID = "https://login.botframework.com/v1/.well-known/openidconfiguration";
 export const BOT_FRAMEWORK_ISSUER = "https://api.botframework.com";
@@ -202,6 +203,22 @@ export class TeamsAdapter implements BridgeAdapter {
     const base = baseConversation(ref.chatId);
     const path = `${this.activities(base, ref.chatId)}/${encodeURIComponent(ref.id)}`;
     await this.call("PUT", path, { ...toActivity(message), id: ref.id }, signal);
+  }
+
+  /**
+   * Fetches a file someone sent. Its id is the address Teams gave: a pre-signed download address, or an inline
+   * attachment on the connector that needs the bot's token. The token only goes to the connector's own addresses.
+   */
+  async download(file: BridgeFile, signal: AbortSignal): Promise<Uint8Array> {
+    if (!isHttpUrl(file.id)) throw new BridgeError(`Teams gave no address for ${file.name}.`);
+    const onConnector = [...this.serviceUrls.values()].some((s) => file.id.startsWith(s.replace(/\/*$/, "/")));
+    const headers: Record<string, string> = onConnector
+      ? { authorization: `Bearer ${await this.tokens.get(signal)}` }
+      : {};
+    const res = await fetch(file.id, { headers, signal });
+    if (res.status === 429) throw new RetryAfterError(1000, "Teams asked to slow down.");
+    if (!res.ok) throw new BridgeError(`Teams didn't hand over ${file.name} (${res.status}).`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   private activities(chatId: string, conversation: string): string {
@@ -417,7 +434,7 @@ export function toInbound(a: Record<string, unknown>): BridgeEvent | undefined {
 
 /** A message activity: Markdown text, buttons as an Adaptive Card, and a note for files Teams can't take yet. */
 export function toActivity(m: OutMessage): Record<string, unknown> {
-  let text = m.text;
+  let text = toMarkup("teams", m.text);
   if (m.files?.length) {
     const names = m.files.map((f) => f.name).join(", ");
     text = `${text}${text ? "\n\n" : ""}_Files can't be sent to Teams yet: ${names} (in the bot's workspace)._`;
@@ -450,12 +467,18 @@ function baseConversation(id: string): string {
   return id.replace(/;messageid=.*$/, "");
 }
 
-/** Teams text with `<at>Name</at>` mentions as `@Name`, so the core can match bots named in it. */
+/** Teams text (HTML, `<at>Name</at>` mentions) as Markdown with `@Name`, so the core can match bots named in it. */
 function plainText(text: string): string {
-  return text
-    .replace(/<at>([^<]*)<\/at>/g, "@$1")
-    .replace(/&nbsp;/g, " ")
-    .trim();
+  return fromApp("teams", text.replace(/&nbsp;/g, " "));
+}
+
+function isHttpUrl(url: string): boolean {
+  try {
+    const p = new URL(url).protocol;
+    return p === "https:" || p === "http:";
+  } catch {
+    return false;
+  }
 }
 
 function isHttps(url: string | undefined): boolean {
