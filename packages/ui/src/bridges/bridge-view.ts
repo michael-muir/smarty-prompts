@@ -69,7 +69,7 @@ export const TEAMS_NOTE =
 export const GUIDE_NOTE = "Step-by-step setup for each app is in the bridges guide (docs/bridges.md).";
 
 /**
- * One field of the add form (#357): a secret (`secrets`) or a plain setting (`config`). `masked` ones are password
+ * One field of the add form (issue 357): a secret (`secrets`) or a plain setting (`config`). `masked` ones are password
  * inputs, never shown again; Teams' IDs are secrets shown as typed.
  */
 export interface FormField {
@@ -84,10 +84,10 @@ export interface FormField {
   default?: string;
 }
 
-/** The field WhatsApp's webhook handshake checks (#352): the dialog fills it with a fresh token to copy into Meta. */
+/** The field WhatsApp's webhook handshake checks (issue 352): the dialog fills it with a fresh token to copy into Meta. */
 export const VERIFY_TOKEN = "verifyToken";
 
-/** Signal's "the server is secured" setting (#354): a checkbox here, "yes" when ticked. */
+/** Signal's "the server is secured" setting (issue 354): a checkbox here, "yes" when ticked. */
 export const ALLOW_REMOTE = "allowRemote";
 export const REMOTE_YES = "yes";
 export const ALLOW_REMOTE_LABEL = "I've secured the Signal server myself";
@@ -100,7 +100,7 @@ export function newVerifyToken(): string {
 
 /**
  * The add form's fields for an app: the hand-written ones for the Phase 10 apps, otherwise what the gateway declares
- * (GET /bridges/apps, #351). An app the gateway didn't list has none.
+ * (GET /bridges/apps, issue 351). An app the gateway didn't list has none.
  */
 export function fieldsFor(kind: BridgeKind, apps: readonly BridgeApp[] | undefined): FormField[] {
   const own = SECRET_FIELDS[kind];
@@ -263,7 +263,7 @@ export function statusTone(b: PublicBridge): Tone {
   return undefined;
 }
 
-/** Under a bridge's webhook URL (#357): where it goes in the app. */
+/** Under a bridge's webhook URL (issue 357): where it goes in the app. */
 export const WEBHOOK_HINT: Partial<Readonly<Record<BridgeKind, string>>> = {
   whatsapp:
     "Paste these into your Meta app › WhatsApp › Configuration › Webhook, then subscribe to messages. WhatsApp " +
@@ -272,7 +272,7 @@ export const WEBHOOK_HINT: Partial<Readonly<Record<BridgeKind, string>>> = {
 };
 export const WEBHOOK_HINT_DEFAULT = "Paste this into the app's settings: it posts each message here.";
 
-/** A recent chat's line when the bridge can't read it (#357): an encrypted Matrix room. */
+/** A recent chat's line when the bridge can't read it (issue 357): an encrypted Matrix room. */
 export const ENCRYPTED_CHAT = "Encrypted: not supported";
 
 /** "#general (C0123) → Nova", or the id alone when the app gave no name. */

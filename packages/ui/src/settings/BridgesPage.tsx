@@ -351,7 +351,7 @@ function BridgeDetails({
   return (
     <div id={id} className="bridge-details">
       {bridge.webhookUrl && (
-        // Apps that post to the gateway (#351): the address to paste into the app's settings.
+        // Apps that post to the gateway (issue 351): the address to paste into the app's settings.
         <fieldset className="bridge-section">
           <legend className="bridge-section-title">Webhook</legend>
           <div className="bridge-inline">
@@ -501,7 +501,7 @@ function BridgeDetails({
                     </span>
                   </span>
                   {c.encrypted ? (
-                    // The bridge can't read end-to-end encrypted chats (#353), so there's nothing to link.
+                    // The bridge can't read end-to-end encrypted chats (issue 353), so there's nothing to link.
                     <span className="bridge-unsupported">{ENCRYPTED_CHAT}</span>
                   ) : (
                     <button

@@ -59,7 +59,7 @@ export function BridgeDialog({
     first.current?.focus();
   }, []);
 
-  // The apps this gateway can bridge (#351). An older gateway, or a failed call, leaves the Phase 10 four.
+  // The apps this gateway can bridge (issue 351). An older gateway, or a failed call, leaves the Phase 10 four.
   useEffect(() => {
     let live = true;
     call("listBridgeApps").then(
@@ -73,7 +73,7 @@ export function BridgeDialog({
     };
   }, []);
 
-  // WhatsApp's verify token: made here, so the owner can copy the same one into Meta (#357).
+  // WhatsApp's verify token: made here, so the owner can copy the same one into Meta (issue 357).
   const needsToken = fields.some((f) => f.name === VERIFY_TOKEN) && !form.secrets[VERIFY_TOKEN];
   useEffect(() => {
     if (needsToken) setForm((f) => ({ ...f, secrets: { ...f.secrets, [VERIFY_TOKEN]: newVerifyToken() } }));
@@ -148,7 +148,7 @@ export function BridgeDialog({
     const value = form.secrets[f.name] ?? "";
     const hintId = `${id}-${f.name}-hint`;
     if (f.name === ALLOW_REMOTE) {
-      // Signal's server has no password (#354): the owner says so in one tick, sent as "yes".
+      // Signal's server has no password (issue 354): the owner says so in one tick, sent as "yes".
       return (
         <label key={`${form.kind}-${f.name}`} className="connector-check bridge-remote">
           <input
