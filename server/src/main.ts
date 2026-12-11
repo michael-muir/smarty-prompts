@@ -13,6 +13,7 @@ import { mayAnswerRun } from "./bridges/people.ts";
 import { gatewaySink } from "./bridges/sink.ts";
 import { slackFactory } from "./bridges/slack.ts";
 import { BridgeStore } from "./bridges/store.ts";
+import { telegramFactory } from "./bridges/telegram.ts";
 import { workspaceFileIn } from "./bridges/workspace.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
@@ -366,7 +367,7 @@ gateway.useRooms(new RoomStore(dataDir));
 const bridgeStore = new BridgeStore(dataDir, secretStore);
 const bridges = new BridgeManager({
   store: bridgeStore,
-  factories: [slackFactory()],
+  factories: [slackFactory(), telegramFactory()],
   // A claim by someone who has left the team counts for nothing (#319).
   isMember: (accountId) => auth.account(accountId) !== undefined,
   sink: gatewaySink({
