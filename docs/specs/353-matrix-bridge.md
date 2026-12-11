@@ -96,13 +96,13 @@ State kept with `host.state`: `{ nextBatch?: string; cards?: [eventId, n][]; enc
 | Acceptance criterion | Shown by (`bridge-matrix.test.ts`) |
 | --- | --- |
 | Homeserver URL + access token; check via `/account/whoami` | "check: whoami names the account; a refused token is an auth error; a bad homeserver is refused" |
-| `/sync` long poll (30 s, filter), `next_batch` persisted, restarts resume without replays | "sync: ready at once, then 30 s polls with the filter; messages, edits, deletes and files map"; "next_batch is saved after each batch: a new adapter resumes without replays, and a new bridge skips old history" |
+| `/sync` long poll (30 s, filter), `next_batch` persisted, restarts resume without replays | "sync: ready at once, then 30 s polls with the filter; messages, edits, deletes and files map"; "next_batch is saved after each batch: a new adapter resumes without replays, and a new bridge skips history" |
 | Joins only on invites from allowed people | "invites: joined only from allowed people" |
-| `PUT …/send/…/{txnId}`, idempotent; `m.replace` edits ≤ once per 1.5 s | "send: HTML and body; a retried send reuses its txn id and posts once"; "edits are m.replace relations; limits say 1.5 s" |
-| Approvals: text and ✅ / ❌ reactions | "a ✅ / ❌ reaction on a card becomes approve N / deny N; others are ignored"; "through the manager: a reaction from an allowed person answers the card, a stranger's is dropped" |
+| `PUT …/send/…/{txnId}`, idempotent; `m.replace` edits ≤ once per 1.5 s | "send: HTML and body; a retried send reuses its txn id and posts once"; "edits are m.replace relations"; "sync: …" checks `editIntervalMs` is 1,500 |
+| Approvals: text and ✅ / ❌ reactions | "a ✅ / ❌ reaction on a card becomes approve N / deny N; others are ignored"; "through the manager: a reaction from an allowed person reaches the bot as approve N, a stranger's is dropped" |
 | Media in (v1, v3 fallback), out via v3 upload | "files: downloads use authenticated media, falling back to v3; uploads go to v3" |
-| Encrypted rooms not linked, shown as unsupported, one plain reply then leave | "encrypted rooms: an invite gets one plain reply and a leave, shows in recent chats as encrypted; sends there are refused" |
-| 429 `retry_after_ms`; `M_UNKNOWN_TOKEN` stops | "errors: 429 is RetryAfterError with retry_after_ms; M_UNKNOWN_TOKEN is an auth error that stops the bridge" |
+| Encrypted rooms not linked, shown as unsupported, one plain reply then leave | "encrypted rooms: an invite gets one plain reply and a leave, shows as encrypted; sends there are refused" |
+| 429 `retry_after_ms`; `M_UNKNOWN_TOKEN` stops | "errors: 429 retry_after_ms is RetryAfterError; M_UNKNOWN_TOKEN stops the bridge" |
 | Fake homeserver, offline | `server/test/fakes/matrix.ts`; every test above |
 
 Other: abort stops a waiting sync promptly; chatInfo reads `m.room.name` and `m.room.encryption`.

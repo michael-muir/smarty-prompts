@@ -10,6 +10,7 @@ import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
 import { discordFactory } from "./bridges/discord.ts";
 import { BridgeManager } from "./bridges/manager.ts";
+import { matrixFactory } from "./bridges/matrix.ts";
 import { mayAnswerRun } from "./bridges/people.ts";
 import { gatewaySink } from "./bridges/sink.ts";
 import { slackFactory } from "./bridges/slack.ts";
@@ -369,7 +370,7 @@ gateway.useRooms(new RoomStore(dataDir));
 const bridgeStore = new BridgeStore(dataDir, secretStore);
 const bridges = new BridgeManager({
   store: bridgeStore,
-  factories: [slackFactory(), telegramFactory(), discordFactory(), teamsFactory({ publicUrl })],
+  factories: [slackFactory(), telegramFactory(), discordFactory(), teamsFactory({ publicUrl }), matrixFactory()],
   publicUrl,
   // A claim by someone who has left the team counts for nothing (#319).
   isMember: (accountId) => auth.account(accountId) !== undefined,
