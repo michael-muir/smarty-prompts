@@ -16,7 +16,8 @@ find user IDs and chat IDs. Teams also needs a public HTTPS address (see [Teams]
   asks that bot instead, as in group chats.
 - **Approvals.** When a bot needs approval for a step, the chat shows the card with buttons (and a text fallback:
   reply `approve 3` or `deny 3`). Only someone on the allow list who may answer that run can approve; anyone else
-  is refused. A card answered in the app is updated in the chat too.
+  is refused. A card answered in the app is updated in the chat too. Buttons and numbers survive a gateway
+  restart; a card that's no longer waiting (answered, or ended by the restart) says so and loses its buttons.
 - **Tokens.** Tokens are kept in the gateway's secret store, never in the bridge's record, a log, an error, the
   transcript or a model's context. Removing a bridge deletes them.
 - **Connection.** Slack, Telegram and Discord connect out from the gateway; no port is opened. If a connection
