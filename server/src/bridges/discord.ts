@@ -1,7 +1,16 @@
 // The Discord bridge (#324): gateway v10 over Node's WebSocket for events (heartbeat, identify, resume) and REST for
 // posting, editing and answering button presses. No listening port, no SDK.
 import { readFile, stat } from "node:fs/promises";
-import type { Bridge, BridgeEvent, BridgeFile, BridgeLimits, MessageRef, OutButton, OutMessage } from "../types.ts";
+import type {
+  Bridge,
+  BridgeEvent,
+  BridgeFile,
+  BridgeLimits,
+  ChatInfo,
+  MessageRef,
+  OutButton,
+  OutMessage,
+} from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
 import { sleep } from "./backoff.ts";
 import { fromApp, toMarkup } from "./markup.ts";
@@ -72,6 +81,8 @@ export class DiscordAdapter implements BridgeAdapter {
   private readonly buckets = new Map<string, number>();
   // Attachment id → its CDN address, from the messages seen, so `download` can fetch it (newest few hundred kept).
   private readonly attachments = new Map<string, string>();
+  // Server id → its name, for chat names (#356); a few servers at most, so never trimmed.
+  private readonly guilds = new Map<string, string>();
 
   private readonly api: string;
   private readonly token: string;
@@ -282,6 +293,49 @@ export class DiscordAdapter implements BridgeAdapter {
     return new Uint8Array(await res.arrayBuffer());
   }
 
+  /**
+   * A chat's name (#356): `#channel (Server)`, a DM's person, or a group DM's name or people. A lookup never stops
+   * the bridge: a refused token becomes a plain error, so the core keeps the ID and asks again later.
+   */
+  async chatInfo(chatId: string, signal: AbortSignal): Promise<ChatInfo> {
+    try {
+      const channel = await this.call("GET", `/channels/${chatId}`, undefined, signal, "GET /channels/:id");
+      if (!isRecord(channel)) return {};
+      const name = typeof channel.name === "string" && channel.name !== "" ? channel.name : undefined;
+      const people = Array.isArray(channel.recipients)
+        ? channel.recipients.map(personName).filter((n) => n !== "")
+        : [];
+      // 1 is a DM, 3 a group DM; everything else lives in a server.
+      if (channel.type === 1 || channel.type === 3) {
+        const who = name ?? people.join(", ");
+        return who ? { name: who } : {};
+      }
+      if (!name) return {};
+      const guildId = typeof channel.guild_id === "string" ? channel.guild_id : undefined;
+      const server = guildId ? await this.guildName(guildId, signal) : undefined;
+      return { name: server ? `#${name} (${server})` : `#${name}` };
+    } catch (err) {
+      if (err instanceof BridgeAuthError) throw new BridgeError(`${err.message} No name for ${chatId}.`);
+      throw err;
+    }
+  }
+
+  /** A server's name, asked once per adapter; a failure leaves it out rather than failing the channel's name. */
+  private async guildName(id: string, signal: AbortSignal): Promise<string | undefined> {
+    const known = this.guilds.get(id);
+    if (known !== undefined) return known;
+    try {
+      const guild = await this.call("GET", `/guilds/${id}`, undefined, signal, "GET /guilds/:id");
+      const name = isRecord(guild) && typeof guild.name === "string" ? guild.name : "";
+      if (name) this.guilds.set(id, name);
+      return name || undefined;
+    } catch (err) {
+      if (signal.aborted) throw err;
+      console.warn(`Discord didn't name server ${id}: ${errorText(err)}`);
+      return undefined;
+    }
+  }
+
   /** A REST call that first waits out its route's bucket, then notes what the answer says about the next one. */
   private async call(method: string, path: string, body: unknown, signal: AbortSignal, route: string) {
     const wait = (this.buckets.get(route) ?? 0) - Date.now();
@@ -452,6 +506,13 @@ function accountName(me: unknown): string {
 function time(v: unknown): number {
   const t = typeof v === "string" ? Date.parse(v) : Number.NaN;
   return Number.isFinite(t) ? t : Date.now();
+}
+
+/** A person's shown name: their display name, else their username; empty when there's neither. */
+function personName(user: unknown): string {
+  if (!isRecord(user)) return "";
+  if (typeof user.global_name === "string" && user.global_name !== "") return user.global_name;
+  return typeof user.username === "string" ? user.username : "";
 }
 
 function errorText(err: unknown): string {

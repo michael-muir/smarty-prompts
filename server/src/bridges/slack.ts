@@ -1,7 +1,16 @@
 // Slack bridge adapter (#322): Socket Mode over Node's WebSocket for events, the Web API over fetch for replies.
 import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
-import type { Bridge, BridgeEvent, BridgeFile, BridgeInput, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
+import type {
+  Bridge,
+  BridgeEvent,
+  BridgeFile,
+  BridgeInput,
+  BridgeLimits,
+  ChatInfo,
+  MessageRef,
+  OutMessage,
+} from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
 import { fromApp, toMarkup } from "./markup.ts";
 
@@ -167,6 +176,15 @@ export function slackInbound(envelopeType: string, payload: Json): BridgeInput[]
   return [];
 }
 
+/** A group DM's generated name ("mpdm-ana--bo-1") as the people in it ("ana, bo"). */
+export function groupDmName(name: string): string {
+  return name
+    .replace(/^mpdm-/, "")
+    .replace(/-\d+$/, "")
+    .split("--")
+    .join(", ");
+}
+
 /** Seconds in a Retry-After header as milliseconds; one second when it's missing or odd. */
 function retryAfterMs(header: string | null): number {
   const n = Number(header);
@@ -283,6 +301,32 @@ export class SlackAdapter implements BridgeAdapter {
     if (!ts) throw new BridgeError("Slack didn't say which message it posted.");
     for (const file of files) await this.upload(chatId, file, message.replyThread, signal);
     return { chatId: str(posted.channel) ?? chatId, id: ts };
+  }
+
+  /**
+   * A chat's name (#356): `#channel`, a DM's person, or a group DM's people. Needs `channels:read`, `groups:read`,
+   * `im:read`, `mpim:read` (and `users:read` for DMs). A lookup never stops the bridge: a missing scope or a refused
+   * token becomes a plain error, so the core keeps the ID and asks again later.
+   */
+  async chatInfo(chatId: string, signal: AbortSignal): Promise<ChatInfo> {
+    try {
+      const info = await slackCall(this.opts, "conversations.info", this.botToken, { channel: chatId }, signal);
+      const channel = rec(info.channel);
+      if (channel.is_im === true) {
+        const user = str(channel.user);
+        if (!user) return {};
+        const found = rec((await slackCall(this.opts, "users.info", this.botToken, { user }, signal)).user);
+        const profile = rec(found.profile);
+        const name = str(profile.display_name) ?? str(profile.real_name) ?? str(found.real_name) ?? str(found.name);
+        return name ? { name } : {};
+      }
+      const name = str(channel.name);
+      if (!name) return {};
+      return { name: channel.is_mpim === true ? groupDmName(name) : `#${name}` };
+    } catch (err) {
+      if (err instanceof BridgeAuthError) throw new BridgeError(`${err.message} No name for ${chatId}.`);
+      throw err;
+    }
   }
 
   async edit(ref: MessageRef, message: OutMessage, signal: AbortSignal): Promise<void> {
