@@ -116,6 +116,22 @@ signing keys) and drops anything else.
 - **Chat IDs**: a channel's conversation ID looks like `19:…@thread.tacv2`. It is in the channel's
   **Get link to channel** URL (the part after `/channel/`, URL-decoded).
 
+## Signal
+
+Signal has no official bot API. The bridge talks to a signal-cli REST API server that runs beside the gateway, with
+a phone number linked to it like a second device.
+
+1. **Start the server.** On a self-hosted gateway: `docker compose --profile signal up -d` in the install folder
+   (see the [self-hosting guide](self-host.md#signal)). The server has no password, so it publishes no port and
+   the bridge refuses a server address that isn't this machine or a Compose service name unless you confirm it is
+   secured.
+2. **Add the bridge** in **Settings › Bridges** with the server URL (`http://signal-cli:8080` with Compose) and the
+   number, then link it from your phone: **Signal › Settings › Linked devices › Link new device**, and scan the QR
+   code the bridge shows.
+
+- **User IDs**: phone numbers with the country code, like `+15551234567`.
+- **Approvals**: Signal has no buttons; reply `approve 3` or `deny 3`.
+
 ## Linking chats
 
 In **Settings › Bridges**, press **Manage** on a bridge. Under **Chats**, pick the bot in **Link chats to**. The
