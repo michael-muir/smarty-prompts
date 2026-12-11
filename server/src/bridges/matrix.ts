@@ -545,6 +545,9 @@ export class MatrixAdapter implements BridgeAdapter {
       if (!eventId) throw new BridgeError("Matrix didn't say which message it posted.");
       return { chatId: roomId, id: eventId };
     } catch (err) {
+      // Only a rate limit or a lost connection is tried again; reusing the id after a refusal could swallow a later,
+      // identical message the homeserver did post the first time.
+      if (err instanceof BridgeError && !(err instanceof RetryAfterError)) throw err;
       this.retryTxns.set(key, txn);
       for (const old of this.retryTxns.keys()) {
         if (this.retryTxns.size <= MAX_RETRY_TXNS) break;
