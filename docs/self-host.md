@@ -103,6 +103,23 @@ People can talk to the bots from Slack, Telegram, Discord or Microsoft Teams (Se
 and Discord connect out from the gateway and need nothing more. Teams needs an Azure Bot registration and the HTTPS
 address above set as `GATEWAY_PUBLIC_URL`. The [bridges guide](bridges.md) has the steps for each app.
 
+### Signal
+
+Signal has no bot API, so the Signal bridge uses a phone number linked to a signal-cli REST API server, the way a
+second device is linked. The Compose file has that server as an optional service; start it with the `signal`
+profile:
+
+```sh
+cd smartyprompts
+docker compose --profile signal up -d
+```
+
+The server has no password, so it publishes no port: only the gateway reaches it, at `http://signal-cli:8080` (the
+bridge's default server URL). Its linked-device keys are in the `signal` volume; back it up like `data`, and keep it
+as private. The image tag is pinned in `compose.yaml`; to update the server, change the tag there and run the
+command again. Without `--profile signal`, `docker compose` commands leave the Signal server alone, so add the flag
+to `pull`, `up` and `stop` while you use it. The [bridges guide](bridges.md#signal) covers linking the number.
+
 ## Update
 
 ```sh

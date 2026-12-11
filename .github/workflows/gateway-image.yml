@@ -39,6 +39,26 @@ jobs:
       - uses: actions/checkout@v4
       - run: shellcheck --shell=sh infra/compose/install.sh
 
+  compose-config:
+    name: Compose file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # The file parses with and without the Signal profile (#355), and the Signal server stays unpublished and pinned.
+      - name: docker compose config
+        shell: bash
+        working-directory: infra/compose
+        run: |
+          set -euo pipefail
+          touch .env
+          docker compose config --quiet
+          docker compose --profile signal config --quiet
+          [ -z "$(docker compose config --services | grep -x signal-cli || true)" ] || { echo "signal-cli runs without its profile"; exit 1; }
+          docker compose --profile signal config --services | grep -qx signal-cli
+          docker compose --profile signal config --format json > "$RUNNER_TEMP/compose.json"
+          jq -e '.services["signal-cli"] | (.ports // [] | length == 0) and (.image | test(":[0-9][^:]*$")) and .environment.MODE == "json-rpc"' "$RUNNER_TEMP/compose.json"
+
   image:
     name: Image (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
