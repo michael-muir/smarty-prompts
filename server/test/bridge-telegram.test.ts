@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { BridgeAuthError, BridgeError, RetryAfterError } from "../src/bridges/adapter.ts";
 import { BridgeManager, type Delivery } from "../src/bridges/manager.ts";
 import { BridgeStore } from "../src/bridges/store.ts";
-import { escapeTelegram, TelegramAdapter, telegramFactory, telegramInbound } from "../src/bridges/telegram.ts";
+import { TelegramAdapter, telegramFactory, telegramInbound } from "../src/bridges/telegram.ts";
 import { MemorySecretStore } from "../src/secrets.ts";
 import type { BridgeEvent } from "../src/types.ts";
 import { type FakeTelegram, startFakeTelegram, TG_TOKEN } from "./fakes/telegram.ts";
@@ -243,7 +243,23 @@ test("send posts HTML-escaped text with an inline keyboard in its topic; edit re
       adapter.send("-1001", { text: "x", buttons: [{ label: "y", payload: "p".repeat(65) }] }, signal),
       /too long/,
     );
-    assert.equal(escapeTelegram("a<b>&c"), "a&lt;b&gt;&amp;c");
+  });
+});
+
+test("markup: replies go out as Telegram HTML", async () => {
+  await withTelegram(async (tg) => {
+    const adapter = new TelegramAdapter(SECRETS, { apiBase: tg.apiBase });
+    await adapter.send("1", { text: "**Done** a<b `x<y`" }, new AbortController().signal);
+    assert.equal(tg.calls.at(-1)?.body.text, "<b>Done</b> a&lt;b <code>x&lt;y</code>");
+  });
+});
+
+test("download fetches an inbound file through getFile and the file address", async () => {
+  await withTelegram(async (tg) => {
+    const adapter = new TelegramAdapter(SECRETS, { apiBase: tg.apiBase });
+    const bytes = await adapter.download({ id: "D7", name: "a.txt", size: 9 }, new AbortController().signal);
+    assert.equal(Buffer.from(bytes).toString(), "contents of documents/D7.txt");
+    assert.equal(tg.calls.at(-1)?.method, "getFile");
   });
 });
 

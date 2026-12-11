@@ -61,6 +61,11 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", () => {
       void (async () => {
+        const file = /^\/file\/bot([^/]+)\/(.+)$/.exec(new URL(req.url ?? "/", "http://x").pathname);
+        if (file) {
+          res.writeHead(file[1] === TG_TOKEN ? 200 : 401);
+          return res.end(file[1] === TG_TOKEN ? `contents of ${file[2]}` : "");
+        }
         const m = /^\/bot([^/]+)\/(\w+)$/.exec(new URL(req.url ?? "/", "http://x").pathname);
         if (!m?.[1] || !m[2]) return send(res, 404, { ok: false, error_code: 404, description: "Not Found" });
         const [, token, method] = m;
@@ -105,6 +110,8 @@ export async function startFakeTelegram(): Promise<FakeTelegram> {
             return ok(res, { message_id: messageId, chat: { id: Number(body.chat_id) }, date: 1 });
           case "editMessageText":
             return ok(res, { message_id: body.message_id });
+          case "getFile":
+            return ok(res, { file_id: body.file_id, file_path: `documents/${String(body.file_id)}.txt` });
           case "answerCallbackQuery":
             return ok(res, true);
           default:

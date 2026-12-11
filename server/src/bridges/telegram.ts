@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import type { Bridge, BridgeEvent, BridgeFile, BridgeInput, BridgeLimits, MessageRef, OutMessage } from "../types.ts";
 import { type AdapterFactory, type BridgeAdapter, BridgeAuthError, BridgeError, RetryAfterError } from "./adapter.ts";
+import { fromApp, toMarkup } from "./markup.ts";
 
 export const TELEGRAM_API = "https://api.telegram.org";
 
@@ -40,11 +41,6 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v !== 
 const idOf = (v: unknown): string | undefined =>
   typeof v === "number" && Number.isFinite(v) ? String(v) : typeof v === "string" && v !== "" ? v : undefined;
 const secondsMs = (v: unknown): number => (typeof v === "number" && v > 0 ? v * 1000 : Date.now());
-
-/** Telegram's HTML parse mode needs only &, < and > escaped; Markdown → HTML conversion is #320's. */
-export function escapeTelegram(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
 
 /** One row of inline buttons; each press comes back as a callback query carrying the payload. */
 export function telegramKeyboard(message: OutMessage): Json {
@@ -112,7 +108,7 @@ export function telegramInbound(update: Json): BridgeInput[] {
   const userId = idOf(from.id);
   const messageId = idOf(m.message_id);
   if (!chatId || !userId || !messageId || from.is_bot === true) return [];
-  const text = str(m.text) ?? str(m.caption) ?? "";
+  const text = fromApp("telegram", str(m.text) ?? str(m.caption) ?? "");
   if (edited) {
     const editDate = typeof m.edit_date === "number" ? m.edit_date : undefined;
     return [
@@ -255,7 +251,7 @@ export class TelegramAdapter implements BridgeAdapter {
         "sendMessage",
         {
           chat_id: chatId,
-          text: escapeTelegram(message.text),
+          text: toMarkup("telegram", message.text),
           parse_mode: "HTML",
           ...thread,
           ...(message.buttons?.length ? { reply_markup: telegramKeyboard(message) } : {}),
@@ -285,7 +281,7 @@ export class TelegramAdapter implements BridgeAdapter {
         {
           chat_id: ref.chatId,
           message_id: Number(ref.id),
-          text: escapeTelegram(message.text),
+          text: toMarkup("telegram", message.text),
           parse_mode: "HTML",
           // An empty keyboard takes the buttons away once the approval is answered.
           reply_markup: telegramKeyboard(message),
@@ -297,6 +293,17 @@ export class TelegramAdapter implements BridgeAdapter {
       if (err instanceof BridgeError && err.message.includes("message is not modified")) return;
       throw err;
     }
+  }
+
+  /** Fetches a file someone sent: getFile gives its path, which is read from the Bot API's file address. */
+  async download(file: BridgeFile, signal: AbortSignal): Promise<Uint8Array> {
+    const path = str(rec(await telegramCall(this.opts, this.token, "getFile", { file_id: file.id }, signal)).file_path);
+    if (!path) throw new BridgeError(`Telegram didn't give a download address for ${file.name}.`);
+    const res = await this.opts.fetch(`${this.opts.apiBase}/file/bot${this.token}/${path}`, { signal });
+    if (res.status === 429) throw new RetryAfterError(1000);
+    // The address holds the token, so it's left out of the message.
+    if (!res.ok) throw new BridgeError(`Telegram didn't hand over ${file.name} (${res.status}).`);
+    return new Uint8Array(await res.arrayBuffer());
   }
 
   /** Stops the button's spinner in the person's app; the answer itself is posted by the core. */
