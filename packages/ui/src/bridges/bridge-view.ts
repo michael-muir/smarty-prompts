@@ -1,6 +1,6 @@
 // Settings › Bridges (issue 326), the parts without React: each app's token fields, the add form's checks and what it
 // sends, a bridge's status line, the allow list's parsing, link lines, and where a bot is bridged.
-import type { BridgeKind, NewBridge, PublicBridge } from "../../../contracts/src/index.ts";
+import type { BridgeKind, NewBridge, PublicBridge, TeamView } from "../../../contracts/src/index.ts";
 
 export const BRIDGE_APPS: readonly BridgeKind[] = ["slack", "telegram", "discord", "teams"];
 
@@ -131,4 +131,13 @@ export function linkText(link: { chatId: string; chatName?: string; botId: strin
 export function bridgedApps(bridges: readonly PublicBridge[], botId: string): string[] {
   const kinds = new Set(bridges.filter((b) => b.links.some((l) => l.botId === botId)).map((b) => b.kind));
   return BRIDGE_APPS.filter((k) => kinds.has(k)).map((k) => APP_NAMES[k]);
+}
+
+/**
+ * Whether to show a bridge's "Share with the team" switch (issue 339): only to its owner, on a team with someone to share
+ * it with, as with a bot's. The gateway refuses everyone else (FR-MSG-8).
+ */
+export function showsBridgeShare(bridge: PublicBridge, team: TeamView | undefined): boolean {
+  const me = team?.me;
+  return me !== null && me !== undefined && team !== undefined && team.people.length > 1 && bridge.ownerId === me.id;
 }

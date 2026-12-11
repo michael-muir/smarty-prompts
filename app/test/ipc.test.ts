@@ -84,6 +84,9 @@ test("bridges (#318, #326) are checked for shape", () => {
   ok("updateBridge", ["b1", { allow: ["U1", "U2"] }]);
   ok("updateBridge", ["b1", { name: "New" }]);
   bad("updateBridge", ["b1", { visibility: "team" }]);
+  ok("setBridgeShared", ["b1", true]);
+  bad("setBridgeShared", ["b1", "team"]);
+  bad("setBridgeShared", ["b1"]);
   ok("checkBridge", ["b1"]);
   ok("removeBridge", ["b1"]);
   bad("removeBridge", [""]);

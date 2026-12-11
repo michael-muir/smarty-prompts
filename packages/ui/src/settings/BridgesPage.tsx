@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PublicBot, PublicBridge } from "../../../contracts/src/index.ts";
 import { BridgeDialog } from "../bridges/BridgeDialog.tsx";
-import { bridgeLine, GUIDE_NOTE, linkText, parseUserIds, statusTone, USER_ID_HINT } from "../bridges/bridge-view.ts";
+import {
+  bridgeLine,
+  GUIDE_NOTE,
+  linkText,
+  parseUserIds,
+  showsBridgeShare,
+  statusTone,
+  USER_ID_HINT,
+} from "../bridges/bridge-view.ts";
 import "../bridges/bridges.css";
 import "../connectors/connectors.css";
-import { showsShareSwitch } from "../connectors/integrations-view.ts";
 import { call } from "../gateway.ts";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 import { useTeam } from "../team/team-state.ts";
@@ -24,10 +31,7 @@ export function BridgesPage({
 }: {
   bots: readonly PublicBot[];
   now?: () => number;
-  /**
-   * Shares a bridge with the team, or stops. The issue 318 routes can't yet (issue 319 adds it): until a caller passes this,
-   * the switch stays hidden. Resolves with the bridge as the gateway now has it.
-   */
+  /** Shares a bridge with the team, or stops (issue 339). Without it the switch stays hidden. Resolves with the bridge. */
   onShare?(id: string, shared: boolean): Promise<PublicBridge>;
 }) {
   const [bridges, setBridges] = useState<PublicBridge[]>();
@@ -42,7 +46,6 @@ export function BridgesPage({
   const addButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const team = useTeam();
-  const sharing = onShare !== undefined && showsShareSwitch(team);
 
   const reload = useCallback(async () => {
     try {
@@ -56,6 +59,14 @@ export function BridgesPage({
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  /** Shares or stops, then reads the list again so every row shows what the gateway now has. */
+  const share = async (id: string, shared: boolean): Promise<PublicBridge> => {
+    if (!onShare) throw new Error("Sharing isn't available here.");
+    const b = await onShare(id, shared);
+    void reload();
+    return b;
+  };
 
   /** Puts a changed bridge in the list, as the gateway answered. */
   const replace = (b: PublicBridge) => setBridges((list) => list?.map((x) => (x.id === b.id ? b : x)));
@@ -198,7 +209,7 @@ export function BridgesPage({
                       bridge={b}
                       bots={bots}
                       onChanged={replace}
-                      onShare={sharing ? onShare : undefined}
+                      onShare={onShare && showsBridgeShare(b, team) ? share : undefined}
                     />
                   )}
                 </li>
