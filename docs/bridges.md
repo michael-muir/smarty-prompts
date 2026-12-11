@@ -1,10 +1,12 @@
 # Messaging bridges
 
-A bridge lets people talk to your bots from Slack, Telegram, Discord or Microsoft Teams. You add one in
-**Settings › Bridges**: pick the app, paste its tokens, list who may talk to it, then link chats to bots.
+A bridge lets people talk to your bots from Slack, Telegram, Discord, Microsoft Teams, WhatsApp, Matrix or Signal.
+You add one in **Settings › Bridges**: pick the app, fill in its fields, list who may talk to it, then link chats to
+bots.
 
 This guide covers, for each app: creating the bot, the scopes or intents to grant, the tokens to paste, and how to
-find user IDs and chat IDs. Teams also needs a public HTTPS address (see [Teams](#microsoft-teams)).
+find user IDs and chat IDs. Teams and WhatsApp also need a public HTTPS address (see [Teams](#microsoft-teams) and
+[WhatsApp](#whatsapp)). The [ID formats](#id-formats) table sums up what each app's allow list and links take.
 
 ## How a bridge behaves
 
@@ -20,7 +22,10 @@ find user IDs and chat IDs. Teams also needs a public HTTPS address (see [Teams]
   restart; a card that's no longer waiting (answered, or ended by the restart) says so and loses its buttons.
 - **Tokens.** Tokens are kept in the gateway's secret store, never in the bridge's record, a log, an error, the
   transcript or a model's context. Removing a bridge deletes them.
-- **Connection.** Slack, Telegram and Discord connect out from the gateway; no port is opened. If a connection
+- **Apps without buttons or edits.** Signal and Matrix have no buttons: approvals are the text reply (on Matrix
+  also a ✅ or ❌ reaction on the card). WhatsApp and Signal can't edit a sent message, so the bot sends its final
+  reply once instead of updating it as it writes.
+- **Connection.** Slack, Telegram, Discord, Matrix and Signal connect out from the gateway; no port is opened. If a connection
   drops, the bridge tries again (1 s, doubling to a minute). Refused tokens stop the bridge until you press
   **Check**.
 
@@ -116,21 +121,123 @@ signing keys) and drops anything else.
 - **Chat IDs**: a channel's conversation ID looks like `19:…@thread.tacv2`. It is in the channel's
   **Get link to channel** URL (the part after `/channel/`, URL-decoded).
 
+## WhatsApp
+
+WhatsApp uses Meta's official WhatsApp Cloud API. Like Teams, Meta calls the gateway, so it needs a public HTTPS
+address: set `GATEWAY_PUBLIC_URL` to it (the [self-hosting guide](self-host.md#https-with-caddy) shows how). Until
+then, Settings lists WhatsApp greyed out, with the reason.
+
+1. **A Meta app.** At <https://developers.facebook.com/apps> › **Create app**, choose the **Business** type and
+   connect it to your business portfolio. Add the **WhatsApp** product: this is the Cloud API.
+2. **A phone number.** Under **WhatsApp › API Setup**, add and verify the number the bot will use (one that isn't
+   in the WhatsApp app on a phone). Copy its **Phone number ID** (a long number, not the phone number itself).
+3. **A permanent token.** The token on the API Setup page expires within a day. Instead, in **Business settings ›
+   Users › System users**, add a system user (Admin), give it the app and the WhatsApp account with full control,
+   and **Generate new token** with `whatsapp_business_messaging` and `whatsapp_business_management`, set to never
+   expire. This is the **Access token**.
+4. **The app secret.** **App settings › Basic › App secret** › **Show**. The gateway uses it to check that every
+   message really comes from Meta.
+5. **Add the bridge** in **Settings › Bridges** with the phone number ID, access token and app secret. The dialog
+   fills in a **Verify token** for you; keep it as it is.
+6. **The webhook.** Press **Manage** on the new bridge: it shows the **Webhook URL**
+   (`<GATEWAY_PUBLIC_URL>/bridges/<bridge id>/whatsapp/webhook`) and the verify token, each with **Copy**. In the
+   Meta app, **WhatsApp › Configuration › Webhook › Edit**: paste both and press **Verify and save**. Then, under
+   **Webhook fields**, subscribe to `messages`.
+7. **A message template** (optional; see the next section). In **WhatsApp Manager › Message templates**, create a
+   **Utility** template, for example "Your bot has a reply for you. Reply to this message to see it." Meta reviews
+   it, usually within minutes to a day. Once it's **Approved**, put its name and language (like `en_US`) in the
+   bridge's **Template name** and **Template language**.
+
+Meta limits how many people a new business account can message each day until the business is verified.
+
+### The 24-hour window
+
+WhatsApp lets a business send free-form messages only within 24 hours of the person's last message to it. What
+that means for bots:
+
+- A reply to something someone just wrote always goes through.
+- A reply that comes later (a long task, a routine's result, an approval card) can't be sent once their window has
+  closed. The bridge holds it and, if a template is set, sends the template once ("reply to see it"). When the
+  person writes back, the held replies arrive in order.
+- With no template set, the person isn't told; the bridge's row in Settings says a reply is waiting.
+- The reply is always kept in the bot's chat in SmartyPrompts. Held replies wait in the gateway's memory, so a
+  restart drops the pending delivery, not the chat.
+
+- **User IDs**: the person's phone number with the country code, digits only, as WhatsApp sends it: like
+  `447700900123` (no `+`).
+- **Chat IDs**: a chat is always a direct chat with one person, so its ID is the same number.
+
+## Matrix
+
+Matrix works with any homeserver (matrix.org or your own) through the standard client-server API. The gateway
+connects out, so it needs no public address.
+
+1. **A bot account.** Register a separate account for the bot on your homeserver, like `@smarty:example.org`. Don't
+   use your own: the bridge reads everything that account sees.
+2. **An access token.** Sign in as the bot in Element (a private window helps), then **Settings › Help & About ›
+   Advanced › Access Token**, copy it, and close the window **without signing out** (signing out revokes the
+   token). Or ask the server:
+   `curl -XPOST -d '{"type":"m.login.password","identifier":{"type":"m.id.user","user":"smarty"},"password":"…"}' https://matrix.example.org/_matrix/client/v3/login`
+   and copy `access_token`.
+3. **Add the bridge** with the **Homeserver URL** (the client API address, like `https://matrix.example.org`,
+   which can differ from the server name in user IDs) and the access token.
+4. **Invite the bot** to each room it should answer in.
+
+**Encrypted rooms aren't supported.** End-to-end encryption needs a device-key store, key sharing and backup, and
+device verification; getting any of them wrong silently loses messages, so the bridge doesn't do it. Use rooms with
+encryption off. It can't be turned off once on, so create a new room (in Element, **Create room** with **Enable
+end-to-end encryption** off). Encrypted rooms show in **Recent chats** as "Encrypted: not supported", and an invite
+to one gets one plain reply before the bot leaves. Element encrypts direct messages by default, so for a one-to-one
+chat create a room with encryption off and invite the bot.
+
+- **User IDs**: full Matrix IDs, like `@ada:matrix.org` (in Element, click a person's name).
+- **Chat IDs**: room IDs, like `!kTqvZcLMeXy:example.org`: in Element, **Room settings › Advanced › Internal room
+  ID**. Not the room's alias (`#room:example.org`).
+
 ## Signal
 
-Signal has no official bot API. The bridge talks to a signal-cli REST API server that runs beside the gateway, with
-a phone number linked to it like a second device.
+**Signal has no official bot API.** The bridge talks to the community signal-cli REST API server, which runs beside
+the gateway, with a spare phone number linked to it like a second device (the way Signal Desktop is linked).
+
+Know the risks first:
+
+- Signal doesn't support it. A Signal update can break it until signal-cli catches up.
+- Signal may limit or block a number that acts like a bot. Use a spare number, never your own.
+- The REST server has no password: anyone who can reach it can read and send as that number.
 
 1. **Start the server.** On a self-hosted gateway: `docker compose --profile signal up -d` in the install folder
-   (see the [self-hosting guide](self-host.md#signal)). The server has no password, so it publishes no port and
-   the bridge refuses a server address that isn't this machine or a Compose service name unless you confirm it is
-   secured.
-2. **Add the bridge** in **Settings › Bridges** with the server URL (`http://signal-cli:8080` with Compose) and the
-   number, then link it from your phone: **Signal › Settings › Linked devices › Link new device**, and scan the QR
-   code the bridge shows.
+   (see the [self-hosting guide](self-host.md#signal)). It publishes no port, and the bridge refuses a server address
+   that isn't this machine or a Compose service name unless you tick **I've secured the Signal server myself**
+   (only do that if it sits behind your own auth or a private network).
+2. **Link the spare number.** The number must already be registered with Signal on a phone. In **Settings ›
+   Bridges › Add bridge › Signal**, fill in the server URL (`http://signal-cli:8080` with Compose) and the number,
+   then press **Link a new number**. The gateway asks the server for a QR code and shows it. On the phone with that
+   number, open **Signal › Settings › Linked devices › Link new device** and scan it.
+3. **Add the bridge.** Press **Add**: the gateway checks the server and that the number is linked.
 
-- **User IDs**: phone numbers with the country code, like `+15551234567`.
-- **Approvals**: Signal has no buttons; reply `approve 3` or `deny 3`.
+Signal replies are plain text: no formatting, no buttons, and no edits, so each reply arrives whole. Approve by
+replying `approve 3` or `deny 3`. Messages the linked number sends itself (from the phone) are ignored.
+
+- **User IDs**: phone numbers with the country code, like `+447700900123`.
+- **Chat IDs**: a direct chat's ID is the person's number; a group's is `group.` followed by its ID. The easy way is
+  to have someone on the allow list write in the group and pick it from **Recent chats**. To list groups yourself:
+  `docker compose exec gateway node -e "fetch('http://signal-cli:8080/v1/groups/%2B447700900123').then(r=>r.json()).then(console.log)"`
+  (the bot's number, `+` written as `%2B`); each group's `id` is the chat ID.
+
+## ID formats
+
+What each app's allow list (user IDs) and links (chat IDs) take. Picking a chat from **Recent chats** saves finding
+its ID by hand.
+
+| App | User ID | Chat ID |
+| --- | --- | --- |
+| Slack | Member ID, `U012AB3CD` | Channel `C0123ABCD`, direct message `D0456EFGH` |
+| Telegram | Number, `123456789` | The person's user ID; groups `-100…` |
+| Discord | `80351110224678912` | Channel ID, like `80351110224678913` |
+| Microsoft Teams | Entra object ID, `6f1c2e4a-…` | `19:…@thread.tacv2` |
+| WhatsApp | Digits with the country code, `447700900123` | The same number |
+| Matrix | `@ada:matrix.org` | Room ID, `!kTqvZcLMeXy:example.org` |
+| Signal | `+447700900123` | The number; groups `group.<id>` |
 
 ## Linking chats
 
@@ -152,3 +259,9 @@ the bot answering there; the chat then gets the "not linked" reply.
 | Teams says it can't start | Set `GATEWAY_PUBLIC_URL` to an HTTPS address and check the messaging endpoint. |
 | The bot sees only commands in a Telegram group | Turn privacy mode off with BotFather (`/setprivacy`). |
 | The Discord bot sees empty messages | Turn on **Message Content Intent**. |
+| WhatsApp is greyed out in Settings | Set `GATEWAY_PUBLIC_URL` to an `https://` address and restart the gateway. |
+| Meta can't verify the WhatsApp webhook | The URL and verify token must match the bridge's (**Manage**), and the bridge must be connected. |
+| "A reply is waiting" on a WhatsApp bridge | The person's 24-hour window closed. Set an approved template, or wait for them to write. |
+| A Matrix room shows "Encrypted: not supported" | Use a room with encryption off. |
+| The Signal bridge can't reach its server | Start it with `docker compose --profile signal up -d`. |
+| Slack shows channel IDs, not names | Add `channels:read`, `groups:read`, `im:read`, `mpim:read` and reinstall the app. |
