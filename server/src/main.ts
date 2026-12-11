@@ -17,6 +17,7 @@ import { slackFactory } from "./bridges/slack.ts";
 import { BridgeStore } from "./bridges/store.ts";
 import { teamsFactory } from "./bridges/teams.ts";
 import { telegramFactory } from "./bridges/telegram.ts";
+import { whatsappFactory } from "./bridges/whatsapp.ts";
 import { workspaceFileIn } from "./bridges/workspace.ts";
 import { type ComputerManager, LocalFolderComputers } from "./computer.ts";
 import { ConnectorHub } from "./connectors/hub.ts";
@@ -370,7 +371,14 @@ gateway.useRooms(new RoomStore(dataDir));
 const bridgeStore = new BridgeStore(dataDir, secretStore);
 const bridges = new BridgeManager({
   store: bridgeStore,
-  factories: [slackFactory(), telegramFactory(), discordFactory(), teamsFactory({ publicUrl }), matrixFactory()],
+  factories: [
+    slackFactory(),
+    telegramFactory(),
+    discordFactory(),
+    teamsFactory({ publicUrl }),
+    matrixFactory(),
+    whatsappFactory({ publicUrl }),
+  ],
   publicUrl,
   // A claim by someone who has left the team counts for nothing (#319).
   isMember: (accountId) => auth.account(accountId) !== undefined,
