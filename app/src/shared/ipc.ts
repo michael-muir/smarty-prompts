@@ -674,6 +674,7 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   addBridge: (a): a is [NewBridge] => a.length === 1 && isNewBridge(a[0]),
   updateBridge: (a): a is [string, { name?: string; allow?: string[] }] =>
     a.length === 2 && isId(a[0]) && isBridgeChange(a[1]),
+  setBridgeShared: (a): a is [string, boolean] => a.length === 2 && isId(a[0]) && typeof a[1] === "boolean",
   checkBridge: (a): a is [string] => a.length === 1 && isId(a[0]),
   removeBridge: (a): a is [string] => a.length === 1 && isId(a[0]),
   linkBridgeChat: (a): a is [string, string, { botId: string; threadId?: string; chatName?: string }] =>

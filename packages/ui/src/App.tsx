@@ -792,7 +792,7 @@ export function App() {
           ) : settingsOpen.page === "mailboxes" ? (
             <MailboxesPage />
           ) : settingsOpen.page === "bridges" ? (
-            <BridgesPage bots={bots} />
+            <BridgesPage bots={bots} onShare={(id, shared) => call("setBridgeShared", id, shared)} />
           ) : settingsOpen.page === "routines" ? (
             <RoutinesPage bots={bots} />
           ) : settingsOpen.page === "memory" ? (

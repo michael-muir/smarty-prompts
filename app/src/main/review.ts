@@ -153,7 +153,8 @@ function answer(name: string, args: readonly unknown[]): unknown {
   if (name === "team")
     return scene.id === "settings-team" ||
       scene.id === "panel-share-secrets" ||
-      scene.id === "settings-integrations-team"
+      scene.id === "settings-integrations-team" ||
+      scene.id === "bridge-share-team"
       ? REVIEW_TEAM
       : { me: null, people: [], invites: [] };
   if (name === "createInvite") return REVIEW_INVITE;
@@ -165,7 +166,15 @@ function answer(name: string, args: readonly unknown[]): unknown {
   }
   if (name === "listMailboxes") return REVIEW_MAILBOXES;
   // Bridges (#326) only in their scenes: elsewhere the chat header stays as it was captured.
-  if (name === "listBridges") return scene.id.includes("bridge") ? REVIEW_BRIDGES : [];
+  if (name === "listBridges") {
+    if (!scene.id.includes("bridge")) return [];
+    // On the team (issue 339), Mia owns Team Slack and has shared it, so her switch shows and is on.
+    if (scene.id === "bridge-share-team")
+      return REVIEW_BRIDGES.map((b) =>
+        b.id === "br-slack" ? { ...b, ownerId: REVIEW_TEAM.me?.id ?? null, visibility: "team" as const } : b,
+      );
+    return REVIEW_BRIDGES;
+  }
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };

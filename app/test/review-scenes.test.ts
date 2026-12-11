@@ -48,6 +48,7 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "routine-email": null,
   "settings-bridges": null,
   "bridge-manage": null,
+  "bridge-share-team": null,
   "bridge-add": null,
   "bridge-add-teams": null,
   "chat-bridged": null,

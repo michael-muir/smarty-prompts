@@ -439,6 +439,11 @@ export class GatewayClient {
     return this.request("PATCH", `/bridges/${enc(id)}`, change);
   }
 
+  /** Shares a bridge with the team, or stops (issue 339). The gateway lets only its owner. */
+  setBridgeShared(id: string, shared: boolean): Promise<PublicBridge> {
+    return this.request("PATCH", `/bridges/${enc(id)}`, { visibility: shared ? "team" : "private" });
+  }
+
   checkBridge(id: string): Promise<PublicBridge> {
     return this.request("POST", `/bridges/${enc(id)}/check`, {});
   }

@@ -13,6 +13,7 @@ import {
   linkText,
   parseUserIds,
   SECRET_FIELDS,
+  showsBridgeShare,
   statusTone,
   TEAMS_NOTE,
 } from "../src/bridges/bridge-view.ts";
@@ -146,4 +147,18 @@ test("a bot's chat header lists each app it is bridged to once, in the apps' ord
   ];
   assert.deepEqual(bridgedApps(list, "nova"), ["Slack", "Telegram"]);
   assert.deepEqual(bridgedApps(list, "other"), []);
+});
+
+test("the share switch shows only to the bridge's owner, on a team with someone else (issue 339)", () => {
+  const at = "2026-12-01T10:00:00.000Z";
+  const mia = { id: "p-mia", name: "Mia", role: "owner" as const, createdAt: at };
+  const cy = { id: "p-cy", name: "Cy", role: "admin" as const, createdAt: at };
+  const people = [mia, cy];
+  const mine = bridge({ ownerId: "p-mia" });
+  assert.equal(showsBridgeShare(mine, undefined), false);
+  assert.equal(showsBridgeShare(mine, { me: null, people: [], invites: [] }), false);
+  assert.equal(showsBridgeShare(mine, { me: mia, people: [mia], invites: [] }), false, "alone, nobody to share with");
+  assert.equal(showsBridgeShare(mine, { me: mia, people, invites: [] }), true);
+  assert.equal(showsBridgeShare(mine, { me: cy, people, invites: [] }), false, "an admin isn't the owner");
+  assert.equal(showsBridgeShare(bridge({ ownerId: null }), { me: mia, people, invites: [] }), false);
 });

@@ -129,3 +129,20 @@ test("client: a non-JSON error page becomes a plain status message", async () =>
     (err) => err instanceof GatewayError && err.message === "The gateway answered 502",
   );
 });
+
+test("client: setBridgeShared sends the bridge's new visibility (#339)", async () => {
+  const sent: { method: string; url: string; body: unknown }[] = [];
+  const client = new GatewayClient({
+    baseUrl: "http://gateway.test",
+    fetch: async (url, init) => {
+      sent.push({ method: init?.method ?? "GET", url: String(url), body: JSON.parse(String(init?.body)) });
+      return Response.json({ id: "b 1", visibility: "team" });
+    },
+  });
+  assert.equal((await client.setBridgeShared("b 1", true)).visibility, "team");
+  await client.setBridgeShared("b 1", false);
+  assert.deepEqual(sent, [
+    { method: "PATCH", url: "http://gateway.test/bridges/b%201", body: { visibility: "team" } },
+    { method: "PATCH", url: "http://gateway.test/bridges/b%201", body: { visibility: "private" } },
+  ]);
+});

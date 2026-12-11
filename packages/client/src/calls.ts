@@ -74,6 +74,7 @@ export const CLIENT_CALLS: ClientCalls = {
   listBridges: (c) => c.listBridges(),
   addBridge: (c, [input]) => c.addBridge(input),
   updateBridge: (c, [id, change]) => c.updateBridge(id, change),
+  setBridgeShared: (c, [id, shared]) => c.setBridgeShared(id, shared),
   checkBridge: (c, [id]) => c.checkBridge(id),
   removeBridge: (c, [id]) => done(c.removeBridge(id)),
   linkBridgeChat: (c, [id, chatId, link]) => c.linkBridgeChat(id, chatId, link),

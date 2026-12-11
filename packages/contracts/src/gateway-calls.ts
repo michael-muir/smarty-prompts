@@ -157,6 +157,8 @@ export interface Calls {
   listBridges: { args: []; result: PublicBridge[] };
   addBridge: { args: [input: NewBridge]; result: PublicBridge };
   updateBridge: { args: [id: string, change: { name?: string; allow?: string[] }]; result: PublicBridge };
+  /** Shares a bridge with the team, or stops (issue 339). Its owner only. */
+  setBridgeShared: { args: [id: string, shared: boolean]; result: PublicBridge };
   checkBridge: { args: [id: string]; result: PublicBridge };
   removeBridge: { args: [id: string]; result: undefined };
   linkBridgeChat: {
