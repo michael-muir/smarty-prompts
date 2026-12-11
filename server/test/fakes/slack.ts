@@ -7,6 +7,19 @@ import type { Duplex } from "node:stream";
 export const BOT_TOKEN = "xoxb-fake-Bq81-secret";
 export const APP_TOKEN = "xapp-fake-Zt55-secret";
 
+/** The conversations `conversations.info` knows (#356): a channel, a private one, a DM and a group DM. */
+const CHANNELS: Record<string, Record<string, unknown>> = {
+  C1: { id: "C1", name: "general", is_channel: true },
+  G1: { id: "G1", name: "secret-plans", is_group: true, is_private: true },
+  D1: { id: "D1", is_im: true, user: "U1" },
+  D2: { id: "D2", is_im: true, user: "U2" },
+  M1: { id: "M1", name: "mpdm-ana--bo-1", is_mpim: true },
+};
+const USERS: Record<string, Record<string, unknown>> = {
+  U1: { id: "U1", name: "ana", real_name: "Ana Lopez", profile: { display_name: "Ana", real_name: "Ana Lopez" } },
+  U2: { id: "U2", name: "bo", real_name: "Bo Chen", profile: { display_name: "", real_name: "Bo Chen" } },
+};
+
 export interface SlackCall {
   method: string;
   token: string;
@@ -140,6 +153,14 @@ export async function startFakeSlack(): Promise<FakeSlack> {
           });
         case "files.completeUploadExternal":
           return json(res, 200, { ok: true });
+        case "conversations.info": {
+          const channel = CHANNELS[params.channel ?? ""];
+          return json(res, 200, channel ? { ok: true, channel } : { ok: false, error: "channel_not_found" });
+        }
+        case "users.info": {
+          const user = USERS[params.user ?? ""];
+          return json(res, 200, user ? { ok: true, user } : { ok: false, error: "user_not_found" });
+        }
         default:
           return json(res, 200, { ok: false, error: "unknown_method" });
       }

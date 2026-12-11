@@ -5,6 +5,24 @@ import type { AddressInfo, Socket } from "node:net";
 
 export const DISCORD_TOKEN = "discord-token-Zz81-secret";
 
+/** Channels `GET /channels/:id` knows (#356): in a server, in a server the bot can't see, a DM and a group DM. */
+const CHANNELS: Record<string, Record<string, unknown>> = {
+  "100": { id: "100", type: 0, name: "general", guild_id: "g1" },
+  "101": { id: "101", type: 0, name: "random", guild_id: "g1" },
+  "102": { id: "102", type: 0, name: "hidden", guild_id: "g2" },
+  "200": { id: "200", type: 1, recipients: [{ id: "7", username: "ana", global_name: "Ana" }] },
+  "300": {
+    id: "300",
+    type: 3,
+    name: null,
+    recipients: [
+      { id: "7", username: "ana" },
+      { id: "8", username: "bo" },
+    ],
+  },
+};
+const GUILDS: Record<string, string> = { g1: "Acme" };
+
 export interface RestCall {
   method: string;
   path: string;
@@ -112,6 +130,19 @@ export class FakeDiscord {
         ? { "x-ratelimit-remaining": "4", "x-ratelimit-reset-after": "1" }
         : { "x-ratelimit-remaining": "0", "x-ratelimit-reset-after": String(this.bucketResetAfter) };
     if (path.startsWith("/channels/missing")) return answer(404, { message: "Unknown Channel" });
+    if (method === "GET") {
+      const channel = /^\/channels\/([^/]+)$/.exec(path)?.[1];
+      if (channel !== undefined) {
+        if (channel === "forbidden") return answer(403, { message: "Missing Access" });
+        const found = CHANNELS[channel];
+        return found ? answer(200, found, bucket) : answer(404, { message: "Unknown Channel" });
+      }
+      const guild = /^\/guilds\/([^/]+)$/.exec(path)?.[1];
+      if (guild !== undefined) {
+        const name = GUILDS[guild];
+        return name ? answer(200, { id: guild, name }, bucket) : answer(403, { message: "Missing Access" });
+      }
+    }
     if (method === "POST" && /^\/channels\/[^/]+\/messages$/.test(path)) {
       this.count += 1;
       return answer(200, { id: `m${this.count}` }, bucket);

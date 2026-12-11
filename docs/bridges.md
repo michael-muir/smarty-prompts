@@ -32,7 +32,8 @@ Slack uses Socket Mode, so the gateway needs no public address.
 2. **Socket Mode**: turn it on. Create an app-level token with the `connections:write` scope. It starts with
    `xapp-`: this is the **App-level token**.
 3. **OAuth & Permissions › Bot Token Scopes**: add `app_mentions:read`, `chat:write`, `channels:history`,
-   `groups:history`, `im:history`, `mpim:history`, `files:read`, `files:write`, `users:read`.
+   `groups:history`, `im:history`, `mpim:history`, `files:read`, `files:write`, `users:read`, and, to show
+   channel names instead of IDs, `channels:read`, `groups:read`, `im:read`, `mpim:read`.
 4. **Event Subscriptions**: turn on, and under **Subscribe to bot events** add `app_mention`, `message.channels`,
    `message.groups`, `message.im`, `message.mpim`.
 5. **Interactivity & Shortcuts**: turn on (for approval buttons). With Socket Mode no request URL is needed.
@@ -41,7 +42,8 @@ Slack uses Socket Mode, so the gateway needs no public address.
 8. Invite the bot to each channel it should answer in: `/invite @YourBot`.
 
 A missing scope stops the bridge with Slack's error on its row: add the scope, reinstall the app, then press
-**Check**. Without Socket Mode and the app-level token the bridge can't connect at all.
+**Check**. The four `…:read` scopes for names are the exception: without them the bridge keeps running and shows
+channel IDs (it asks again within the hour once you add them and reinstall). Without Socket Mode and the app-level token the bridge can't connect at all.
 
 - **User IDs**: open a person's profile › **⋯** › **Copy member ID** (like `U012AB3CD`).
 - **Chat IDs**: open the channel's details; the channel ID (like `C0123ABCD`) is at the bottom. For a direct
@@ -75,6 +77,9 @@ Discord uses the gateway websocket, so the gateway needs no public address.
 3. **OAuth2 › URL Generator**: scopes `bot` and `applications.commands`; bot permissions **View Channels**,
    **Send Messages**, **Send Messages in Threads**, **Read Message History**, **Attach Files**. Open the generated
    URL and add the bot to your server.
+
+Links and recent chats show `#channel (Server)`, or the person's name for a direct message. A channel the bot can't
+view shows its ID.
 
 - **Developer Mode**: in Discord, **User Settings › Advanced › Developer Mode** on. Then right-click a person ›
   **Copy User ID** for the allow list, and right-click a channel › **Copy Channel ID** for a link.
