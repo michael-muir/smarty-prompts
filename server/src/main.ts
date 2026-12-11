@@ -396,6 +396,12 @@ const bridges = new BridgeManager({
       });
     },
     answerApproval: (botId, entryId, decision) => gateway.answerApproval(botId, entryId, decision),
+    // Answers in the chat after a restart (#345): the card's ids are saved, its state read from the transcript.
+    approval: (botId, entryId) => {
+      const body = store.get(botId, entryId)?.body;
+      return body?.kind === "approval" ? body : undefined;
+    },
+    cardsFile: join(dataDir, "bridge-cards.json"),
   }),
 });
 bridges.startAll();

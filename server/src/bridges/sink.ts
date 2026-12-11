@@ -1,6 +1,6 @@
 // Hands routed bridge messages to the gateway (#318), which alone writes transcript entries, as the person who sent
 // them (#319), with their files saved to the bot's inbox; then streams the run's reply back into the chat (#320)
-// with its approval cards, answered by button or by `approve N` / `deny N` (#321).
+// with its approval cards, answered by button or by `approve N` / `deny N` (#321), also after a restart (#345).
 import { BotBusyError, BotNotFoundError, BotRuleError } from "../gateway.ts";
 import type {
   ApprovalDecision,
@@ -12,7 +12,7 @@ import type {
   TranscriptEntry,
 } from "../types.ts";
 import { BridgeError } from "./adapter.ts";
-import { BridgeCards, parseAnswer } from "./approvals.ts";
+import { type ApprovalBody, type BridgeCard, BridgeCards, notWaiting, parseAnswer } from "./approvals.ts";
 import type { Named } from "./links.ts";
 import type { BridgeSink, Delivery, Replier } from "./manager.ts";
 import { safeFileName } from "./markup.ts";
@@ -45,6 +45,14 @@ export interface SinkDeps {
   mayAnswer?(personId: string | undefined, botId: string, entryId: string): boolean;
   /** The gateway's answerApproval: false when the card isn't waiting any more. */
   answerApproval?(botId: string, entryId: string, decision: ApprovalDecision): boolean;
+  /**
+   * An approval card as the transcript has it now (#345): whether it still waits, and its result. Without it the
+   * sink goes by what it heard from the run, which a restart loses.
+   */
+  approval?(botId: string, entryId: string): ApprovalBody | undefined;
+  /** Where the cards' button ids and numbers are saved, so answers work after a restart (#345). */
+  cardsFile?: string;
+  now?: () => number;
 }
 
 export const NO_ACCESS = "You don't have access to that bot. Ask its owner to share it with you.";
@@ -63,24 +71,47 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
       .bots()
       .filter((b) => !b.hidden && d.seesBot(bridge.ownerId ?? undefined, b.id))
       .map((b) => ({ id: b.id, name: b.name }));
-  const cards = new BridgeCards();
+  const cards = new BridgeCards({
+    ...(d.cardsFile ? { file: d.cardsFile } : {}),
+    ...(d.now ? { now: d.now } : {}),
+  });
   /** Answers a card for an allowed person, if they may answer that run; otherwise silently nothing (FR-MSG-6). */
   const answer = (personId: string | undefined, botId: string, entryId: string, decision: ApprovalDecision) => {
     if (!d.answerApproval) return false;
     if (d.mayAnswer && !d.mayAnswer(personId, botId, entryId)) return false;
     return d.answerApproval(botId, entryId, decision);
   };
+  /**
+   * A press or `approve N` for a known card. One that still waits is answered; one that doesn't (answered in the
+   * app, or expired by a restart) says so in the chat, and its post loses its buttons (#345).
+   */
+  const respond = async (
+    card: BridgeCard,
+    decision: ApprovalDecision,
+    personId: string | undefined,
+    reply: Replier,
+    how: string,
+  ) => {
+    const live = d.approval ? d.approval(card.botId, card.entryId) : undefined;
+    const state = d.approval ? live?.state : card.state;
+    if (state !== "pending") {
+      await reply.send({ text: notWaiting(card.n, state) });
+      if (live) cards.settle(card, live, reply);
+      return;
+    }
+    if (!answer(personId, card.botId, card.entryId, decision)) {
+      console.info(`Bridge ${card.bridgeId}: ${how} was refused (not theirs to answer, or no longer waiting).`);
+    }
+  };
   return {
     visibleBots,
-    async input(bridge: Bridge, event: Exclude<BridgeInput, { kind: "message" }>, _reply: Replier) {
+    async input(bridge: Bridge, event: Exclude<BridgeInput, { kind: "message" }>, reply: Replier) {
       if (event.kind !== "button") return;
       const hit = cards.byButton(event.payload);
-      // An old or foreign button: the card already shows its result, or was never ours.
+      // A foreign button, or one of a card forgotten long ago: never ours to answer.
       if (!hit || hit.card.bridgeId !== bridge.id || hit.card.chatId !== event.chatId) return;
       const decision: ApprovalDecision = hit.allow ? { allow: true } : { allow: false, reason: "" };
-      if (!answer(senderOf(bridge, event.userId), hit.card.botId, hit.card.entryId, decision)) {
-        console.info(`Bridge ${bridge.id}: a card press was refused (not theirs to answer, or no longer waiting).`);
-      }
+      await respond(hit.card, decision, senderOf(bridge, event.userId), reply, "a card press");
     },
     async message(x: Delivery) {
       // `approve 2` / `deny 2 reason` answers a card in this chat instead of starting a run (FR-MSG-6).
@@ -92,11 +123,7 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
           return;
         }
         const decision: ApprovalDecision = asked.allow ? { allow: true } : { allow: false, reason: asked.reason };
-        if (!answer(x.authorId ?? x.bridge.ownerId ?? undefined, card.botId, card.entryId, decision)) {
-          console.info(
-            `Bridge ${x.bridge.id}: a text answer was refused (not theirs to answer, or no longer waiting).`,
-          );
-        }
+        await respond(card, decision, x.authorId ?? x.bridge.ownerId ?? undefined, x.reply, "a text answer");
         return;
       }
       // The person who sent it (#319): their memory, vault and apps. They must see the bot themselves.
