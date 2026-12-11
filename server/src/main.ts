@@ -8,6 +8,7 @@ import { createFirstAccount, readLine, resetPassword } from "./auth/reset.ts";
 import { AuthStore } from "./auth/store.ts";
 import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
+import { discordFactory } from "./bridges/discord.ts";
 import { BridgeManager } from "./bridges/manager.ts";
 import { mayAnswerRun } from "./bridges/people.ts";
 import { gatewaySink } from "./bridges/sink.ts";
@@ -367,7 +368,7 @@ gateway.useRooms(new RoomStore(dataDir));
 const bridgeStore = new BridgeStore(dataDir, secretStore);
 const bridges = new BridgeManager({
   store: bridgeStore,
-  factories: [slackFactory(), telegramFactory()],
+  factories: [slackFactory(), telegramFactory(), discordFactory()],
   // A claim by someone who has left the team counts for nothing (#319).
   isMember: (accountId) => auth.account(accountId) !== undefined,
   sink: gatewaySink({
