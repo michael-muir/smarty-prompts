@@ -12,6 +12,7 @@ import type {
   BridgeField,
   BridgeFile,
   BridgeLimits,
+  IgnoredMail,
   Mailbox,
   MailMessage,
   MailSummary,
@@ -19,6 +20,7 @@ import type {
   OutMessage,
 } from "../types.ts";
 import { type AdapterFactory, type AdapterHost, type BridgeAdapter, BridgeAuthError, BridgeError } from "./adapter.ts";
+import { onAllowList } from "./allow.ts";
 
 /** Email has no edits or buttons: one reply when the run is done, approvals as a numbered list. */
 export const EMAIL_LIMITS: BridgeLimits = {
@@ -85,6 +87,26 @@ export interface EmailOptions {
 }
 
 const ALIAS = /^[a-z0-9._-]{1,40}$/i;
+/** The loop guard (#386): at most this many emails per thread in an hour are handed over. */
+export const MAX_PER_THREAD_HOUR = 20;
+const HOUR_MS = 60 * 60_000;
+
+/**
+ * Whether the provider's check said the sender is forged (#386): an explicit `spf=fail`, `dkim=fail` or `dmarc=fail`
+ * in Authentication-Results. Softfail, none and neutral pass: many honest senders have them.
+ */
+export function failedAuth(headers: Readonly<Record<string, string>> | undefined): boolean {
+  const results = headers?.["authentication-results"];
+  return results !== undefined && /\b(spf|dkim|dmarc)\s*=\s*fail\b/i.test(results);
+}
+
+/** An auto-reply, a bulk or list mailing (#386): never answered, so two robots can't write to each other. */
+export function autoReply(headers: Readonly<Record<string, string>> | undefined): boolean {
+  const auto = headers?.["auto-submitted"]?.trim().toLowerCase();
+  if (auto && auto !== "no") return true;
+  if (/^(bulk|junk|list|auto_reply)$/i.test(headers?.precedence?.trim() ?? "")) return true;
+  return headers?.["list-id"] !== undefined;
+}
 
 /** The bot's address: the mailbox's, with `+alias` before the @ when one is set. */
 export function botAddress(mailboxAddress: string, alias?: string): string {
@@ -168,6 +190,8 @@ export class EmailAdapter implements BridgeAdapter {
   private memory: EmailState | undefined;
   /** The bot's address, once connected. */
   address = "";
+  /** Each thread's recent email times (ms), for the loop guard. */
+  private readonly rate = new Map<string, number[]>();
 
   constructor(bridge: Bridge, o: EmailOptions, sourceOf: (m: Mailbox) => MailSource, host?: AdapterHost) {
     this.bridge = bridge;
@@ -247,9 +271,20 @@ export class EmailAdapter implements BridgeAdapter {
   ): Promise<void> {
     const s = this.state();
     s.since = Math.max(s.since, summary.date);
-    if (s.seen.includes(summary.messageId) || (summary.to && !summary.to.includes(this.address))) {
+    const addressed = summary.to ? summary.to.includes(this.address) : undefined;
+    if (s.seen.includes(summary.messageId) || addressed === false) {
       this.save(s);
       return;
+    }
+    const seen = (...ids: string[]) => {
+      s.seen = [...s.seen, ...new Set(ids)].slice(-MAX_SEEN);
+      this.save(s);
+    };
+    // Before reading the message: our own mail, and people not on the allow list, whose mail stays unread (#386).
+    if (this.own(summary.from, summary.messageId, s)) return seen(summary.messageId);
+    if (addressed && !this.allowed(summary.from)) {
+      this.ignore(summary, "not-allowed");
+      return seen(summary.messageId);
     }
     let m: MailMessage;
     try {
@@ -263,14 +298,14 @@ export class EmailAdapter implements BridgeAdapter {
       }
       throw err;
     }
-    s.seen = [...s.seen, summary.messageId, ...(m.messageId !== summary.messageId ? [m.messageId] : [])].slice(
-      -MAX_SEEN,
-    );
-    if (!(m.to ?? []).includes(this.address)) {
-      this.save(s);
-      return;
-    }
+    s.seen = [...s.seen, ...new Set([summary.messageId, m.messageId])].slice(-MAX_SEEN);
+    this.save(s);
+    if (!(m.to ?? []).includes(this.address) || this.own(m.from, m.messageId, s)) return;
+    if (!this.allowed(m.from)) return this.ignore(m, "not-allowed");
+    if (failedAuth(m.headers)) return this.ignore(m, "failed-auth");
+    if (autoReply(m.headers)) return this.ignore(m, "auto-reply");
     const chatId = chatOf(m, s.sent);
+    if (!this.withinRate(chatId, m.date)) return this.ignore(m, "too-many");
     const subject = m.subject.trim();
     const isNew = chatId === m.messageId;
     const body = messageText(m);
@@ -311,6 +346,39 @@ export class EmailAdapter implements BridgeAdapter {
       ...(files.length ? { files } : {}),
       at: m.date,
     });
+  }
+
+  /** Mail from the bot's own address, or one the bridge sent: never answered (#386). The owner may write from the
+   * mailbox's own address to its alias. */
+  private own(from: string, messageId: string, s: EmailState): boolean {
+    return from === this.address || s.sent?.[messageId] !== undefined;
+  }
+
+  /** On the allow list as saved now: it can change while the bridge runs. */
+  private allowed(from: string): boolean {
+    return onAllowList(this.host?.bridge?.() ?? this.bridge, from);
+  }
+
+  private ignore(m: Pick<MailSummary, "from" | "subject" | "date">, reason: IgnoredMail["reason"]): void {
+    this.host?.ignored?.({ from: m.from, subject: m.subject.slice(0, 200), at: m.date, reason });
+  }
+
+  /** At most MAX_PER_THREAD_HOUR emails per thread in any hour (#386), so two bots can't answer each other forever. */
+  private withinRate(chatId: string, at: number): boolean {
+    const now = Math.max(at, this.now());
+    const recent = (this.rate.get(chatId) ?? []).filter((t) => now - t < HOUR_MS);
+    if (recent.length >= MAX_PER_THREAD_HOUR) {
+      this.rate.set(chatId, recent);
+      return false;
+    }
+    this.rate.set(chatId, [...recent, now]);
+    if (this.rate.size > MAX_THREADS) {
+      for (const k of this.rate.keys()) {
+        this.rate.delete(k);
+        break;
+      }
+    }
+    return true;
   }
 
   async send(_chatId: string, _message: OutMessage, _signal: AbortSignal): Promise<MessageRef> {

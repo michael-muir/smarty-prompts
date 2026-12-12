@@ -1507,6 +1507,20 @@ export interface BridgeStatus {
    * window is closed wasn't told a reply is waiting. Cleared when that chat writes again.
    */
   notice?: string;
+  /**
+   * Email the bridge ignored (#386), newest first, at most 50: from someone not on the allow list, failing the
+   * provider's authentication, or an auto-reply. Kept in memory; the mail is left unread in the mailbox.
+   */
+  ignored?: IgnoredMail[];
+}
+
+/** One email an email bridge ignored (#386). */
+export interface IgnoredMail {
+  from: string;
+  subject: string;
+  /** When it arrived (ms). */
+  at: number;
+  reason: "not-allowed" | "failed-auth" | "auto-reply" | "too-many";
 }
 
 /** A chat an allowed person wrote in that isn't linked yet (#344): offered in Settings to link in one step. */

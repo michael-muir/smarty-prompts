@@ -8,6 +8,7 @@ import type {
   BridgeKind,
   BridgeLimits,
   ChatInfo,
+  IgnoredMail,
   MessageRef,
   OutMessage,
   WebhookAnswer,
@@ -68,6 +69,10 @@ export interface AdapterHost {
   state: { get(): unknown; set(value: unknown): void };
   /** GATEWAY_PUBLIC_URL, without a trailing slash; undefined when not set. */
   publicUrl: string | undefined;
+  /** The bridge as saved now (#386): its allow list may have changed since the adapter was made. */
+  bridge?(): Bridge | undefined;
+  /** Notes an email the adapter ignored (#386), for the bridge's status. */
+  ignored?(mail: IgnoredMail): void;
 }
 
 /** Makes adapters of one kind, and checks credentials before a bridge is saved. */
