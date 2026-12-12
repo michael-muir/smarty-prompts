@@ -690,6 +690,8 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   linkBridgeChat: (a): a is [string, string, { botId: string; threadId?: string; chatName?: string }] =>
     a.length === 3 && isId(a[0]) && isId(a[1]) && isBridgeLinkInput(a[2]),
   unlinkBridgeChat: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
+  listBridgeApps: (a): a is [] => a.length === 0,
+  linkSignal: (a): a is [Record<string, string>] => a.length === 1 && isNamedValues(a[0]),
   listMailboxes: (a): a is [] => a.length === 0,
   addMailbox: (a): a is [NewMailbox] => a.length === 1 && isNewMailbox(a[0]),
   checkMailbox: (a): a is [string] => a.length === 1 && isId(a[0]),

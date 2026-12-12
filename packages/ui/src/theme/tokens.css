@@ -67,6 +67,7 @@
   --color-bot-gray: #777777;
   --color-on-bot: #121212; /* eyes on a bot-colored avatar, in either theme */
   --color-on-user-bubble: #ffffff;
+  --color-qr-background: #ffffff; /* behind a QR code, in either theme, so a camera reads it */
 
   /* ---- Type ---- */
   --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
@@ -287,6 +288,7 @@
     --color-surface-strong: #d9d9d9;
     --color-contrast: #121212;
     --color-on-contrast: #ffffff;
+    --color-qr-background: #ffffff; /* the same in both themes */
     --color-scrim: rgb(0 0 0 / 0.4);
 
     --color-fill-faint: rgb(18 18 18 / 0.02);

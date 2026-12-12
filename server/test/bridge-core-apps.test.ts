@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BotRegistry } from "../src/bots.ts";
+import type { AdapterFactory } from "../src/bridges/adapter.ts";
 import { cardMessage } from "../src/bridges/approvals.ts";
 import {
   BridgeManager,
@@ -524,6 +525,61 @@ test("adapters get a small saved state that survives restarts and goes with the 
     assert.ok(existsSync(file));
     await s.manager.remove(bridge.id);
     assert.equal(existsSync(file), false);
+  } finally {
+    await s.cleanup();
+  }
+});
+
+test("webhook apps are unavailable without an https public URL, with a plain reason (#357)", async () => {
+  for (const [publicUrl, open] of [
+    [undefined, false],
+    ["http://bots.example.test", false],
+    ["https://bots.example.test", true],
+  ] as const) {
+    const s = setup({ webhook: true, ...(publicUrl ? { publicUrl } : {}) });
+    try {
+      const [app] = s.manager.apps();
+      assert.equal(app?.unavailable === undefined, open, String(publicUrl));
+      if (!open) assert.match(app?.unavailable ?? "", /^WhatsApp needs .*HTTPS.*GATEWAY_PUBLIC_URL/);
+    } finally {
+      await s.cleanup();
+    }
+  }
+  const plain = setup({ kind: "matrix" });
+  try {
+    assert.equal(plain.manager.apps()[0]?.unavailable, undefined, "apps that don't receive webhooks are always open");
+  } finally {
+    await plain.cleanup();
+  }
+});
+
+test("POST /bridges/apps/:kind/link returns the app's QR code as a data URL; 404 for apps without one (#357)", async () => {
+  const s = setup({ kind: "signal" });
+  try {
+    const route = (kind: string, body: unknown) =>
+      bridgeRoute(
+        s.manager,
+        s.store,
+        { person: { kind: "local" }, ownerId: null, seesBot: () => true } as Parameters<typeof bridgeRoute>[2],
+        "POST",
+        ["apps", kind, "link"],
+        body,
+        new AbortController().signal,
+      );
+    assert.equal((await route("signal", { config: {} })).status, 404, "a factory without linkQr");
+    const seen: Record<string, string>[] = [];
+    const factories = (s.manager as unknown as { factories: Map<string, AdapterFactory> }).factories;
+    const f = factories.get("signal");
+    assert.ok(f);
+    f.linkQr = async (config) => {
+      seen.push({ ...config });
+      return new Uint8Array([137, 80, 78, 71]);
+    };
+    const ok = await route("signal", { config: { serverUrl: "http://signal-cli:8080", number: "+447700900123" } });
+    assert.deepEqual(ok, { status: 200, body: { qr: "data:image/png;base64,iVBORw==" } });
+    assert.deepEqual(seen, [{ serverUrl: "http://signal-cli:8080", number: "+447700900123" }]);
+    assert.equal((await route("signal", { config: { serverUrl: 1 } })).status, 400);
+    assert.equal((await route("matrix", {})).status, 404);
   } finally {
     await s.cleanup();
   }

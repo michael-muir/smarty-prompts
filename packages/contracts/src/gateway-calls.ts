@@ -31,6 +31,7 @@ import type {
   BotActivity,
   BotComputerStatus,
   BotTask,
+  BridgeApp,
   CardAnswerIn,
   CardKind,
   CatalogEntry,
@@ -166,6 +167,10 @@ export interface Calls {
     result: PublicBridge;
   };
   unlinkBridgeChat: { args: [id: string, chatId: string]; result: PublicBridge };
+  /** The apps this gateway can bridge and their add form's fields (#351, #357). */
+  listBridgeApps: { args: []; result: BridgeApp[] };
+  /** Signal (#357): a QR code (a data: URL) to link a number from the phone, from the dialog's server settings. */
+  linkSignal: { args: [config: Record<string, string>]; result: { qr: string } };
   /** Routines (#33): one bot's, or every bot's without an id. */
   listRoutines: { args: [botId?: string]; result: PublicRoutine[] };
   createRoutine: { args: [botId: string, input: NewRoutine]; result: PublicRoutine };
@@ -299,7 +304,7 @@ export interface Calls {
 
 export type CallName = keyof Calls;
 
-/** Errors cross IPC as data: Electron would otherwise flatten them into "Error invoking remote method…". */
+/** Errors cross IPC as data: Electron would otherwise flatten them into "Error invoking remote methodâ€¦". */
 export type CallResult<T> = { ok: true; value: T } | { ok: false; error: { message: string; status: number } };
 
 export type StreamEvent =

@@ -24,6 +24,7 @@ export interface BridgeCaller {
  *
  *   GET    /bridges                          the bridges the caller can see, each with its status
  *   GET    /bridges/apps                     the apps this gateway can bridge, with their fields (BridgeApp[])
+ *   POST   /bridges/apps/:kind/link          {config} -> {qr: data URL}; 404 when the app has no QR link (#357)
  *   POST   /bridges                          {kind, name, secrets, config?, allow?} -> 201; 400 bad input, 502 refused
  *   PATCH  /bridges/:id                      {name?, allow?, visibility?} (owner only)
  *   PUT    /bridges/:id/people/:userId       claims an allowed platform user as the caller; DELETE forgets it
@@ -53,6 +54,14 @@ export async function bridgeRoute(
   try {
     // The apps this gateway can bridge and their add form's fields (#351). Bridge ids are UUIDs, never "apps".
     if (rest.length === 1 && rest[0] === "apps" && method === "GET") return { status: 200, body: m.apps() };
+    // A QR code to link a number before adding its bridge (#357; Signal). The adapter applies its address rules.
+    if (rest.length === 3 && rest[0] === "apps" && rest[2] === "link" && method === "POST") {
+      const config = record(obj(body)?.config ?? {});
+      if (config === null) return bad("config must be an object of strings.");
+      const qr = await m.linkQr(rest[1] ?? "", config, signal);
+      if (qr === undefined) return { status: 404, body: { error: "This app can't be linked by QR code here." } };
+      return { status: 200, body: { qr } };
+    }
     if (rest.length === 0 && method === "GET") {
       return {
         status: 200,

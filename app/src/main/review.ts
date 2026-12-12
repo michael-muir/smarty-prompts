@@ -13,6 +13,7 @@ import {
   CAPTURE_WIDTH,
   REVIEW_ACTIVITY,
   REVIEW_BOTS,
+  REVIEW_BRIDGE_APPS,
   REVIEW_BRIDGES,
   REVIEW_CATALOG,
   REVIEW_CONNECTORS,
@@ -25,6 +26,7 @@ import {
   REVIEW_MAILBOXES,
   REVIEW_MEMORIES,
   REVIEW_MODELS,
+  REVIEW_NEW_APP_BRIDGES,
   REVIEW_PAGE,
   REVIEW_PROVIDERS,
   REVIEW_ROLES,
@@ -32,6 +34,7 @@ import {
   REVIEW_ROUTINES,
   REVIEW_SANDBOXES,
   REVIEW_SHARE_BOTS,
+  REVIEW_SIGNAL_QR,
   REVIEW_SKILLS,
   REVIEW_TASKS,
   REVIEW_TEACH_DRAFT,
@@ -186,8 +189,14 @@ function answer(name: string, args: readonly unknown[]): unknown {
             }
           : b,
       );
+    // WhatsApp and Matrix (#357) only in their scenes, after the Phase 10 ones.
+    if (scene.id === "bridge-whatsapp" || scene.id === "bridge-matrix")
+      return [...REVIEW_BRIDGES, ...REVIEW_NEW_APP_BRIDGES];
     return REVIEW_BRIDGES;
   }
+  // The Phase 11 apps (#357) only where a scene adds one: elsewhere the dialog keeps the four, as captured before.
+  if (name === "listBridgeApps") return scene.id.startsWith("bridge-add-") ? REVIEW_BRIDGE_APPS : undefined;
+  if (name === "linkSignal") return { qr: REVIEW_SIGNAL_QR };
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };
