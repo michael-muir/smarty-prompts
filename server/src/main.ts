@@ -341,6 +341,13 @@ const mail: MailDeps = {
       return googleMail(id) || (c !== undefined && owns(dataOwner(undefined, auth.ownerId()), c.personId));
     return c?.personId === ownerId;
   },
+  // Whether a connection may send, for email bridge replies (#385, FR-MAIL-6).
+  grantedScopes: (id) => {
+    if (googleMail(id)) return google.grantedScopes(id);
+    const saved = connectorStore.oauth(id, "tokens");
+    const scope = typeof saved === "object" && saved !== null ? (saved as { scope?: unknown }).scope : undefined;
+    return typeof scope === "string" && scope ? scope.split(/\s+/) : undefined;
+  },
   gmailBase: (process.env.GOOGLE_API_BASE ? googleUrlsAt(process.env.GOOGLE_API_BASE) : GOOGLE_URLS).api.replace(
     /\/+$/,
     "",

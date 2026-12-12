@@ -307,7 +307,12 @@ export const GOOGLE: OwnAppServiceDef = {
   },
   baseScopes: ["openid", "email"],
   scopes: {
-    mail: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"],
+    // gmail.send lets an email bridge reply (#385); connections made before it was asked for must reconnect.
+    mail: [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.compose",
+      "https://www.googleapis.com/auth/gmail.send",
+    ],
     calendar: ["https://www.googleapis.com/auth/calendar.events"],
     files: ["https://www.googleapis.com/auth/drive.readonly"],
   },

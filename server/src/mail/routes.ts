@@ -1,9 +1,9 @@
 // The /mailboxes routes (#280): what Settings › Mailboxes lists, adds, checks and removes. No answer holds a
 // password, a token or where one is kept.
 import type { NewMailbox } from "../types.ts";
-import { addMailbox, checkMailbox, type MailDeps } from "./mailboxes.ts";
+import { addMailbox, checkMailbox, type MailDeps, mailboxView, setSmtp } from "./mailboxes.ts";
 import { MailError } from "./source.ts";
-import { MailboxError, publicMailbox } from "./store.ts";
+import { MailboxError } from "./store.ts";
 
 export interface RouteAnswer {
   status: number;
@@ -21,18 +21,24 @@ export async function mailRoute(
 ): Promise<RouteAnswer> {
   try {
     if (rest.length === 0 && method === "GET") {
-      return { status: 200, body: d.store.list(ownerId).map(publicMailbox) };
+      return { status: 200, body: d.store.list(ownerId).map((m) => mailboxView(d, m)) };
     }
     if (rest.length === 0 && method === "POST") {
       const input = readNewMailbox(body);
       if (typeof input === "string") return { status: 400, body: { error: input } };
-      return { status: 201, body: publicMailbox(await addMailbox(d, ownerId, input, signal)) };
+      return { status: 201, body: mailboxView(d, await addMailbox(d, ownerId, input, signal)) };
     }
     const id = rest[0] ?? "";
     const mailbox = id ? d.store.get(ownerId, id) : undefined;
     if (rest.length === 2 && rest[1] === "check" && method === "POST") {
       if (!mailbox) return notFound();
-      return { status: 200, body: publicMailbox(await checkMailbox(d, mailbox, signal)) };
+      return { status: 200, body: mailboxView(d, await checkMailbox(d, mailbox, signal)) };
+    }
+    // An IMAP mailbox's SMTP server for email bridge replies (#385): {smtpHost, smtpPort?}; an empty host clears it.
+    if (rest.length === 1 && method === "PATCH") {
+      if (!mailbox) return notFound();
+      const b = typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+      return { status: 200, body: mailboxView(d, setSmtp(d, mailbox, b.smtpHost, b.smtpPort)) };
     }
     if (rest.length === 1 && method === "DELETE") {
       if (!mailbox) return notFound();
@@ -60,6 +66,8 @@ export function readNewMailbox(body: unknown): NewMailbox | string {
     }
     if (b.username !== undefined && typeof b.username !== "string") return "username must be a string.";
     if (b.port !== undefined && typeof b.port !== "number") return "port must be a number.";
+    if (b.smtpHost !== undefined && typeof b.smtpHost !== "string") return "smtpHost must be a string.";
+    if (b.smtpPort !== undefined && typeof b.smtpPort !== "number") return "smtpPort must be a number.";
     return {
       kind: "imap",
       address: b.address as string,
@@ -67,6 +75,8 @@ export function readNewMailbox(body: unknown): NewMailbox | string {
       password: b.password as string,
       ...(typeof b.username === "string" ? { username: b.username } : {}),
       ...(typeof b.port === "number" ? { port: b.port } : {}),
+      ...(typeof b.smtpHost === "string" ? { smtpHost: b.smtpHost } : {}),
+      ...(typeof b.smtpPort === "number" ? { smtpPort: b.smtpPort } : {}),
     };
   }
   if (b.kind === "gmail" || b.kind === "outlook") {

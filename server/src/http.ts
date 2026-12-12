@@ -117,6 +117,7 @@
 //   POST  /mailboxes                     {kind: "imap", address, host, port?, username?, password} | {kind: "gmail" |
 //                                         "outlook", connectorId} -> 201 once it signs in; 400 bad input; 502 {error, reason}
 //   POST  /mailboxes/:id/check           signs in again -> 200 the mailbox; 502 {error, reason}
+//   PATCH /mailboxes/:id                 {smtpHost, smtpPort?} (IMAP, #385; empty host clears) -> 200 the mailbox
 //   DELETE /mailboxes/:id                -> 204, with its password
 //
 // Messaging bridges (#318); no answer holds a token. See bridges/routes.ts.
@@ -723,7 +724,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     if (!d.mail) return send(res, 404, { error: "This gateway has no mailboxes." });
     const gone = new AbortController();
     res.on("close", () => gone.abort());
-    const body = method === "POST" && parts.length === 1 ? await readJson(req) : {};
+    const body = (method === "POST" || method === "PATCH") && parts.length <= 2 ? await readJson(req) : {};
     // Each person's mailboxes are theirs (#285); someone else's read as none.
     const r = await mailRoute(d.mail, mailboxKey(owner), method, parts.slice(1), body, gone.signal);
     if (r.status === 204) {

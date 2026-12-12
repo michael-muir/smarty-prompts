@@ -20,9 +20,17 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS mailboxes (
   port INTEGER,
   username TEXT,
   created_at INTEGER NOT NULL,
-  checked_at INTEGER
+  checked_at INTEGER,
+  smtp_host TEXT,
+  smtp_port INTEGER
 );
 CREATE INDEX IF NOT EXISTS mailboxes_owner ON mailboxes(owner_id);`;
+
+/** Columns added after the table was first made (#385): added to an older table when it's opened. */
+const ADDED_COLUMNS = [
+  ["smtp_host", "TEXT"],
+  ["smtp_port", "INTEGER"],
+] as const;
 
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : String(v));
@@ -36,6 +44,8 @@ function fromRow(r: Row): Mailbox {
   const port = optNum(r.port);
   const username = optStr(r.username);
   const checkedAt = optNum(r.checked_at);
+  const smtpHost = optStr(r.smtp_host);
+  const smtpPort = optNum(r.smtp_port);
   return {
     id: str(r.id),
     ownerId: str(r.owner_id),
@@ -45,6 +55,8 @@ function fromRow(r: Row): Mailbox {
     ...(host !== undefined ? { host } : {}),
     ...(port !== undefined ? { port } : {}),
     ...(username !== undefined ? { username } : {}),
+    ...(smtpHost !== undefined ? { smtpHost } : {}),
+    ...(smtpPort !== undefined ? { smtpPort } : {}),
     createdAt: Number(r.created_at),
     ...(checkedAt !== undefined ? { checkedAt } : {}),
   };
@@ -71,6 +83,10 @@ export class MailboxStore {
     if (file !== ":memory:" && process.platform !== "win32") chmodSync(file, 0o600);
     try {
       this.db.exec(SCHEMA);
+      const have = new Set((this.db.prepare("PRAGMA table_info(mailboxes)").all() as Row[]).map((c) => str(c.name)));
+      for (const [name, type] of ADDED_COLUMNS) {
+        if (!have.has(name)) this.db.exec(`ALTER TABLE mailboxes ADD COLUMN ${name} ${type}`);
+      }
     } catch (err) {
       this.db.close();
       throw err;
@@ -114,8 +130,9 @@ export class MailboxStore {
     try {
       this.db
         .prepare(
-          `INSERT INTO mailboxes (id, owner_id, kind, address, secret_ref, host, port, username, created_at, checked_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO mailboxes (id, owner_id, kind, address, secret_ref, host, port, username, created_at, checked_at,
+             smtp_host, smtp_port)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           m.id,
@@ -128,11 +145,20 @@ export class MailboxStore {
           m.username ?? null,
           m.createdAt,
           m.checkedAt ?? null,
+          m.smtpHost ?? null,
+          m.smtpPort ?? null,
         );
     } catch (err) {
       if (password !== undefined) this.dropPassword(m);
       throw err;
     }
+  }
+
+  /** An IMAP mailbox's SMTP server for replies (#385); undefined clears it. */
+  setSmtp(id: string, smtp: { host: string; port?: number } | undefined): void {
+    this.db
+      .prepare("UPDATE mailboxes SET smtp_host = ?, smtp_port = ? WHERE id = ? AND kind = 'imap'")
+      .run(smtp?.host ?? null, smtp?.port ?? null, id);
   }
 
   setChecked(id: string, at: number): void {

@@ -49,6 +49,7 @@ function options(fake: FakeMailbox): EmailOptions {
       address: "me@example.com",
       secretRef: "mailbox:mb1",
       host: "imap.example.com",
+      smtpHost: "smtp.example.com",
       createdAt: 0,
     },
     "app-password",
