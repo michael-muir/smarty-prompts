@@ -359,7 +359,13 @@ test("a bridged message runs as its sender, keeps the platform id, saves its fil
     const user = transcript.list("nova").find((e) => e.body.kind === "user_message");
     assert.ok(user && user.body.kind === "user_message");
     assert.equal(user.body.authorId, "acct-ann");
-    assert.deepEqual(user.body.via, { bridgeId: bridge.id, kind: "telegram", userId: "u-ann", userName: "Ann" });
+    assert.deepEqual(user.body.via, {
+      bridgeId: bridge.id,
+      kind: "telegram",
+      userId: "u-ann",
+      userName: "Ann",
+      chatId: "c1",
+    });
     const saved = join(computers.folderOf("nova"), "inbox", "notes.txt");
     assert.ok(existsSync(saved));
     assert.equal(readFileSync(saved, "utf8"), "notes");

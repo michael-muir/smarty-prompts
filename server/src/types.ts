@@ -1578,6 +1578,9 @@ export interface BridgeSender {
   /** The app's id for the person. */
   userId: string;
   userName?: string;
+  /** The chat it came from, and the thread its reply goes in: a resumed run's reply goes back there (#372). */
+  chatId?: string;
+  replyThread?: string;
 }
 
 /** A file attached to an inbound message; the adapter fetches it only when asked (#320). */

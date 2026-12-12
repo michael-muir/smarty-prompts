@@ -192,6 +192,19 @@ export function clipPayload(payload: string): string {
 
 export class BotNotFoundError extends Error {}
 export class BotBusyError extends Error {}
+
+/** A resumed run whose cut run's message came through a bridge (#372). */
+export interface ResumedRun {
+  botId: string;
+  runId: string;
+  /** The cut-off run it resumes. */
+  resumes: string;
+  /** Who sent the cut run's message, and from which chat. */
+  via: BridgeSender;
+  threadId?: string;
+  /** Settles when the resumed run has ended, however it ended. */
+  done: Promise<void>;
+}
 /** A change the bot can't take, like deleting the main bot. */
 export class BotRuleError extends Error {}
 /** A bot's files couldn't be deleted (one is open in another program, say). The bot is kept. */
@@ -314,6 +327,7 @@ export class Gateway {
   /** Ids of bots deleted since this gateway started; a new bot doesn't take one. */
   private readonly retiredIds = new Set<string>();
   private readonly activityListeners = new Set<(bots: BotActivity[]) => void>();
+  private readonly resumeListeners = new Set<(run: ResumedRun) => void>();
   /** Shutting down: runs stopped now were cut off by the app. */
   private stopping = false;
   private tasks: TaskStore | undefined;
@@ -694,6 +708,15 @@ export class Gateway {
   subscribeActivity(listener: (bots: BotActivity[]) => void): () => void {
     this.activityListeners.add(listener);
     return () => this.activityListeners.delete(listener);
+  }
+
+  /**
+   * Hears every resumed run whose cut run's message came through a bridge (#372), before the resumed run writes
+   * anything, so its whole reply can stream back to that chat. Returns the unsubscribe function.
+   */
+  subscribeResumes(listener: (run: ResumedRun) => void): () => void {
+    this.resumeListeners.add(listener);
+    return () => this.resumeListeners.delete(listener);
   }
 
   private activityChanged(): void {
@@ -1167,40 +1190,73 @@ export class Gateway {
     const newRunId = randomUUID();
     // A routine's run (#371): its history shows the resume, then the resumed run's outcome.
     const routineId = asked?.body.kind === "user_message" ? asked.body.routine?.id : undefined;
+    const via = asked?.body.kind === "user_message" ? asked.body.via : undefined;
+    // The resumed run's end, for whoever follows it from a bridge (#372): known only once it has started.
+    let ended: () => void = () => {};
+    const resumedDone = new Promise<void>((resolve) => {
+      ended = resolve;
+    });
     // The cut run counts as resumed only once its resume didn't fail (see execute), so a failed attempt can be
     // tried again.
-    const done = this.launch(
-      bot,
-      provider,
-      prompt,
-      {
-        runId: newRunId,
-        threadId: cut.threadId,
-        session,
-        cardKinds: [...cardKinds],
-        resumes: runId,
-        ...(routineId ? { fromRoutine: true as const } : {}),
-        // The resumed run is still the original sender's (#285).
-        ...(asked?.body.kind === "user_message" && asked.body.authorId ? { personId: asked.body.authorId } : {}),
-      },
-      () => {
-        // The chat says why the bot carries on by itself: the resumed run's first entry (FR-RUN-2).
-        // The answered card keeps the answer; the cut run's other orphaned cards can't be answered any more.
-        for (const e of all) {
-          if (e.runId !== runId || !isOrphan(e.body) || e.body.state !== "pending") continue;
-          const next: EntryBody = e.id === answered?.cardId ? answered.body : { ...e.body, state: "expired" };
-          this.store.update(botId, e.id, () => next);
-        }
-        if (routineId) this.routines?.markResumed(routineId, { at: Date.now(), runId: newRunId, resumes: runId });
-        if (auto) {
-          this.store.append(
-            botId,
-            { kind: "notice", text: AUTO_RESUME_NOTICE },
-            { runId: newRunId, ...(cut.threadId ? { threadId: cut.threadId } : {}) },
-          );
-        }
-      },
-    );
+    let done: Promise<void>;
+    try {
+      done = this.launch(
+        bot,
+        provider,
+        prompt,
+        {
+          runId: newRunId,
+          threadId: cut.threadId,
+          session,
+          cardKinds: [...cardKinds],
+          resumes: runId,
+          ...(routineId ? { fromRoutine: true as const } : {}),
+          // The resumed run is still the original sender's (#285).
+          ...(asked?.body.kind === "user_message" && asked.body.authorId ? { personId: asked.body.authorId } : {}),
+        },
+        () => {
+          // A bridge follows the run from its first entry (#372); a listener that fails mustn't stop the resume.
+          if (via) {
+            const run: ResumedRun = {
+              botId,
+              runId: newRunId,
+              resumes: runId,
+              via,
+              ...(cut.threadId ? { threadId: cut.threadId } : {}),
+              done: resumedDone,
+            };
+            for (const listener of this.resumeListeners) {
+              try {
+                listener(run);
+              } catch (err) {
+                console.error(`A resumed run's listener failed for ${botId}:`, err);
+              }
+            }
+          }
+          // The chat says why the bot carries on by itself: the resumed run's first entry (FR-RUN-2).
+          // The answered card keeps the answer; the cut run's other orphaned cards can't be answered any more.
+          for (const e of all) {
+            if (e.runId !== runId || !isOrphan(e.body) || e.body.state !== "pending") continue;
+            const next: EntryBody = e.id === answered?.cardId ? answered.body : { ...e.body, state: "expired" };
+            this.store.update(botId, e.id, () => next);
+          }
+          if (routineId) this.routines?.markResumed(routineId, { at: Date.now(), runId: newRunId, resumes: runId });
+          if (auto) {
+            this.store.append(
+              botId,
+              { kind: "notice", text: AUTO_RESUME_NOTICE },
+              { runId: newRunId, ...(cut.threadId ? { threadId: cut.threadId } : {}) },
+            );
+          }
+        },
+      );
+    } catch (err) {
+      // Nothing started: a bridge that began following it stops.
+      ended();
+      throw err;
+    }
+    // Only to tell followers it ended; the caller handles how.
+    done.then(ended, ended);
     return { done };
   }
 

@@ -419,6 +419,8 @@ const bridges = new BridgeManager({
   }),
 });
 bridges.startAll();
+// A run resumed after a restart streams back to the chat its message came from (#372).
+gateway.subscribeResumes((run) => bridges.followResumed(run));
 // Bots' tools for the user's own computer go through its rules and the user's cards (#31, #112).
 gateway.useLocal(new LocalGate(local));
 const allowedOrigins = (process.env.GATEWAY_ALLOWED_ORIGINS ?? "")

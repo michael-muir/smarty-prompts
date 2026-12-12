@@ -169,6 +169,12 @@ export class BridgeCards {
     return found;
   }
 
+  /** The chat a run's cards were posted to on a bridge, from the saved cards (#372); undefined if it posted none. */
+  chatOf(bridgeId: string, runId: string): string | undefined {
+    for (const c of this.byEntry.values()) if (c.bridgeId === bridgeId && c.runId === runId) return c.chatId;
+    return undefined;
+  }
+
   /**
    * A run ended: its cards stop listening for its entries once their posts are done. They stay known, so a later
    * press or `approve N` is told the card isn't waiting, until they're old (CARD_TTL_MS) or too many.

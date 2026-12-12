@@ -1,7 +1,7 @@
 // Hands routed bridge messages to the gateway (#318), which alone writes transcript entries, as the person who sent
 // them (#319), with their files saved to the bot's inbox; then streams the run's reply back into the chat (#320)
 // with its approval cards, answered by button or by `approve N` / `deny N` (#321), also after a restart (#345).
-import { BotBusyError, BotNotFoundError, BotRuleError } from "../gateway.ts";
+import { BotBusyError, BotNotFoundError, BotRuleError, type ResumedRun } from "../gateway.ts";
 import type {
   ApprovalDecision,
   Bridge,
@@ -105,6 +105,38 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
   };
   return {
     visibleBots,
+    /**
+     * A resumed run whose cut run's message came from this bridge (#372, FR-RUN-6): its reply and cards stream to
+     * the chat the message came from, and the cut run's cards there show how they were answered (an orphaned card
+     * answered from the chat resumes the run, #370). Synchronous up to the subscribe: the run writes right after.
+     */
+    resumed(bridge: Bridge, run: ResumedRun, replyTo: (chatId: string, replyThread?: string) => Replier | undefined) {
+      const chatId = run.via.chatId ?? cards.chatOf(bridge.id, run.resumes);
+      const reply = chatId === undefined ? undefined : replyTo(chatId, run.via.replyThread);
+      if (chatId === undefined || !reply) return;
+      const stream = new ReplyStream(reply, {
+        ...(d.minEditMs !== undefined ? { minEditMs: d.minEditMs } : {}),
+        ...(d.workspaceFile
+          ? { workspaceFile: (p: string) => d.workspaceFile?.(run.botId, p) ?? Promise.resolve(undefined) }
+          : {}),
+      });
+      const place = { bridgeId: bridge.id, chatId, botId: run.botId, reply };
+      stream.watch((e) => cards.seen(e, place));
+      stream.start(run.runId);
+      const unsubscribe = d.subscribe(run.botId, (e) => {
+        if (e.runId === run.resumes) cards.seen(e, place);
+        else stream.take(e);
+      });
+      void run.done
+        .then(async () => {
+          unsubscribe();
+          await stream.finish();
+          await cards.forgetRun(run.runId);
+        })
+        .catch((err: unknown) => {
+          console.error(`Bridge ${bridge.id} couldn't post a reply:`, err instanceof Error ? err.message : err);
+        });
+    },
     async input(bridge: Bridge, event: Exclude<BridgeInput, { kind: "message" }>, reply: Replier) {
       if (event.kind !== "button") return;
       const hit = cards.byButton(event.payload);
@@ -141,6 +173,9 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
         kind: x.bridge.kind,
         userId: x.event.userId,
         ...(x.event.userName ? { userName: x.event.userName } : {}),
+        // Where a resumed run's reply goes after a restart (#372).
+        chatId: x.event.chatId,
+        ...(x.event.replyThread ? { replyThread: x.event.replyThread } : {}),
       };
       const stream = new ReplyStream(x.reply, {
         ...(d.minEditMs !== undefined ? { minEditMs: d.minEditMs } : {}),
