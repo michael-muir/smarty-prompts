@@ -2,6 +2,8 @@
 // on the allow list, routes messages through links, and paces what goes out. Only the sink talks to the gateway.
 // For more apps (#351): holds replies for chats whose window is closed, caches chat names, and hands webhook
 // requests to the running adapter.
+
+import type { ResumedRun } from "../gateway.ts";
 import type {
   Bridge,
   BridgeApp,
@@ -70,6 +72,15 @@ export interface BridgeSink {
   message(d: Delivery): Promise<void>;
   /** Button presses, edits and deletes from allowed people (#321 approvals). Ignored when not given. */
   input?(bridge: Bridge, event: Exclude<BridgeInput, { kind: "message" }>, reply: Replier): Promise<void>;
+  /**
+   * A resumed run whose message came through this bridge (#372): streams it to its chat. `replyTo` gives the
+   * chat's replier, or undefined when the chat isn't linked any more.
+   */
+  resumed?(
+    bridge: Bridge,
+    run: ResumedRun,
+    replyTo: (chatId: string, replyThread?: string) => Replier | undefined,
+  ): void;
 }
 
 export const NOT_LINKED = "This chat isn't linked to a bot yet. Link it in Settings › Bridges.";
@@ -478,6 +489,20 @@ export class BridgeManager {
         // Only our own errors are known to hold no token.
         console.warn(`Bridge ${id} couldn't look up a chat's name:`, err instanceof BridgeError ? err.message : "");
       },
+    );
+  }
+
+  /**
+   * A run resumed after a restart whose message came through a bridge (#372, FR-RUN-6): its reply goes back to that
+   * chat, if the bridge runs and the chat is still linked. Called before the run writes anything.
+   */
+  followResumed(run: ResumedRun): void {
+    const id = run.via.bridgeId;
+    const r = this.running.get(id);
+    const bridge = this.store.get(id);
+    if (!r || !bridge || !this.sink.resumed) return;
+    this.sink.resumed(bridge, run, (chatId, replyThread) =>
+      bridge.links.some((l) => l.chatId === chatId) ? this.replier(id, r, chatId, replyThread) : undefined,
     );
   }
 
