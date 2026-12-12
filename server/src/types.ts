@@ -40,7 +40,8 @@ export type EntryBody =
       via?: BridgeSender;
     }
   | { kind: "assistant_text"; text: string; streaming: boolean }
-  | { kind: "status"; label: string; tool: string; state: "running" | "done" | "failed" }
+  /** A tool step. `unknown`: it was running when the gateway stopped, so it may or may not have finished (#369). */
+  | { kind: "status"; label: string; tool: string; state: "running" | "done" | "failed" | "unknown" }
   | {
       kind: "approval";
       tool: string;
@@ -86,6 +87,8 @@ export type EntryBody =
       resumed?: true;
       /** The cut-off run this one resumes. */
       resumes?: string;
+      /** The gateway tried to resume this cut-off run by itself on start (#369): never again, even if that failed. */
+      autoResume?: "tried";
       /** Tokens this run used, where the provider reports them (#21). */
       usage?: TokenUsage;
       /**
@@ -98,6 +101,12 @@ export type EntryBody =
     };
 
 export type EntryKind = EntryBody["kind"];
+
+/** Settings for the whole gateway, in <dataDir>/gateway-settings.json (#369). */
+export interface GatewaySettings {
+  /** Resume runs a restart cut off, on start (FR-RUN-1). Off: they wait for the user's Resume, as before Phase 12. */
+  resumeAfterRestart: boolean;
+}
 
 export interface TokenUsage {
   inputTokens: number;

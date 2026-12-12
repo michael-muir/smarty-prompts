@@ -27,6 +27,8 @@
 //   POST  /bots                          {name, avatar?: {shape, color}}    -> 201 with the bot
 //   PATCH /bots/:id                      {name?, provider?, model?, baseUrl?, pinned?, hidden?, avatar?, main?: true,
 //                                         roles? (null clears), approvals? ("ask" | "automatic" | null)}
+//   GET   /gateway/settings              {resumeAfterRestart}: gateway-wide switches (#369)
+//   PUT   /gateway/settings              {resumeAfterRestart?} -> 200 the settings; 400 with why
 //   GET   /models/roles                  {roles, approvals}: the account's model roles (#165)
 //   PUT   /models/roles                  {roles? (null clears), approvals?} -> 200 {roles, approvals}; 400 with why
 //   DELETE /bots/:id                                    -> 204; 409 for the main bot or while it's running
@@ -183,6 +185,7 @@ import {
   BotRuleError,
   type Gateway,
 } from "./gateway.ts";
+import type { GatewaySettingsStore } from "./gateway-settings.ts";
 import type { OwnAppIntegrations } from "./integrations/own-app/provider.ts";
 import { type IntegrationRouteDeps, integrationRoute } from "./integrations/routes.ts";
 import { acceptsKey, type Credentials, KeyStoreUnavailableError, needsKey } from "./keys.ts";
@@ -308,6 +311,8 @@ export interface HttpDeps {
   teach?: Omit<TeachRouteDeps, "bot">;
   /** The computer settings (#29): how long an idle computer waits before it sleeps. */
   computerSettings?: ComputerSettingsStore;
+  /** Gateway-wide switches (#369), such as resuming runs after a restart. */
+  gatewaySettings?: GatewaySettingsStore;
   /** Account-level model roles and approval mode (#165). */
   modelRoles?: RolesStore;
   /** Requests for the user's own computer, and its helper's answers (#30). */
@@ -558,6 +563,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     } catch (err) {
       return send(res, 400, { error: err instanceof Error ? err.message : String(err) });
     }
+  }
+  if (url.pathname === "/gateway/settings" && (method === "GET" || method === "PUT")) {
+    if (!d.gatewaySettings) return send(res, 404, { error: "There are no gateway settings here." });
+    if (method === "GET") return send(res, 200, d.gatewaySettings.get());
+    const next = d.gatewaySettings.update(await readJson(req));
+    return typeof next === "string" ? send(res, 400, { error: next }) : send(res, 200, next);
   }
   if (url.pathname === "/models/roles" && (method === "GET" || method === "PUT")) {
     if (!d.modelRoles) return send(res, 404, { error: "There are no model roles here." });
@@ -1150,7 +1161,7 @@ function roomMembers(d: Deps, acl: TeamAccess, roomId: string): { id: string; na
 /** Routes that change the whole gateway's settings, for the team's owner and admins only (#284). */
 function isGatewaySetting(parts: string[], path: string, method: string): boolean {
   if (method === "GET" || method === "HEAD") return false;
-  if (path === "/models/roles" || path === "/computer/settings") return true;
+  if (path === "/models/roles" || path === "/computer/settings" || path === "/gateway/settings") return true;
   if (parts[0] === "voice") return parts[1] === "settings";
   return ["providers", "sandboxes", "push", "integrations", "skills"].includes(parts[0] ?? "");
 }

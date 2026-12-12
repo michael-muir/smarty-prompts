@@ -29,6 +29,7 @@ import { ContainerCli } from "./container/runtime.ts";
 import { ComputerSettingsStore, SleepWatch } from "./container/sleep.ts";
 import { BotBusyError, Gateway } from "./gateway.ts";
 import { removeLock, writeLock } from "./gateway-lock.ts";
+import { GatewaySettingsStore } from "./gateway-settings.ts";
 import { createHttpServer, createWebhookServer, listenForWebhooks } from "./http.ts";
 import { ApiSourceStore } from "./integrations/api-sources.ts";
 import { CatalogConnectionStore } from "./integrations/catalog-store.ts";
@@ -165,6 +166,8 @@ const cli = new ContainerCli();
 const detected = process.env.BOT_COMPUTER === "folder" ? undefined : await cli.detect();
 // Idle computers sleep (#29); never one a run is using. The gateway is made below, so isBusy asks it when it checks.
 const computerSettings = new ComputerSettingsStore(dataDir);
+// Gateway-wide switches (#369): whether runs a restart cut off carry on by themselves.
+const gatewaySettings = new GatewaySettingsStore(dataDir);
 const sleep = detected?.ok
   ? new SleepWatch({ cli, settings: computerSettings, isBusy: (botId) => gateway.isRunning(botId) })
   : undefined;
@@ -494,6 +497,7 @@ const server = createHttpServer({
   computerStatus,
   computers,
   computerSettings,
+  gatewaySettings,
   modelRoles,
   local,
   tasks,
@@ -552,6 +556,12 @@ server.listen(port, host, () => {
   modelLists.warm(["codex", "cursor"]);
   sleep?.start();
   local.start();
+  // Everything a run uses is set up by now (providers, sandboxes, bridges): pick up the runs a restart cut off.
+  if (gatewaySettings.get().resumeAfterRestart) {
+    gateway
+      .resumeLeftovers()
+      .catch((err: unknown) => console.error("Couldn't resume the runs a restart cut off:", err));
+  }
   // Routines start once their webhooks listen (or can't): a run they start may be one a webhook would also start.
   listenForWebhooks(webhooks, routines)
     .then((p) => {

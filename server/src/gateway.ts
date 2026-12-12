@@ -85,6 +85,26 @@ export const RESUME_PROMPT =
   "Your last reply was cut off when the app stopped. Continue where you left off. Before redoing any step, check " +
   "whether it was already done (files written, commands run).";
 
+/** The first entry of a run the gateway resumed by itself on start (#369). */
+export const AUTO_RESUME_NOTICE = "Picked up after a restart";
+
+/** How many cut-off runs the gateway resumes at once on start, one per bot at most (#369). */
+export const AUTO_RESUME_LIMIT = 3;
+
+/**
+ * What the resume prompt says about tool steps that were running when the app stopped (#369): they may or may not
+ * have taken effect, so the bot checks before repeating anything with side effects. Nothing is re-run for it.
+ */
+export function unknownStepsPrompt(steps: readonly { tool: string; label: string }[]): string {
+  if (steps.length === 0) return "";
+  const list = steps.map((s) => `- ${s.tool}: ${s.label}`).join("\n");
+  return (
+    "\n\nThese steps were still running when the app stopped. They may or may not have taken effect:\n" +
+    `${list}\nCheck whether each one happened before repeating anything that changes files, sends messages or has ` +
+    "other side effects."
+  );
+}
+
 /** How much of a thread's root message its first prompt quotes. */
 export const THREAD_QUOTE_CHARS = 500;
 
@@ -503,7 +523,7 @@ export class Gateway {
   /**
    * A gateway that stopped mid-run (crash, killed process) leaves entries saying "running" or "pending" with
    * nothing behind them: cards nobody can answer, runs that never end. On startup they're closed: runs become
-   * interrupted, cards expired, streaming text final, running steps failed.
+   * interrupted, cards expired, streaming text final, running steps unknown (they may have finished, #369).
    */
   private closeLeftovers(logIds: readonly string[] = this.bots.list().map((b) => b.id)): void {
     for (const logId of logIds) {
@@ -518,10 +538,62 @@ export class Gateway {
               : b.kind === "assistant_text" && b.streaming
                 ? { ...b, streaming: false }
                 : b.kind === "status" && b.state === "running"
-                  ? { ...b, state: "failed" }
+                  ? { ...b, state: "unknown" }
                   : undefined;
         if (closed) this.store.update(logId, entry.id, () => closed);
       }
+    }
+  }
+
+  /**
+   * Resumes, once, the runs a restart cut off (#369, FR-RUN-1): in each bot's conversation and threads, the latest
+   * run if the app cut it off, it isn't resumed and wasn't tried before. Each is marked `autoResume: "tried"` before
+   * it starts, so a resume that crashes the gateway isn't tried again. One run per bot at a time, `AUTO_RESUME_LIMIT`
+   * at once. Rooms aren't here: their runs end as stopped. Call it once providers and everything runs use are set
+   * up. Resolves when every resume has ended; a failed one leaves the manual Resume.
+   */
+  async resumeLeftovers(): Promise<void> {
+    const queues = new Map<string, string[]>();
+    for (const bot of this.bots.list()) {
+      const all = this.store.list(bot.id);
+      const tried = new Set(all.filter((e) => e.body.kind === "run" && e.body.autoResume === "tried").map((e) => e.id));
+      const runs = all.filter((e) => {
+        const b = e.body;
+        return (
+          b.kind === "run" &&
+          b.cutOff === true &&
+          !b.resumed &&
+          b.autoResume === undefined &&
+          !e.hidden &&
+          !e.speaker &&
+          isLatestCutOff(all, e) &&
+          // A resume the gateway started, cut off in turn (it may be what crashed it): left to the user.
+          !(b.resumes !== undefined && tried.has(b.resumes))
+        );
+      });
+      if (runs.length > 0)
+        queues.set(
+          bot.id,
+          runs.map((e) => e.id),
+        );
+    }
+    const bots = [...queues.keys()];
+    const worker = async () => {
+      for (let botId = bots.shift(); botId !== undefined; botId = bots.shift()) {
+        for (const runId of queues.get(botId) ?? []) await this.autoResume(botId, runId);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(AUTO_RESUME_LIMIT, bots.length) }, worker));
+  }
+
+  private async autoResume(botId: string, runId: string): Promise<void> {
+    if (this.stopping) return;
+    try {
+      this.store.update(botId, runId, (b) => (b.kind === "run" ? { ...b, autoResume: "tried" } : b));
+      await this.resumeRun(botId, runId, [], { auto: true }).done;
+    } catch (err) {
+      // The run keeps its Resume button; the user can try again.
+      console.error(`Couldn't resume ${botId}'s run ${runId} after the restart:`, err);
     }
   }
 
@@ -982,7 +1054,12 @@ export class Gateway {
    * Resumes a run the app cut off (#22): a new run in the same conversation and session, asked to carry on and to
    * check before redoing anything. Only the latest run of its conversation, once, while the bot is idle.
    */
-  resumeRun(botId: string, runId: string, cardKinds: readonly CardKind[] = []): { done: Promise<void> } {
+  resumeRun(
+    botId: string,
+    runId: string,
+    cardKinds: readonly CardKind[] = [],
+    { auto = false }: { auto?: boolean } = {},
+  ): { done: Promise<void> } {
     const bot = this.idleBot(botId);
     const provider = this.providers.get(bot.provider);
     if (!provider) throw new Error(`No provider registered for ${bot.provider}`);
@@ -1003,10 +1080,15 @@ export class Gateway {
     const saved = b.checkpoint !== undefined && b.provider === bot.provider && session.sessionId !== undefined;
     const asked = all.find((e) => e.runId === runId && e.body.kind === "user_message");
     const original = asked?.body.kind === "user_message" ? asked.body.text : undefined;
+    const unknown = all.flatMap((e) =>
+      e.runId === runId && e.body.kind === "status" && e.body.state === "unknown" ? [e.body] : [],
+    );
     const prompt =
-      saved || original === undefined
+      (saved || original === undefined
         ? RESUME_PROMPT
-        : `${RESUME_PROMPT}\n\nThe message you were answering:\n${root && !stored?.sessionId ? threadPrompt(root.text, original) : original}`;
+        : `${RESUME_PROMPT}\n\nThe message you were answering:\n${root && !stored?.sessionId ? threadPrompt(root.text, original) : original}`) +
+      unknownStepsPrompt(unknown);
+    const newRunId = randomUUID();
     // The cut run counts as resumed only once its resume didn't fail (see execute), so a failed attempt can be
     // tried again.
     const done = this.launch(
@@ -1014,7 +1096,7 @@ export class Gateway {
       provider,
       prompt,
       {
-        runId: randomUUID(),
+        runId: newRunId,
         threadId: cut.threadId,
         session,
         cardKinds: [...cardKinds],
@@ -1022,7 +1104,16 @@ export class Gateway {
         // The resumed run is still the original sender's (#285).
         ...(asked?.body.kind === "user_message" && asked.body.authorId ? { personId: asked.body.authorId } : {}),
       },
-      () => {},
+      () => {
+        // The chat says why the bot carries on by itself: the resumed run's first entry (FR-RUN-2).
+        if (auto) {
+          this.store.append(
+            botId,
+            { kind: "notice", text: AUTO_RESUME_NOTICE },
+            { runId: newRunId, ...(cut.threadId ? { threadId: cut.threadId } : {}) },
+          );
+        }
+      },
     );
     return { done };
   }
