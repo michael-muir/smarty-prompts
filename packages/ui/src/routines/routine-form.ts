@@ -278,7 +278,8 @@ export function historyLines(events: readonly RoutineEvent[] | undefined, now: n
     const mail = e.email ? `from ${e.email.from} · ${e.email.subject || "(no subject)"}` : "";
     if (e.skipped) return `${when} · Skipped: 20 runs this hour · ${mail}`;
     const how = e.trigger === "email" ? `Email ${mail}` : TRIGGER_WORDS[e.trigger];
-    return `${when} · ${how}${e.late ? " · late" : ""}`;
+    const ended = e.outcome === "failed" ? " · failed" : e.outcome === "interrupted" ? " · stopped" : "";
+    return `${when} · ${how}${e.late ? " · late" : ""}${e.resumed ? " · picked up after a restart" : ""}${ended}`;
   });
 }
 

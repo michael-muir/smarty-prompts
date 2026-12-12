@@ -275,6 +275,8 @@ export class Gateway {
   private readonly computers: ComputerManager;
   private local: LocalGate | undefined;
   private routines: RoutineStore | undefined;
+  /** Bots with cut-off runs still to resume after a restart (#369); routines wait for them (#371). */
+  private readonly resumeQueued = new Set<string>();
   /** The connected mailboxes, for email triggers set from chat (#281). */
   private mailboxes: ((personId: string | undefined) => readonly MailboxRef[]) | undefined;
   private library: LibraryStore | undefined;
@@ -448,6 +450,8 @@ export class Gateway {
     if (!bot) throw new BotNotFoundError(`Unknown bot ${routine.botId}`);
     if (this.active.has(bot.id)) throw new BotBusyError(`${bot.name} is working on something else.`);
     if (this.deleting.has(bot.id)) throw new BotBusyError(`${bot.name} is being deleted.`);
+    // A run started now would supersede the cut-off run it's about to resume (#371): the scheduler tries again later.
+    if (this.resumeQueued.has(bot.id)) throw new BotBusyError(`${bot.name} is picking up work a restart cut off.`);
     const provider = this.providers.get(bot.provider);
     if (!provider) throw new Error(`No provider registered for ${bot.provider}`);
     const data = payload === undefined ? undefined : clipPayload(payload);
@@ -606,9 +610,14 @@ export class Gateway {
         );
     }
     const bots = [...queues.keys()];
+    for (const botId of bots) this.resumeQueued.add(botId);
     const worker = async () => {
       for (let botId = bots.shift(); botId !== undefined; botId = bots.shift()) {
-        for (const runId of queues.get(botId) ?? []) await this.autoResume(botId, runId);
+        try {
+          for (const runId of queues.get(botId) ?? []) await this.autoResume(botId, runId);
+        } finally {
+          this.resumeQueued.delete(botId);
+        }
       }
     };
     await Promise.all(Array.from({ length: Math.min(AUTO_RESUME_LIMIT, bots.length) }, worker));
@@ -1156,6 +1165,8 @@ export class Gateway {
       unknownStepsPrompt(unknown) +
       (answered ? orphanAnswerPrompt(answered.body) : "");
     const newRunId = randomUUID();
+    // A routine's run (#371): its history shows the resume, then the resumed run's outcome.
+    const routineId = asked?.body.kind === "user_message" ? asked.body.routine?.id : undefined;
     // The cut run counts as resumed only once its resume didn't fail (see execute), so a failed attempt can be
     // tried again.
     const done = this.launch(
@@ -1168,6 +1179,7 @@ export class Gateway {
         session,
         cardKinds: [...cardKinds],
         resumes: runId,
+        ...(routineId ? { fromRoutine: true as const } : {}),
         // The resumed run is still the original sender's (#285).
         ...(asked?.body.kind === "user_message" && asked.body.authorId ? { personId: asked.body.authorId } : {}),
       },
@@ -1179,6 +1191,7 @@ export class Gateway {
           const next: EntryBody = e.id === answered?.cardId ? answered.body : { ...e.body, state: "expired" };
           this.store.update(botId, e.id, () => next);
         }
+        if (routineId) this.routines?.markResumed(routineId, { at: Date.now(), runId: newRunId, resumes: runId });
         if (auto) {
           this.store.append(
             botId,
@@ -2030,14 +2043,22 @@ export class Gateway {
     if (resumes && outcome.status !== "failed") {
       set(resumes, (x) => (x.kind === "run" ? { ...x, resumed: true } : x));
     }
+    const cutOff =
+      outcome.status === "interrupted" && this.stopping && !room && !this.active.get(bot.id)?.stoppedByUser;
+    // A routine's history shows how its run ended (#371); a cut-off one's resume says it later.
+    if (fromRoutine && !cutOff) {
+      try {
+        this.routines?.markOutcome(runId, outcome.status);
+      } catch (err) {
+        console.error(`Couldn't record how routine run ${runId} ended:`, err);
+      }
+    }
     set(runEntry.id, (b) =>
       b.kind === "run"
         ? {
             ...b,
             state: outcome.status,
-            ...(outcome.status === "interrupted" && this.stopping && !room && !this.active.get(bot.id)?.stoppedByUser
-              ? { cutOff: true as const }
-              : {}),
+            ...(cutOff ? { cutOff: true as const } : {}),
             ...((reportedCost ?? outcome.costUsd) !== undefined ? { costUsd: reportedCost ?? outcome.costUsd } : {}),
             ...(tokens ? { usage: tokens } : {}),
             ...(sessionCost ? { sessionCost } : {}),

@@ -692,6 +692,12 @@ export interface RoutineEvent {
   /** "rate": the mailbox had started 20 runs in the hour. */
   skipped?: "rate";
   email?: RoutineEmail;
+  /** This run resumes the routine's run a restart cut off (#371): the event before it with `resumes` as its runId. */
+  resumed?: true;
+  /** The cut-off run this one resumes. */
+  resumes?: string;
+  /** How the run ended, once it has (#371). A run cut off by a restart has none: its `resumed` event follows it. */
+  outcome?: RunOutcome["status"];
 }
 
 /** On a message a routine started: which routine, what started it, and whether it ran later than its time. */

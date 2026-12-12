@@ -8,7 +8,11 @@ export const CHECK_EVERY_MS = 30_000;
 /** A run that starts this long after its time is marked late. */
 export const LATE_AFTER_MS = 2 * 60_000;
 
-/** Starts a routine's run: "busy" when its bot is working, so the scheduler tries again at the next check. */
+/**
+ * Starts a routine's run: "busy" when its bot is working, or still has a run a restart cut off to resume (#371), so
+ * the scheduler tries again at the next check. A routine run cut off by a restart is never re-run here: its time was
+ * marked due when it started, and the gateway resumes it.
+ */
 export type RunRoutine = (routine: Routine, trigger: RoutineTrigger, opts: { late?: true }) => "started" | "busy";
 
 export interface SchedulerDeps {

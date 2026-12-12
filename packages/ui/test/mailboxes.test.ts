@@ -171,3 +171,15 @@ test("the history shows email runs and skipped emails, newest first", () => {
   assert.match(lines[2] ?? "", /^Today 11:57 · Run now$/);
   assert.deepEqual(historyLines(undefined, NOW), []);
 });
+
+test("routine history: a run picked up after a restart says so, and a run that failed says so (#371)", () => {
+  const [resumed, failed] = historyLines(
+    [
+      { at: NOW - 60_000, trigger: "schedule", runId: "b", resumed: true, resumes: "a", outcome: "finished" },
+      { at: NOW - 120_000, trigger: "manual", runId: "c", outcome: "failed" },
+    ],
+    NOW,
+  );
+  assert.match(resumed ?? "", /On schedule · picked up after a restart$/);
+  assert.match(failed ?? "", /Run now · failed$/);
+});
