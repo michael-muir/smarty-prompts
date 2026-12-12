@@ -451,3 +451,30 @@ extension they share, and channel names for Slack and Discord.
 | 11-6 (#356) | Slack and Discord channel names for recent chats and links |
 | 11-7 (#357) | UI: Settings › Bridges fields for WhatsApp, Matrix and Signal |
 | 11-8 (#358) | Bridges guide: WhatsApp, Matrix and Signal |
+
+## 11. Phase 12 design
+
+Builds on the existing resume path (#22: `Gateway.resumeRun`, `isLatestCutOff`, `RESUME_PROMPT`, provider
+`checkpoint`/session). No new dependency.
+
+- **Start-up** (12-1): `closeLeftovers` keeps its job but changes three rules: running tool steps become
+  `unknown`; pending approval/choice cards of a cut run become `orphaned` instead of expired; the run entry gets
+  `cutOff` as today. A new `resumeLeftovers()` runs after `main.ts` has registered providers and bridges: it
+  collects candidates (FR-RUN-1), marks `autoResume: "tried"`, and calls `resumeRun` through a small queue (one
+  per bot, 3 overall). `resumeRun` gains an `auto` option that writes the notice and builds the prompt from
+  `RESUME_PROMPT` plus the unknown steps (FR-RUN-4).
+- **Orphaned cards** (12-2): `Gateway.answerCard` sees `orphaned` and, instead of resolving an in-memory waiter
+  (there is none after a restart), stores the decision and calls `resumeRun` with a prompt saying what was asked
+  and what the person answered. Expiry after 7 days is checked on start and hourly.
+- **Routines** (12-3): the scheduler skips a routine whose last run is cut off and pending auto-resume; the
+  routine store adds a `resumed` event kind and follows the resumed run's `resumes` link for the outcome.
+- **Bridges** (12-4): `BridgeManager` subscribes on start to runs with `resumes` whose original `user_message`
+  has `via.bridgeId`; it opens a `ReplyStream` for that chat as `sink.ts` does for a new message.
+- **App** (12-5): the notice, the `unknown` step state ("May not have finished"), orphaned cards rendered as
+  normal pending cards, and the Settings switch (FR-RUN-7). Contracts in `server/src/types.ts`.
+- **Tests** (12-6): a restart harness in `server/test/` that starts the gateway on a temp data dir, stops it at a
+  scripted point of a `fake` provider run, starts it again and asserts the transcript (FR-RUN-8).
+
+Risk: a provider whose saved session lost the last turn answers from the original message instead
+(`resumeRun` already does this). Risk: a resume that crashes the gateway again; `autoResume: "tried"` stops the
+loop.

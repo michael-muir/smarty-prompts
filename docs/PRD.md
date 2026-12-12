@@ -248,3 +248,22 @@ Out of scope for Phase 11: end-to-end encrypted Matrix rooms; WhatsApp groups, t
 (non-API) and unofficial WhatsApp clients; Signal without the REST server, or registering a new Signal number
 from the app; iMessage, SMS and other apps; voice and video calls; editing replies in place on WhatsApp and
 Signal; marketing or bulk template messages.
+
+## 14. Phase 12: runs that survive a restart
+
+Added 2026-12-12. Restarting the gateway (an update, a crash, a reboot) no longer leaves work half done. Today a
+run cut off by a restart is marked as cut off, its waiting approval cards expire, and someone has to press
+Resume. From Phase 12 the gateway picks that work up by itself when it starts, and the chat says so.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-RUN-1 | When the gateway starts, each run a restart cut off resumes on its own, once, with a short note in the chat ("Picked up after a restart"). If that attempt fails, the Resume button works as before. | M |
+| P-RUN-2 | Approval and choice cards that were waiting when the gateway stopped stay answerable. Answering one resumes the run with that answer. | M |
+| P-RUN-3 | A resumed run never repeats a side effect by itself. A tool call that started but didn't finish is shown as "may not have finished", and the bot is told so and decides what to do. | M |
+| P-RUN-4 | A routine run cut off by a restart is resumed, not counted as missed or failed, and its history shows it was resumed. | M |
+| P-RUN-5 | A run started from a bridge chat (Slack, Telegram, WhatsApp and the others) still delivers its reply and its approval cards to that chat after a restart. | M |
+| P-RUN-6 | The owner can turn automatic resuming off in Settings, falling back to today's Resume button. | S |
+
+Out of scope for Phase 12: rooms (group chats) still end as stopped; resuming a run on a different gateway or
+machine; replaying tool calls automatically; keeping a provider's live process (Codex, Cursor, a container
+session) alive across the restart; runs cut off by the user pressing Stop.
