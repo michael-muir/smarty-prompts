@@ -267,3 +267,22 @@ Resume. From Phase 12 the gateway picks that work up by itself when it starts, a
 Out of scope for Phase 12: rooms (group chats) still end as stopped; resuming a run on a different gateway or
 machine; replaying tool calls automatically; keeping a provider's live process (Codex, Cursor, a container
 session) alive across the restart; runs cut off by the user pressing Stop.
+
+## 15. Phase 13: email addresses for bots
+
+Added 2026-12-12. People email a bot as they would a colleague, and it answers by email. A bot's address is one
+the owner already has: a plus alias such as `you+research@gmail.com`, or a mailbox of its own, connected through
+the Gmail, Outlook or IMAP mailboxes of #280. No inbound mail service, domain or public address is needed.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-MAIL-1 | The owner gives a bot an email address in Settings › Bridges: pick a connected mailbox and, optionally, a plus alias. Mail to that address reaches the bot; other mail in the mailbox is left alone. | M |
+| P-MAIL-2 | Only senders on the bot's allow list (addresses or whole domains) reach it. Other mail is ignored, left unread, and listed in the bridge's log. Mail that fails the provider's SPF/DKIM/DMARC check is ignored even from an allowed address. | M |
+| P-MAIL-3 | Each email thread is a thread in the bot's chat. Replies in the same email thread continue it. Attachments arrive as files in the bot's inbox. | M |
+| P-MAIL-4 | The bot replies by email in the same thread, from the bot's address, with its files attached. Long work sends one reply when done, not a stream. | M |
+| P-MAIL-5 | Approval cards reach the sender by email as a numbered list; replying `approve 1` or `deny 1` answers them, as on other bridges. They can also be answered in the app. | M |
+| P-MAIL-6 | Everything from Phases 10 to 12 holds: one bot per address, team sharing, secrets kept out of the transcript, reconnecting, runs that survive a restart, and a guide. | M |
+
+Out of scope for Phase 13: receiving through a mail service webhook (Mailgun, Postmark, Cloudflare) or a domain
+of our own; sending mail from bots other than as replies; HTML email composition beyond simple formatting;
+mailing lists and CC'd groups as allowed senders; read receipts.

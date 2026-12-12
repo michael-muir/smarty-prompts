@@ -217,3 +217,15 @@ External systems are all optional except the person's own devices.
 | FR-RUN-6 | A bridge run is resumed with its `via` sender kept. The bridge sink attaches to resumed runs whose original message came through it (matching bridge id and chat) and streams the reply and cards to that chat, using the persisted card links of #345. | P-RUN-5 | T |
 | FR-RUN-7 | Settings › General has "Resume work after a restart" (on by default), stored in the gateway settings; off restores the pre-Phase-12 behaviour. | P-RUN-6 | T |
 | FR-RUN-8 | Tests restart a real gateway (same data dir) mid-run with the `fake` provider: mid-text, mid-tool, waiting on a card, a routine run and a bridge run. | P-RUN-1..5 | T |
+
+## 12. Phase 13 requirements
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-MAIL-1 | `BridgeKind` adds `email`. Config: `mailboxId` (an existing #280 mailbox the owner can use) and optional `alias` (the `+tag`). The adapter watches the mailbox through the existing `MailSource` loop and takes only messages whose To/Cc/Delivered-To matches the address (with the alias when set). | P-MAIL-1 | T |
+| FR-MAIL-2 | Allow list entries are full addresses or `@domain`. Mail from others is not marked read and is logged in the bridge's status (sender, subject, time; at most 50). The adapter reads `Authentication-Results` (IMAP) or the provider's equivalent and drops mail with an explicit SPF, DKIM or DMARC `fail`. Its own replies and auto-replies (`Auto-Submitted`, `Precedence: bulk`) are ignored. | P-MAIL-2, NFR-SEC-1 | T |
+| FR-MAIL-3 | The chat ID is the root `Message-ID` of the email thread (found through `References` / `In-Reply-To`, or the provider's thread ID); each maps to a thread in the bot's chat. The text is the new part of the message (quoted history and signatures stripped, plain text preferred, HTML converted). Attachments up to the bridge file limit become run files. | P-MAIL-3 | T |
+| FR-MAIL-4 | Replies go out with `In-Reply-To` and `References` set, subject `Re: …`, from the bot's address: SMTP for IMAP mailboxes (host, port, TLS required, same app password), Gmail `users.messages.send` (scope `gmail.send`) and Graph `sendMail`/`reply` (scope `Mail.Send`). `canEdit: false`; the core sends the final reply once. Markdown is sent as plain text with a simple HTML part. | P-MAIL-4 | T |
+| FR-MAIL-5 | Approvals are a numbered list in the reply with `approve N` / `deny N` instructions; `limits.buttons` is 0. The existing parser answers them from a reply's first lines. | P-MAIL-5 | T |
+| FR-MAIL-6 | Connectors that lack the send scope show "Reconnect to allow sending" in Settings, and the email bridge won't start until they have it. | P-MAIL-4 | T |
+| FR-MAIL-7 | Bridge rules FR-MSG-3 to FR-MSG-9, FR-RUN-6 and the bridge guide apply. Secrets stay in the mailbox's secret store. | P-MAIL-6 | T |
