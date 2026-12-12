@@ -1,7 +1,7 @@
 // Settings page logic: provider hints, key status, model choices and server addresses.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ProviderSummary } from "../../contracts/src/index.ts";
+import type { Account, ProviderSummary, TeamView } from "../../contracts/src/index.ts";
 import {
   computerDescription,
   computerLabel,
@@ -10,6 +10,7 @@ import {
   sleepValue,
 } from "../src/settings/computer-settings.ts";
 import {
+  canChangeGateway,
   checkServerAddress,
   isPlaceholder,
   keyStatus,
@@ -89,4 +90,14 @@ test("settings: the version row shows the number, a placeholder until it's read,
   assert.equal(versionText(undefined), "…");
   assert.equal(versionText(null), "Unknown");
   assert.equal(versionText(""), "Unknown");
+});
+
+test("settings (#373): the resume switch is editable without accounts and for owners and admins, not members", () => {
+  const person = (role: "owner" | "admin" | "member") => ({ id: role, name: role, role }) as unknown as Account;
+  const team = (me: Account | null): TeamView => ({ me, people: [], invites: [] });
+  assert.equal(canChangeGateway(undefined), false, "not while the team is being read");
+  assert.equal(canChangeGateway(team(null)), true, "a gateway without accounts");
+  assert.equal(canChangeGateway(team(person("owner"))), true);
+  assert.equal(canChangeGateway(team(person("admin"))), true);
+  assert.equal(canChangeGateway(team(person("member"))), false);
 });

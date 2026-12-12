@@ -22,6 +22,19 @@ test("model roles (#165): the account's and a bot's roles are checked for shape"
   bad("updateBot", ["nova", { approvals: "sometimes" }]);
 });
 
+test("ipc: gateway settings (#373) are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  ok("gatewaySettings", []);
+  ok("setGatewaySettings", [{ resumeAfterRestart: false }]);
+  ok("setGatewaySettings", [{}]);
+  bad("gatewaySettings", ["x"]);
+  bad("setGatewaySettings", [{ resumeAfterRestart: "no" }]);
+  bad("setGatewaySettings", [{ other: true }]);
+  bad("setGatewaySettings", [null]);
+  bad("setGatewaySettings", []);
+});
+
 test("integrations (#171-#173): apps, keys and per-bot access are checked for shape", () => {
   const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
   const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);

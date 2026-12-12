@@ -1,17 +1,69 @@
 // Settings › General: appearance and typing, where the bots run (issue 161), the one system option that needs a
 // restart, and the app's version.
 import { useEffect, useState } from "react";
+import type { GatewaySettings } from "../../../contracts/src/index.ts";
 import type { AppSettings, ThemeSetting } from "../../../contracts/src/settings.ts";
+import { call } from "../gateway.ts";
 import { ServerChoice } from "../onboarding/ServerChoice.tsx";
 import { platform } from "../platform.ts";
+import { useTeam } from "../team/team-state.ts";
 import { Row, Section, Select, Switch } from "./controls.tsx";
-import { versionText } from "./settings-state.ts";
+import { canChangeGateway, versionText } from "./settings-state.ts";
 
 const THEMES = [
   { value: "system", label: "Follow System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ] as const satisfies readonly { value: ThemeSetting; label: string }[];
+
+/**
+ * The gateway's "Resume work after a restart" switch (issue 373): read from the gateway, saved there. On a team only its
+ * owner and admins can change it; everyone else sees it read-only. Hidden if the gateway has no such setting.
+ */
+function ResumeAfterRestart() {
+  const team = useTeam();
+  const editable = canChangeGateway(team);
+  const [settings, setSettings] = useState<GatewaySettings>();
+  const [problem, setProblem] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let live = true;
+    call("gatewaySettings").then(
+      (s) => live && setSettings(s),
+      (err: unknown) => console.warn("Couldn't read the gateway settings:", err),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!settings) return null;
+  const change = (resumeAfterRestart: boolean) => {
+    setProblem(undefined);
+    setSaving(true);
+    call("setGatewaySettings", { resumeAfterRestart })
+      .then(setSettings, (err: unknown) => setProblem(err instanceof Error ? err.message : String(err)))
+      .finally(() => setSaving(false));
+  };
+  return (
+    <Row
+      label="Resume work after a restart"
+      description={
+        problem ??
+        (editable
+          ? "If the app or server restarts mid-task, your bots carry on by themselves."
+          : "If the server restarts mid-task, your bots carry on by themselves. Only the team's owner and admins can change this.")
+      }
+      htmlFor="setting-resume"
+    >
+      <Switch
+        id="setting-resume"
+        checked={settings.resumeAfterRestart}
+        disabled={!editable || saving}
+        onChange={change}
+      />
+    </Row>
+  );
+}
 
 export function GeneralPage({
   settings,
@@ -132,6 +184,7 @@ export function GeneralPage({
         </Section>
       )}
       <Section title="System">
+        <ResumeAfterRestart />
         <Row label="Use hardware acceleration" description="Applies after restarting the app." htmlFor="setting-gpu">
           <Switch
             id="setting-gpu"

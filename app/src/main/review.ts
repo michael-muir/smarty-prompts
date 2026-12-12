@@ -200,6 +200,7 @@ function answer(name: string, args: readonly unknown[]): unknown {
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
   if (name === "computerSettings") return { sleepAfterMinutes: 30 };
+  if (name === "gatewaySettings") return { resumeAfterRestart: true };
   if (name === "localStatus")
     return { online: true, machine: { name: "Workstation", platform: "win32", shell: "PowerShell" } };
   if (name === "localGrants") {

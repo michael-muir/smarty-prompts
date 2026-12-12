@@ -52,6 +52,7 @@
   --color-success: #00ba69;
   --color-danger: #cf2b35;
   --color-danger-text: #ff6463;
+  --color-caution-text: #f5a524; /* uncertain, not failed: a step that may not have finished */
 
   /* ---- Bot colors (avatar editor swatches) ---- */
   --color-bot-white: #ffffff;
@@ -317,6 +318,7 @@
     --color-success: #00a35c;
     --color-danger: #cf2b35;
     --color-danger-text: #cf2b35;
+    --color-caution-text: #9a5b00;
 
     --shadow-hairline: inset 0 0 0 0.5px rgb(18 18 18 / 0.08);
     --shadow-bevel: inset 0 0 0 0.5px rgb(18 18 18 / 0.06);

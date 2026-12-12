@@ -374,6 +374,27 @@
   color: var(--color-danger-text);
 }
 
+/* Cut off by a restart (issue 373): uncertain, so a caution colour rather than the failed red. */
+.status-line[data-state="unknown"] .status-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-caution-text);
+  white-space: nowrap;
+}
+
+.status-note .icon {
+  flex-shrink: 0;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
+}
+
+.card-hint {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-sm);
+}
+
 /* ---- A message from another bot (issue 131) ---- */
 
 .peer-message {
