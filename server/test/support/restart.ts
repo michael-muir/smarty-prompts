@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { BotRegistry } from "../../src/bots.ts";
 import { LocalFolderComputers } from "../../src/computer.ts";
 import { Gateway } from "../../src/gateway.ts";
+import { GatewaySettingsStore } from "../../src/gateway-settings.ts";
 import { createHttpServer } from "../../src/http.ts";
 import { Credentials, MemoryKeyStore } from "../../src/keys.ts";
 import { FakeProvider } from "../../src/providers/fake.ts";
 import type { ProviderRegistry } from "../../src/providers/index.ts";
 import { TranscriptStore } from "../../src/transcript.ts";
-import type { ProviderId, RunCallbacks, RunOutcome, RunRequest, TranscriptEntry } from "../../src/types.ts";
+import type { Bot, ProviderId, RunCallbacks, RunOutcome, RunRequest, TranscriptEntry } from "../../src/types.ts";
 
 export const TOKEN = "restart-secret";
 
@@ -34,10 +35,25 @@ const hang = (signal: AbortSignal) =>
 export class RestartProvider extends FakeProvider {
   /** Every prompt a run was started with, in order, across this provider's life. */
   readonly prompts: string[] = [];
+  /** Every run hangs mid-reply, whatever its prompt: a resume that is cut off again. */
+  hangEverything = false;
+  /** Runs going now, and the most there were at once. */
+  running = 0;
+  maxRunning = 0;
 
   override async run(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
+    this.running++;
+    this.maxRunning = Math.max(this.maxRunning, this.running);
+    try {
+      return await this.step(req, cb);
+    } finally {
+      this.running--;
+    }
+  }
+
+  private async step(req: RunRequest, cb: RunCallbacks): Promise<RunOutcome> {
     this.prompts.push(req.prompt);
-    const prompt = req.prompt.trim();
+    const prompt = this.hangEverything ? "/hang-text" : req.prompt.trim();
     if (prompt === "/hang-text") {
       cb.emit({ type: "session", sessionId: req.sessionId ?? `hang-${req.botId}` });
       cb.emit({ type: "text_delta", blockId: "hang:0", text: "Half a" });
@@ -74,21 +90,24 @@ export class RestartHarness {
   /** Called on every start, before anything else uses the gateway (main.ts's wiring, as a test needs it). */
   private readonly wire: (r: Running) => void;
 
-  constructor(wire: (r: Running) => void = () => {}) {
+  /** The bots on a new data dir. */
+  private readonly seed: Bot[];
+
+  constructor(wire: (r: Running) => void = () => {}, botIds: readonly string[] = ["nova"]) {
     this.wire = wire;
+    this.seed = botIds.map((id) => ({ id, name: id, provider: "fake", avatar: { shape: "star", color: "purple" } }));
   }
 
   async start(): Promise<Running> {
     if (this.current) throw new Error("A gateway is already running on this data dir.");
-    const bots = new BotRegistry(this.dir, [
-      { id: "nova", name: "Nova", provider: "fake", avatar: { shape: "star", color: "purple" } },
-    ]);
+    const bots = new BotRegistry(this.dir, this.seed);
     const store = new TranscriptStore(this.dir);
     const provider = new RestartProvider(1);
     const providers: ProviderRegistry = new Map<ProviderId, RestartProvider>([["fake", provider]]);
     const gateway = new Gateway(bots, store, providers, new LocalFolderComputers(this.dir));
     const server = createHttpServer({
       gateway,
+      gatewaySettings: new GatewaySettingsStore(this.dir),
       bots,
       store,
       providers,
@@ -154,10 +173,11 @@ export async function until(
   check: (entries: TranscriptEntry[]) => boolean,
   what: string,
   ms = 5000,
+  botId = "nova",
 ): Promise<void> {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (check(r.entries())) return;
+    if (check(r.entries(botId))) return;
     await new Promise((res) => setTimeout(res, 10));
   }
   throw new Error(`Timed out waiting for ${what}`);
@@ -169,10 +189,11 @@ export async function sendAndWait(
   text: string,
   check: (entries: TranscriptEntry[]) => boolean,
   what: string,
+  botId = "nova",
 ): Promise<void> {
-  const res = await r.api("/bots/nova/messages", { body: { text } });
+  const res = await r.api(`/bots/${botId}/messages`, { body: { text } });
   if (!res.ok) throw new Error(`Sending failed: ${res.status} ${await res.text()}`);
-  await until(r, check, what);
+  await until(r, check, what, 5000, botId);
 }
 
 export const bodies = (entries: TranscriptEntry[]) => entries.map((e) => e.body);
