@@ -49,6 +49,8 @@ export type EntryBody =
       input: Record<string, unknown>;
       state: "pending" | "approved" | "denied" | "expired";
       reason?: string;
+      /** Its run was cut off by a restart (#370): answering it resumes the run with the answer. */
+      orphaned?: true;
     }
   /** A question with lettered choices; with allowCustom the user may type their own answer. */
   | {
@@ -58,6 +60,8 @@ export type EntryBody =
       allowCustom: boolean;
       state: "pending" | "answered" | "expired";
       answer?: string;
+      /** Its run was cut off by a restart (#370): answering it resumes the run with the answer. */
+      orphaned?: true;
     }
   /** An interactive card (#19): a widget or a form. `card.kind` is its kind, the rest of `card` its payload. */
   | { kind: "card"; card: CardRequest; state: "pending" | "answered" | "expired"; answer?: CardAnswer }

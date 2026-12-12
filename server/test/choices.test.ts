@@ -211,7 +211,7 @@ test("restart: runs, cards, text and steps left mid-flight are closed when the g
       const b = e.body;
       return b.kind === "assistant_text" ? `text:${b.streaming}` : "state" in b ? `${b.kind}:${b.state}` : b.kind;
     });
-    assert.deepEqual(states, ["run:interrupted", "text:false", "status:unknown", "approval:expired", "choice:expired"]);
+    assert.deepEqual(states, ["run:interrupted", "text:false", "status:unknown", "approval:pending", "choice:pending"]);
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

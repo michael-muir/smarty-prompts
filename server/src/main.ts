@@ -561,7 +561,13 @@ server.listen(port, host, () => {
     gateway
       .resumeLeftovers()
       .catch((err: unknown) => console.error("Couldn't resume the runs a restart cut off:", err));
+  } else {
+    // Off: cards of cut-off runs expire as they did before Phase 12 (#370).
+    gateway.expireOrphans(0);
   }
+  // Cards of cut-off runs wait a week for an answer (#370).
+  orphanTimer = setInterval(() => gateway.expireOrphans(), 60 * 60_000);
+  orphanTimer.unref();
   // Routines start once their webhooks listen (or can't): a run they start may be one a webhook would also start.
   listenForWebhooks(webhooks, routines)
     .then((p) => {
@@ -582,12 +588,14 @@ server.listen(port, host, () => {
 // asks over its IPC channel, because on Windows a kill is immediate and can't be caught.
 const SHUTDOWN_GRACE_MS = 5000;
 let shuttingDown = false;
+let orphanTimer: ReturnType<typeof setInterval> | undefined;
 function shutdown(reason: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`Shutting down (${reason})`);
   // Nothing new starts: no routine, no webhook.
   scheduler.stop();
+  clearInterval(orphanTimer);
   // Mailbox connections close at once.
   void emailWatcher.stop();
   webhooks.close();

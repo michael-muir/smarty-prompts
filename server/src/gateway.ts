@@ -88,6 +88,25 @@ export const RESUME_PROMPT =
 /** The first entry of a run the gateway resumed by itself on start (#369). */
 export const AUTO_RESUME_NOTICE = "Picked up after a restart";
 
+/** How long an orphaned approval or choice card waits for its answer before it expires (#370). */
+export const ORPHAN_TTL_MS = 7 * 24 * 60 * 60_000;
+
+/** What a resumed run is told about the card the user answered after the restart (#370). */
+export function orphanAnswerPrompt(card: EntryBody): string {
+  const before = "\n\nWhile the app was stopped, you were waiting for the user. ";
+  if (card.kind === "approval") {
+    const what = `${card.tool}: ${card.summary}`;
+    if (card.state === "approved") {
+      return `${before}You asked to run ${what}. They approved it. Nothing has run yet: do it now if it's still needed.`;
+    }
+    return `${before}You asked to run ${what}. They said no${card.reason ? `: ${card.reason}` : ""}. Don't run it.`;
+  }
+  if (card.kind === "choice" && card.answer !== undefined) {
+    return `${before}You asked: ${card.prompt}\nThey answered: ${card.answer}`;
+  }
+  return "";
+}
+
 /** How many cut-off runs the gateway resumes at once on start, one per bot at most (#369). */
 export const AUTO_RESUME_LIMIT = 3;
 
@@ -524,6 +543,8 @@ export class Gateway {
    * A gateway that stopped mid-run (crash, killed process) leaves entries saying "running" or "pending" with
    * nothing behind them: cards nobody can answer, runs that never end. On startup they're closed: runs become
    * interrupted, cards expired, streaming text final, running steps unknown (they may have finished, #369).
+   * Approval and choice cards of a run that can be resumed stay pending, marked orphaned (#370): an answer resumes
+   * the run.
    */
   private closeLeftovers(logIds: readonly string[] = this.bots.list().map((b) => b.id)): void {
     for (const logId of logIds) {
@@ -533,13 +554,17 @@ export class Gateway {
         const closed: EntryBody | undefined =
           b.kind === "run" && b.state === "running"
             ? { ...b, state: "interrupted", ...(entry.speaker ? {} : { cutOff: true as const }) }
-            : (b.kind === "approval" || b.kind === "choice" || b.kind === "card") && b.state === "pending"
-              ? { ...b, state: "expired" }
-              : b.kind === "assistant_text" && b.streaming
-                ? { ...b, streaming: false }
-                : b.kind === "status" && b.state === "running"
-                  ? { ...b, state: "unknown" }
-                  : undefined;
+            : (b.kind === "approval" || b.kind === "choice") && b.state === "pending" && !entry.speaker
+              ? b.orphaned
+                ? undefined
+                : { ...b, orphaned: true as const }
+              : (b.kind === "approval" || b.kind === "choice" || b.kind === "card") && b.state === "pending"
+                ? { ...b, state: "expired" }
+                : b.kind === "assistant_text" && b.streaming
+                  ? { ...b, streaming: false }
+                  : b.kind === "status" && b.state === "running"
+                    ? { ...b, state: "unknown" }
+                    : undefined;
         if (closed) this.store.update(logId, entry.id, () => closed);
       }
     }
@@ -553,6 +578,7 @@ export class Gateway {
    * up. Resolves when every resume has ended; a failed one leaves the manual Resume.
    */
   async resumeLeftovers(): Promise<void> {
+    this.expireOrphans();
     const queues = new Map<string, string[]>();
     for (const bot of this.bots.list()) {
       const all = this.store.list(bot.id);
@@ -567,6 +593,8 @@ export class Gateway {
           !e.hidden &&
           !e.speaker &&
           isLatestCutOff(all, e) &&
+          // Waiting on a card the user can still answer (#370): the answer resumes it.
+          !all.some((c) => c.runId === e.id && isOrphan(c.body)) &&
           // A resume the gateway started, cut off in turn (it may be what crashed it): left to the user.
           !(b.resumes !== undefined && tried.has(b.resumes))
         );
@@ -584,6 +612,44 @@ export class Gateway {
       }
     };
     await Promise.all(Array.from({ length: Math.min(AUTO_RESUME_LIMIT, bots.length) }, worker));
+  }
+
+  /**
+   * Expires orphaned cards (#370) older than `maxAgeMs`; 0 expires them all (resuming after a restart turned off).
+   * Called on start and hourly.
+   */
+  expireOrphans(maxAgeMs = ORPHAN_TTL_MS, now = Date.now()): void {
+    for (const bot of this.bots.list()) {
+      for (const e of this.store.list(bot.id)) {
+        if (isOrphan(e.body) && e.body.state === "pending" && now - e.createdAt >= maxAgeMs) {
+          this.store.update(bot.id, e.id, (b) =>
+            (b.kind === "approval" || b.kind === "choice") && b.state === "pending" ? { ...b, state: "expired" } : b,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * An answer to an orphaned card (#370): there's no run waiting for it, so the answer is stored and the cut-off run
+   * is resumed with it. False when that can't happen now (the bot is busy; the card stays) or any more (the run was
+   * superseded; the card expires).
+   */
+  private answerOrphan(botId: string, entry: TranscriptEntry, answered: EntryBody): boolean {
+    if (!entry.runId) return false;
+    try {
+      this.resumeRun(botId, entry.runId, [], { answered: { cardId: entry.id, body: answered } });
+      return true;
+    } catch (err) {
+      if (err instanceof BotRuleError) {
+        this.store.update(botId, entry.id, (b) =>
+          (b.kind === "approval" || b.kind === "choice") && b.state === "pending" ? { ...b, state: "expired" } : b,
+        );
+      } else {
+        console.warn(`Couldn't resume ${botId}'s run with the answer to card ${entry.id}:`, err);
+      }
+      return false;
+    }
   }
 
   private async autoResume(botId: string, runId: string): Promise<void> {
@@ -1058,7 +1124,7 @@ export class Gateway {
     botId: string,
     runId: string,
     cardKinds: readonly CardKind[] = [],
-    { auto = false }: { auto?: boolean } = {},
+    { auto = false, answered }: { auto?: boolean; answered?: { cardId: string; body: EntryBody } } = {},
   ): { done: Promise<void> } {
     const bot = this.idleBot(botId);
     const provider = this.providers.get(bot.provider);
@@ -1087,7 +1153,8 @@ export class Gateway {
       (saved || original === undefined
         ? RESUME_PROMPT
         : `${RESUME_PROMPT}\n\nThe message you were answering:\n${root && !stored?.sessionId ? threadPrompt(root.text, original) : original}`) +
-      unknownStepsPrompt(unknown);
+      unknownStepsPrompt(unknown) +
+      (answered ? orphanAnswerPrompt(answered.body) : "");
     const newRunId = randomUUID();
     // The cut run counts as resumed only once its resume didn't fail (see execute), so a failed attempt can be
     // tried again.
@@ -1106,6 +1173,12 @@ export class Gateway {
       },
       () => {
         // The chat says why the bot carries on by itself: the resumed run's first entry (FR-RUN-2).
+        // The answered card keeps the answer; the cut run's other orphaned cards can't be answered any more.
+        for (const e of all) {
+          if (e.runId !== runId || !isOrphan(e.body) || e.body.state !== "pending") continue;
+          const next: EntryBody = e.id === answered?.cardId ? answered.body : { ...e.body, state: "expired" };
+          this.store.update(botId, e.id, () => next);
+        }
         if (auto) {
           this.store.append(
             botId,
@@ -1458,6 +1531,14 @@ export class Gateway {
   answerApproval(botId: string, entryId: string, decision: ApprovalDecision): boolean {
     const entry = this.store.get(botId, entryId);
     if (entry?.body.kind !== "approval" || entry.body.state !== "pending") return false;
+    if (entry.body.orphaned) {
+      const reason = decision.allow ? "" : decision.reason.trim();
+      return this.answerOrphan(botId, entry, {
+        ...entry.body,
+        state: decision.allow ? "approved" : "denied",
+        ...(reason ? { reason } : {}),
+      });
+    }
     return this.approvals.answer(entryId, decision);
   }
 
@@ -1472,7 +1553,11 @@ export class Gateway {
     const text = answer.trim();
     const listed = card.options.some((o) => o.value === answer);
     if (!listed && !(card.allowCustom && text.length > 0 && text.length <= MAX_CUSTOM_ANSWER)) return "invalid";
-    return this.choices.answer(entryId, listed ? answer : text) ? "ok" : "not-pending";
+    const chosen = listed ? answer : text;
+    if (card.orphaned) {
+      return this.answerOrphan(botId, entry, { ...card, state: "answered", answer: chosen }) ? "ok" : "not-pending";
+    }
+    return this.choices.answer(entryId, chosen) ? "ok" : "not-pending";
   }
 
   /**
@@ -2009,6 +2094,11 @@ export function uniqueId(name: string, taken: ReadonlySet<string>): string {
   const usable = (id: string) => !taken.has(id) && !WINDOWS_DEVICE_NAMES.test(id);
   if (usable(base)) return base;
   for (let n = 2; ; n++) if (usable(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** An approval or choice card left by a run a restart cut off (#370). */
+function isOrphan(b: EntryBody): b is Extract<EntryBody, { kind: "approval" | "choice" }> {
+  return (b.kind === "approval" || b.kind === "choice") && b.orphaned === true;
 }
 
 /** Whether `done` settled within `ms`, or the wait was stopped first. */
