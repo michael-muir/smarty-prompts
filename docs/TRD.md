@@ -478,3 +478,24 @@ Builds on the existing resume path (#22: `Gateway.resumeRun`, `isLatestCutOff`, 
 Risk: a provider whose saved session lost the last turn answers from the original message instead
 (`resumeRun` already does this). Risk: a resume that crashes the gateway again; `autoResume: "tried"` stops the
 loop.
+
+## 12. Phase 13 design
+
+An `email` adapter on the Phase 10 bridge core that reuses the #280 mailboxes.
+
+- **Core** (13-1): `BridgeKind` `email`; the adapter factory resolves `mailboxId` through `mail/mailboxes.ts`
+  (owner check as in `mail/routes.ts`). Receive: a `MailSource` watch loop (IMAP IDLE, or the Gmail/Outlook poll)
+  filtered by recipient; dedupe by `Message-ID`; the bridge `state` keeps the last seen UID or history ID. Text
+  extraction strips quotes (`On … wrote:`, `>` lines, Outlook's `From:` block) and signatures (`-- `).
+- **Sending** (13-2): `mail/send.ts` with one `sendReply(mailbox, reply)` per kind. IMAP mailboxes add SMTP host
+  and port to their settings; SMTP goes through `nodemailer` (new dependency, pinned: hand-writing SMTP with
+  STARTTLS, auth and MIME is not worth the risk). Gmail builds an RFC 822 message and calls `messages.send` with
+  the `threadId`; Outlook calls `/messages/{id}/reply`. Connectors ask for the send scope; old tokens are
+  detected and flagged (FR-MAIL-6).
+- **Safety** (13-3): allow list and authentication checks before anything reaches the gateway; loop guard
+  (never answer our own `Message-ID` domain, `Auto-Submitted`, or more than 20 messages per thread per hour).
+- **App and guide** (13-4): Settings › Bridges "Email" with mailbox picker, alias, the resulting address to copy,
+  the ignored-senders log; IMAP mailbox form gains SMTP fields; `docs/bridges.md` section.
+
+Risk: Gmail and Outlook show the alias mail in the owner's own inbox; the guide suggests a filter or a separate
+mailbox. Risk: quoted-text stripping is heuristic; the full message is kept in the inbox file for the bot.
