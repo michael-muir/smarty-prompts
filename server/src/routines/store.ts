@@ -205,6 +205,41 @@ export class RoutineStore {
     this.save();
   }
 
+  /**
+   * Records the resume of a routine's run a restart cut off (#371): a `resumed` event with the cut run's trigger, and
+   * the resumed run as the routine's last. False when no event has `resumes` as its run (not this routine's).
+   */
+  markResumed(id: string, run: { at: number; runId: string; resumes: string }): boolean {
+    const r = this.routines.get(id);
+    const cut = r?.history?.find((e) => e.runId === run.resumes);
+    if (!r || !cut) return false;
+    const event: RoutineEvent = {
+      at: run.at,
+      trigger: cut.trigger,
+      runId: run.runId,
+      resumed: true,
+      resumes: run.resumes,
+      ...(cut.email ? { email: cut.email } : {}),
+    };
+    this.routines.set(id, {
+      ...r,
+      lastRun: { at: run.at, trigger: cut.trigger, runId: run.runId },
+      history: withEvent(r, event),
+    });
+    this.save();
+    return true;
+  }
+
+  /** Records how a routine's run ended (#371), on the history event with its run id; any routine, none if no event. */
+  markOutcome(runId: string, outcome: NonNullable<RoutineEvent["outcome"]>): void {
+    for (const r of this.routines.values()) {
+      if (!r.history?.some((e) => e.runId === runId)) continue;
+      this.routines.set(r.id, { ...r, history: r.history.map((e) => (e.runId === runId ? { ...e, outcome } : e)) });
+      this.save();
+      return;
+    }
+  }
+
   /** Records an email the routine skipped (#281). */
   markSkipped(id: string, event: RoutineEvent): void {
     const r = this.routines.get(id);
