@@ -389,6 +389,21 @@ test("rows: a cut-off run shows the app stopped mid-reply, with Resume while it'
     [[lost.id, true]],
     "a failed resume leaves it resumable",
   );
+  const held = cut();
+  const old = {
+    ...e({ kind: "approval", tool: "shell", summary: "ls", input: {}, state: "pending", orphaned: true }),
+    runId: held.id,
+  };
+  assert.deepEqual(
+    resumable(buildRows([user("go"), held, old], NOW, "en-US")),
+    [[held.id, false]],
+    "a card from before the restart is the way to carry on",
+  );
+  const answeredOld = {
+    ...e({ kind: "approval", tool: "shell", summary: "ls", input: {}, state: "approved", orphaned: true }),
+    runId: held.id,
+  };
+  assert.deepEqual(resumable(buildRows([user("go"), held, answeredOld], NOW, "en-US")), [[held.id, true]]);
 });
 
 test("rows (#373): the restart notice sits in the center; an unknown step joins the bot's group", () => {

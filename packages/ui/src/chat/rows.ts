@@ -1,6 +1,6 @@
 // Turns transcript entries into display rows: which side each sits on, how bubbles group, the spacing above each
 // row, and time separators. Pure, so the layout rules are tested without rendering.
-import { isLatestCutOff } from "../../../../server/src/runs.ts";
+import { hasWaitingOrphan, isLatestCutOff } from "../../../../server/src/runs.ts";
 import type { TranscriptEntry } from "../../../contracts/src/index.ts";
 
 export type Side = "bot" | "user" | "center";
@@ -328,7 +328,12 @@ export function buildRows(
       const replies = view.thread === undefined ? view.replies?.get(item.entry.id) : undefined;
       const waiting = view.thread === undefined && view.waiting?.has(item.entry.id);
       const rb = item.entry.body;
-      const resumable = rb.kind === "run" && rb.cutOff && !rb.resumed && isLatestCutOff(entries, item.entry);
+      const resumable =
+        rb.kind === "run" &&
+        rb.cutOff &&
+        !rb.resumed &&
+        isLatestCutOff(entries, item.entry) &&
+        !hasWaitingOrphan(entries, item.entry.id);
       const actions = pendingRow
         ? undefined
         : view.room

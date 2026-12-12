@@ -19,3 +19,19 @@ export function isLatestCutOff(entries: readonly TranscriptEntry[], cut: Transcr
   }
   return latest?.id === cut.id && !resetAfter;
 }
+
+/**
+ * Whether a cut-off run still has a card from before a restart waiting (#370): answering it carries the run on, so
+ * the app offers that alone instead of a Resume button beside it.
+ */
+export function hasWaitingOrphan(entries: readonly TranscriptEntry[], runId: string): boolean {
+  return entries.some((e) => {
+    const b = e.body;
+    return (
+      e.runId === runId &&
+      (b.kind === "approval" || b.kind === "choice") &&
+      b.orphaned === true &&
+      b.state === "pending"
+    );
+  });
+}
