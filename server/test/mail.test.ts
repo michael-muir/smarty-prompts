@@ -189,6 +189,7 @@ test("IMAP lists and fetches over TLS, read-only", async () => {
       fromName: "Billing Team",
       subject: "Invoice 42 is ready",
       date: T0 + 1000,
+      to: ["sam@example.com"],
     });
     const full = await source.fetch(first.id, signal());
     assert.match(full.text, /invoice 42 is attached/);

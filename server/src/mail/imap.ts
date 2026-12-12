@@ -17,7 +17,7 @@ import {
 export const IMAP_PORT = 993;
 /** IMAP SINCE is by day: at most this many of that day's newest messages are read to find the new ones. */
 const SEARCH_CAP = 200;
-const HEADERS = ["message-id", "from", "subject", "date"];
+const HEADERS = ["message-id", "from", "subject", "date", "to", "cc", "delivered-to"];
 const TIMEOUT_MS = 20_000;
 
 export interface ImapOptions {

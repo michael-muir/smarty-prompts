@@ -1402,6 +1402,11 @@ export interface MailSummary {
   subject: string;
   /** When it arrived (ms). */
   date: number;
+  /**
+   * Who it was addressed to (#384): the To, Cc and Delivered-To addresses, lower case. Absent when the source didn't
+   * say; the email bridge then reads the whole message to find out.
+   */
+  to?: string[];
 }
 
 export interface MailAttachment {
@@ -1415,12 +1420,25 @@ export interface MailAttachment {
 export interface MailMessage extends MailSummary {
   text: string;
   attachments: MailAttachment[];
+  /** The HTML part, when there is one (#384): the email bridge converts it when there's no plain text. */
+  html?: string;
+  /** The Message-ID it answers (#384). */
+  inReplyTo?: string;
+  /** The thread's Message-IDs, oldest first (#384). */
+  references?: string[];
+  /** The provider's own thread id (Gmail), for replying in the thread (#385). */
+  threadId?: string;
+  /**
+   * The few headers the email bridge's checks read (#386), by lower-case name, repeated ones joined with a newline:
+   * authentication-results, auto-submitted, precedence, list-id.
+   */
+  headers?: Record<string, string>;
 }
 
 // Messaging bridges (Phase 10, #318; more apps in Phase 11, #351): a bot answers in a chat app. The contracts every
 // adapter and the bridge core share; docs/specs/318-bridge-core.md and 351-bridge-core-apps.md explain them.
 
-export const BRIDGE_KINDS = ["slack", "telegram", "discord", "teams", "whatsapp", "matrix", "signal"] as const;
+export const BRIDGE_KINDS = ["slack", "telegram", "discord", "teams", "whatsapp", "matrix", "signal", "email"] as const;
 export type BridgeKind = (typeof BRIDGE_KINDS)[number];
 
 /** A chat (channel, group or DM) linked to one bot and one of its conversations (FR-MSG-3). */

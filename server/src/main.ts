@@ -9,6 +9,7 @@ import { AuthStore } from "./auth/store.ts";
 import { checkBind, httpWarning } from "./bind.ts";
 import { BotRegistry } from "./bots.ts";
 import { discordFactory } from "./bridges/discord.ts";
+import { emailFactory } from "./bridges/email.ts";
 import { BridgeManager } from "./bridges/manager.ts";
 import { matrixFactory } from "./bridges/matrix.ts";
 import { mayAnswerRun } from "./bridges/people.ts";
@@ -383,6 +384,8 @@ const bridges = new BridgeManager({
     matrixFactory(),
     whatsappFactory({ publicUrl }),
     signalFactory(),
+    // Email (#384): a bot's address in one of its owner's mailboxes (#280).
+    emailFactory({ mail, ownerKey: (ownerId) => mailboxesOf(ownerId ?? undefined) }),
   ],
   publicUrl,
   // A claim by someone who has left the team counts for nothing (#319).
@@ -393,7 +396,11 @@ const bridges = new BridgeManager({
     sendMessage: (botId, text, threadId, authorId, extra) =>
       gateway
         .sendMessage(botId, text, undefined, threadId, [], authorId, extra)
-        .then(({ entry, done }) => ({ runId: entry.runId ?? "", done })),
+        .then(({ entry, done }) => ({ runId: entry.runId ?? "", entryId: entry.id, done })),
+    // Each email thread gets its own thread in the bot's chat (#384).
+    linkThread: (bridgeId, chatId, botId, threadId, chatName) => {
+      bridgeStore.link(bridgeId, { chatId, botId, threadId, ...(chatName ? { chatName } : {}) });
+    },
     // Replies stream back from the transcript (#320), and may send files the bot wrote.
     subscribe: (botId, listener) => store.subscribe(botId, listener),
     workspaceFile: async (botId, path) => workspaceFileIn((await workspaces.ensure(botId)).workspaceDir, path),

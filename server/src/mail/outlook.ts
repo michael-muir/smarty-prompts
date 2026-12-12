@@ -29,7 +29,7 @@ export class OutlookSource implements MailSource {
       `$filter=${encodeURIComponent(`receivedDateTime ge ${new Date(since).toISOString()}`)}`,
       "$orderby=receivedDateTime%20asc",
       `$top=${LIST_LIMIT}`,
-      "$select=id,internetMessageId,from,subject,receivedDateTime",
+      "$select=id,internetMessageId,from,subject,receivedDateTime,toRecipients,ccRecipients",
     ].join("&");
     const page = asObject(await restGet(this.opts, `${this.base}/mailFolders/inbox/messages?${query}`, signal));
     const out: MailSummary[] = [];
@@ -44,6 +44,10 @@ export class OutlookSource implements MailSource {
         html: "",
         text: "",
       });
+      const to = [m.toRecipients, m.ccRecipients]
+        .flatMap((l) => (Array.isArray(l) ? l : []))
+        .map((r) => asString(asObject(asObject(r).emailAddress).address).toLowerCase())
+        .filter((a) => a !== "");
       out.push({
         id,
         messageId: asString(m.internetMessageId) || id,
@@ -51,6 +55,8 @@ export class OutlookSource implements MailSource {
         ...(fromName ? { fromName } : {}),
         subject: asString(m.subject),
         date: arrived,
+        // Graph lists no Delivered-To: without a match here the bridge reads the whole message (#384).
+        ...(to.length ? { to } : {}),
       });
     }
     return out.sort((a, b) => a.date - b.date);
