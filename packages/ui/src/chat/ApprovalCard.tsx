@@ -2,6 +2,7 @@
 // Laid out like the reference's choice cards (prompt, then lettered choices).
 import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
 import type { EntryBody } from "../../../contracts/src/index.ts";
+import { orphanHint } from "./rows.ts";
 
 type Approval = Extract<EntryBody, { kind: "approval" }>;
 
@@ -65,6 +66,7 @@ export function ApprovalCard({
   return (
     <section className="card" aria-label={`Permission request: ${body.tool}`}>
       <p className="card-prompt">{prompt ?? `Allow ${body.tool}?`}</p>
+      {orphanHint(body) && <p className="card-hint">{orphanHint(body)}</p>}
       {(detail ?? body.summary) && (
         <p className="card-detail">
           {prose ? (

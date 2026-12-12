@@ -24,7 +24,7 @@ import { ChoiceCard } from "./ChoiceCard.tsx";
 import { localCardView } from "./local-approval.ts";
 import { useLongPress } from "./long-press.ts";
 import { Markdown } from "./Markdown.tsx";
-import type { Row, RowActions } from "./rows.ts";
+import { type Row, type RowActions, stepNote } from "./rows.ts";
 
 export interface RowContext {
   botId: string;
@@ -585,6 +585,7 @@ const sameActions = (a: RowActions | undefined, b: RowActions | undefined) =>
     a.rate === b.rate);
 
 function StatusLine({ context, label, state }: { context: RowContext; label: string; state: string }) {
+  const note = stepNote(state);
   return (
     <div className="status-line" data-state={state}>
       <span className="status-slot" aria-hidden="true">
@@ -592,6 +593,21 @@ function StatusLine({ context, label, state }: { context: RowContext; label: str
       </span>
       <span className="status-label">{label}</span>
       {state === "failed" && <span className="visually-hidden">(failed)</span>}
+      {note && (
+        <span className="status-note">
+          <svg className="icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M8 14A6 6 0 108 2a6 6 0 000 12zM6.25 6.25a1.75 1.75 0 113 1.25c-.6.45-1.25.8-1.25 1.6M8 11.25v.01"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {note}
+        </span>
+      )}
     </div>
   );
 }

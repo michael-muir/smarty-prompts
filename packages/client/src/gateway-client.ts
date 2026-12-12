@@ -20,6 +20,7 @@ import type {
   ComputerStatus,
   ConnectorChange,
   Feedback,
+  GatewaySettings,
   InviteSummary,
   LibraryItem,
   LibraryPublicLink,
@@ -932,6 +933,16 @@ export class GatewayClient {
 
   setComputerSettings(settings: ComputerSettings): Promise<ComputerSettings> {
     return this.request("PUT", "/computer/settings", settings);
+  }
+
+  /** Gateway-wide switches, such as resuming work after a restart (#369). */
+  gatewaySettings(): Promise<GatewaySettings> {
+    return this.request("GET", "/gateway/settings");
+  }
+
+  /** Saves a change (owner and admins only on a team); answers with the settings now. */
+  setGatewaySettings(change: Partial<GatewaySettings>): Promise<GatewaySettings> {
+    return this.request("PUT", "/gateway/settings", change);
   }
 
   /** Wakes a bot's computer (making it if need be) and returns its desktop. */

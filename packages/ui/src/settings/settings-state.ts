@@ -1,9 +1,16 @@
 // The Settings pages' decisions as pure functions: provider hints, key status, model choices, and which providers
 // take a server address.
-import type { ComputerStatus, ProviderId, ProviderSummary } from "../../../contracts/src/index.ts";
+import type { ComputerStatus, ProviderId, ProviderSummary, TeamView } from "../../../contracts/src/index.ts";
 
 /** Local servers whose address can be changed (OpenAI-compatible, on this machine or the network). */
 const SERVERS: readonly ProviderId[] = ["ollama", "lmstudio"];
+
+/**
+ * Whether this person may change gateway-wide settings (issue 373): anyone on a gateway without accounts, otherwise the
+ * team's owner and admins (the gateway refuses the rest). Not while the team is still being read.
+ */
+export const canChangeGateway = (team: TeamView | undefined): boolean =>
+  team !== undefined && (team.me === null || team.me.role !== "member");
 
 /** The version row's text: the number, a placeholder while it's still being read, or "Unknown" if it couldn't be. */
 export const versionText = (version: string | null | undefined): string =>

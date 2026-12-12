@@ -2,7 +2,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntryBody, TranscriptEntry } from "../../contracts/src/index.ts";
-import { buildRows, conversation, type Row, replyCounts, separatorLabel, waitingThreads } from "../src/chat/rows.ts";
+import {
+  buildRows,
+  conversation,
+  orphanHint,
+  type Row,
+  replyCounts,
+  separatorLabel,
+  stepNote,
+  waitingThreads,
+} from "../src/chat/rows.ts";
 
 const T0 = new Date(2026, 10, 26, 15, 19).getTime(); // local time, so labels don't depend on the time zone
 const NOW = new Date(2026, 10, 26, 18, 0);
@@ -380,4 +389,34 @@ test("rows: a cut-off run shows the app stopped mid-reply, with Resume while it'
     [[lost.id, true]],
     "a failed resume leaves it resumable",
   );
+});
+
+test("rows (#373): the restart notice sits in the center; an unknown step joins the bot's group", () => {
+  seq = 0;
+  const rows = buildRows(
+    [
+      user("hi"),
+      run("interrupted"),
+      e({ kind: "notice", text: "Picked up after a restart" }),
+      bot("checking"),
+      e({ kind: "status", label: "Writing a file", tool: "write_file", state: "unknown" }),
+    ],
+    NOW,
+    "en-US",
+  );
+  const sides = rows.flatMap((r) => (r.type === "entry" ? [`${r.entry.body.kind}:${r.side}`] : []));
+  assert.ok(sides.includes("notice:center"));
+  assert.ok(sides.includes("status:bot"));
+});
+
+test("rows (#373): an unknown step says it may not have finished; other states add nothing", () => {
+  assert.equal(stepNote("unknown"), "May not have finished");
+  for (const s of ["running", "done", "failed"]) assert.equal(stepNote(s), undefined, s);
+});
+
+test("rows (#373): a pending card from before a restart says so; answered or ordinary cards don't", () => {
+  assert.equal(orphanHint({ state: "pending", orphaned: true }), "From before the restart");
+  assert.equal(orphanHint({ state: "approved", orphaned: true }), undefined);
+  assert.equal(orphanHint({ state: "answered", orphaned: true }), undefined);
+  assert.equal(orphanHint({ state: "pending" }), undefined);
 });

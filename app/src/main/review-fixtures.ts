@@ -525,6 +525,50 @@ const choice: readonly TranscriptEntry[] = [
   }),
 ];
 
+/**
+ * Work a restart cut off (issue 373): the run picked up by itself, a step that may not have finished, and a card
+ * asked before the restart, still pending.
+ */
+const inRun = (runId: string, id: string, body: TranscriptEntry["body"]): TranscriptEntry => ({
+  ...entry(id, body),
+  runId,
+});
+
+const restart: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "Tidy the downloads folder and email me what you moved." }),
+  inRun("r1", "e2", {
+    kind: "run",
+    provider: "ollama",
+    state: "interrupted",
+    cutOff: true,
+    resumed: true,
+    autoResume: "tried",
+  }),
+  inRun("r1", "e3", { kind: "status", label: "Listing Downloads", tool: "list_files", state: "done" }),
+  inRun("r1", "e4", { kind: "status", label: "Moving 14 files to Archive", tool: "move_files", state: "unknown" }),
+  inRun("r2", "e5", { kind: "run", provider: "ollama", state: "finished", resumes: "r1" }),
+  inRun("r2", "e6", { kind: "notice", text: "Picked up after a restart" }),
+  inRun("r2", "e7", {
+    kind: "assistant_text",
+    text: "I checked Archive: all 14 files made it, so I won't move them again. Next, the email.",
+    streaming: false,
+  }),
+];
+
+/** A card asked just before a restart (issue 373): still pending, and answering it carries the run on. */
+const orphanedCard: readonly TranscriptEntry[] = [
+  entry("e1", { kind: "user_message", text: "Email me a summary of what you moved." }),
+  inRun("r1", "e2", { kind: "run", provider: "ollama", state: "interrupted", cutOff: true }),
+  inRun("r1", "e3", {
+    kind: "approval",
+    tool: "send_email",
+    summary: "To: you@example.com · Subject: Downloads tidied",
+    input: {},
+    state: "pending",
+    orphaned: true,
+  }),
+];
+
 /** A bot asking to act on the user's own computer (issue 31), as a card. */
 const localApproval: readonly TranscriptEntry[] = [
   entry("e1", { kind: "user_message", text: "What changed in my site repo today?" }),
@@ -874,6 +918,28 @@ export const SCENES: readonly ReviewScene[] = [
     steps: [],
     start: chatStart,
     until: ".peer-message",
+  },
+  {
+    id: "chat-restart",
+    title: "Picked up after a restart",
+    reference: null,
+    note: "Issue 373: a run picked up by itself after a restart, with a step that may not have finished.",
+    onboarded: true,
+    entries: restart,
+    steps: [],
+    start: chatStart,
+    until: ".status-note",
+  },
+  {
+    id: "chat-orphaned-card",
+    title: "Card from before a restart",
+    reference: null,
+    note: "Issue 373: a pending approval card from before the restart, answered like any other.",
+    onboarded: true,
+    entries: orphanedCard,
+    steps: [],
+    start: chatStart,
+    until: ".card-hint",
   },
   {
     id: "choice",

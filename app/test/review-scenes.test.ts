@@ -15,6 +15,8 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   sidebar: "07-sidebar.png",
   thread: "12-main-full.png",
   peers: null,
+  "chat-restart": null,
+  "chat-orphaned-card": null,
   choice: null,
   "bot-sandbox": null,
   voice: "33-voice.png",

@@ -27,6 +27,7 @@ import {
   type ConnectorChange,
   type EmailTrigger,
   type Feedback,
+  type GatewaySettings,
   isAvatarColor,
   isAvatarShape,
   isCardKind,
@@ -735,6 +736,7 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   wakeBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   touchBotComputer: (a): a is [string] => a.length === 1 && isString(a[0]) && a[0] !== "",
   computerSettings: (a): a is [] => a.length === 0,
+  gatewaySettings: (a): a is [] => a.length === 0,
   sandboxes: (a): a is [] => a.length === 0,
   setSandboxKey: (a): a is [string, string] =>
     a.length === 2 && isSandboxId(a[0]) && isString(a[1]) && a[1].trim() !== "" && a[1].length <= 500,
@@ -825,6 +827,16 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
     isDecision(a[3]) &&
     isLocalCard(a[4]) &&
     isBoolean(a[5]),
+  setGatewaySettings: (a): a is [Partial<GatewaySettings>] => {
+    const s = a[0] as { resumeAfterRestart?: unknown } | undefined;
+    return (
+      a.length === 1 &&
+      typeof s === "object" &&
+      s !== null &&
+      Object.keys(s).every((k) => k === "resumeAfterRestart") &&
+      (s.resumeAfterRestart === undefined || isBoolean(s.resumeAfterRestart))
+    );
+  },
   setComputerSettings: (a): a is [ComputerSettings] => {
     const s = a[0] as { sleepAfterMinutes?: unknown } | undefined;
     return (

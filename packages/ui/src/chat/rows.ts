@@ -118,6 +118,16 @@ export function separatorLabel(at: Date, now: Date, locale?: string): string {
   return `${date} ${time(at, locale)}`;
 }
 
+/** The note after a tool step's label: a step cut off by a restart (issue 373) may or may not have taken effect. */
+export function stepNote(state: string): string | undefined {
+  return state === "unknown" ? "May not have finished" : undefined;
+}
+
+/** The hint on a card asked before a restart (issue 373): still pending, and answering it carries the run on. */
+export function orphanHint(body: { state: string; orphaned?: true }): string | undefined {
+  return body.orphaned && body.state === "pending" ? "From before the restart" : undefined;
+}
+
 /** Which side an entry sits on, or null when it isn't shown at all. */
 function sideOf(entry: TranscriptEntry): Side | null {
   const b = entry.body;

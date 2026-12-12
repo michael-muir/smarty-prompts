@@ -39,6 +39,7 @@ import type {
   ComputerStatus,
   ConnectorChange,
   Feedback,
+  GatewaySettings,
   LibraryItem,
   LibraryPublicLink,
   LocalCardInput,
@@ -214,6 +215,8 @@ export interface Calls {
   touchBotComputer: { args: [botId: string]; result: undefined };
   /** How long an idle computer waits before it sleeps. */
   computerSettings: { args: []; result: ComputerSettings };
+  /** Gateway-wide switches (#369): resume work after a restart. */
+  gatewaySettings: { args: []; result: GatewaySettings };
   /** Connected apps from every source (#171-#173). */
   integrationSources: { args: []; result: IntegrationSources };
   integrationCatalog: { args: [query: string, category?: string]; result: IntegrationCatalog };
@@ -269,6 +272,8 @@ export interface Calls {
     result: AccountRoles;
   };
   setComputerSettings: { args: [settings: ComputerSettings]; result: ComputerSettings };
+  /** Owner and admins only on a team gateway. */
+  setGatewaySettings: { args: [change: Partial<GatewaySettings>]; result: GatewaySettings };
   /** Whether this computer's helper is connected to the gateway (#31). */
   localStatus: { args: []; result: LocalStatus };
   /** The standing rules for this computer, kept on it. */

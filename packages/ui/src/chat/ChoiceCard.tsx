@@ -2,6 +2,7 @@
 // allowCustom the user can type their own answer instead.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { EntryBody } from "../../../contracts/src/index.ts";
+import { orphanHint } from "./rows.ts";
 
 type Choice = Extract<EntryBody, { kind: "choice" }>;
 
@@ -65,6 +66,7 @@ export function ChoiceCard({
   return (
     <section ref={card} className="card" aria-label={`Question: ${body.prompt}`}>
       <p className="card-prompt">{body.prompt}</p>
+      {orphanHint(body) && <p className="card-hint">{orphanHint(body)}</p>}
       <div className="choices">
         {body.options.map((option, i) => (
           <button
