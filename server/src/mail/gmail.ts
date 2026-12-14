@@ -36,7 +36,7 @@ export class GmailSource implements MailSource {
       const meta = asObject(
         await restGet(
           this.opts,
-          `${this.base}/messages/${id}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,
+          `${this.base}/messages/${id}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Delivered-To`,
           signal,
         ),
       );
@@ -58,6 +58,12 @@ export class GmailSource implements MailSource {
     const msg = asObject(await restGet(this.opts, `${this.base}/messages/${id}?format=raw`, signal));
     const raw = asString(msg.raw);
     if (!raw) throw new MailError("other");
-    return parseMessage(id, Buffer.from(raw, "base64url"), Number(asString(msg.internalDate)) || Date.now());
+    const parsed = await parseMessage(
+      id,
+      Buffer.from(raw, "base64url"),
+      Number(asString(msg.internalDate)) || Date.now(),
+    );
+    const threadId = asString(msg.threadId);
+    return ID.test(threadId) ? { ...parsed, threadId } : parsed;
   }
 }

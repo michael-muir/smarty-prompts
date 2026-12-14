@@ -20,6 +20,7 @@ export const APP_NAMES: Readonly<Record<BridgeKind, string>> = {
   whatsapp: "WhatsApp",
   matrix: "Matrix",
   signal: "Signal",
+  email: "Email",
 };
 
 /** One token field. `name` is the secret's name the app's adapter asks for (issues 322 to 325). */
@@ -48,6 +49,7 @@ export const SECRET_FIELDS: Readonly<Record<BridgeKind, readonly SecretField[]>>
   whatsapp: [],
   matrix: [],
   signal: [],
+  email: [],
 };
 
 /** Where each app shows a person's user id, for the allow list's hint. */
@@ -59,6 +61,7 @@ export const USER_ID_HINT: Readonly<Record<BridgeKind, string>> = {
   whatsapp: "Phone numbers with the country code, digits only, like 447700900123.",
   matrix: "Matrix user IDs, like @ada:matrix.org.",
   signal: "Phone numbers with the country code, like +447700900123.",
+  email: "Email addresses, like ada@example.com, or a whole domain, like @example.com.",
 };
 
 /** Teams is the only app that calls the gateway: it needs more than a token. */

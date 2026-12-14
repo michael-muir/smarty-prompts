@@ -1,5 +1,5 @@
 // The one way the gateway reads a mailbox (#280), whatever its kind, and the loop that watches one.
-import { type AddressObject, simpleParser } from "mailparser";
+import { type AddressObject, type ParsedMail, simpleParser } from "mailparser";
 import type { MailMessage, MailSummary } from "../types.ts";
 
 /** Mail newer than this is looked for every two minutes when the server can't push it (IMAP IDLE). */
@@ -140,13 +140,28 @@ export function firstAddress(from: AddressObject | AddressObject[] | undefined):
 export async function parseMessage(id: string, raw: Buffer, arrived: number): Promise<MailMessage> {
   if (raw.length > MAX_MESSAGE_BYTES) throw new MailError("other", TOO_BIG);
   const parsed = await simpleParser(raw, { skipImageLinks: true });
-  const text = parsed.text ?? (typeof parsed.html === "string" ? parsed.html.replace(/<[^>]*>/g, " ") : "");
+  const html = typeof parsed.html === "string" ? parsed.html : undefined;
+  const text = parsed.text ?? (html ? html.replace(/<[^>]*>/g, " ") : "");
+  const to = recipients(parsed);
+  const references = (Array.isArray(parsed.references) ? parsed.references : [parsed.references ?? ""])
+    .flatMap((r) => r.split(/\s+/))
+    .filter((r) => r !== "");
+  const headers: Record<string, string> = {};
+  for (const name of CHECKED_HEADERS) {
+    const v = headerText(parsed.headers.get(name));
+    if (v) headers[name] = v;
+  }
   return {
     id,
     messageId: parsed.messageId ?? id,
     ...firstAddress(parsed.from),
     subject: parsed.subject ?? "",
     date: arrived,
+    ...(to.length ? { to } : {}),
+    ...(html ? { html } : {}),
+    ...(parsed.inReplyTo ? { inReplyTo: parsed.inReplyTo.trim() } : {}),
+    ...(references.length ? { references } : {}),
+    ...(Object.keys(headers).length ? { headers } : {}),
     text,
     attachments: parsed.attachments.map((a) => ({
       name: a.filename ?? "attachment",
@@ -157,8 +172,56 @@ export async function parseMessage(id: string, raw: Buffer, arrived: number): Pr
   };
 }
 
-/** A summary from the four headers lists read. */
+/** A summary from the headers lists read. */
 export async function parseHeaders(id: string, headers: Buffer, arrived: number): Promise<MailSummary> {
-  const { attachments: _a, text: _t, ...summary } = await parseMessage(id, headers, arrived);
-  return summary;
+  const m = await parseMessage(id, headers, arrived);
+  return {
+    id: m.id,
+    messageId: m.messageId,
+    from: m.from,
+    ...(m.fromName ? { fromName: m.fromName } : {}),
+    subject: m.subject,
+    date: m.date,
+    ...(m.to ? { to: m.to } : {}),
+  };
+}
+
+/** The headers kept on a message for the email bridge's checks (#386). */
+const CHECKED_HEADERS = ["authentication-results", "auto-submitted", "precedence", "list-id"] as const;
+
+type HeaderValue = ReturnType<ParsedMail["headers"]["get"]>;
+
+/** A header's value as text; repeated ones joined with a newline. */
+function headerText(v: HeaderValue): string {
+  if (typeof v === "string") return v.trim();
+  if (Array.isArray(v))
+    return v
+      .map((x) => (typeof x === "string" ? x.trim() : ""))
+      .filter(Boolean)
+      .join("\n");
+  if (typeof v === "object" && v !== null && "text" in v && typeof v.text === "string") return v.text.trim();
+  if (typeof v === "object" && v !== null && "value" in v && typeof v.value === "string") return v.value.trim();
+  return "";
+}
+
+/** The To, Cc and Delivered-To addresses, lower case, without repeats (#384). */
+export function recipients(parsed: Pick<ParsedMail, "to" | "cc" | "headers">): string[] {
+  const out = new Set<string>();
+  const add = (v: unknown) => {
+    for (const group of Array.isArray(v) ? v : [v]) {
+      if (typeof group === "string") {
+        for (const m of group.matchAll(/[^\s<>,;"]+@[^\s<>,;"]+/g)) out.add(m[0].toLowerCase());
+        continue;
+      }
+      if (typeof group !== "object" || group === null || !("value" in group) || !Array.isArray(group.value)) continue;
+      for (const a of group.value as { address?: unknown; group?: unknown }[]) {
+        if (typeof a.address === "string" && a.address) out.add(a.address.toLowerCase());
+        if (Array.isArray(a.group)) add({ value: a.group });
+      }
+    }
+  };
+  add(parsed.to);
+  add(parsed.cc);
+  add(parsed.headers.get("delivered-to"));
+  return [...out];
 }

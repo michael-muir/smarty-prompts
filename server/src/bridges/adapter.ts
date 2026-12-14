@@ -87,12 +87,14 @@ export interface AdapterFactory {
   /**
    * Checks the credentials with the app. Resolves with who the app says the bridge is ("@smarty_bot"); throws
    * `BridgeAuthError` when they're refused, `BridgeError` for anything else the user should read. `config` holds the
-   * plain settings (#351), defaults filled in.
+   * plain settings (#351), defaults filled in. `ownerId` is who adds or owns the bridge (null in local mode), for
+   * kinds that use the owner's own things (#384: a mailbox).
    */
   check(
     secrets: Readonly<Record<string, string>>,
     signal: AbortSignal,
     config?: Readonly<Record<string, string>>,
+    ownerId?: string | null,
   ): Promise<{ account: string }>;
   create(bridge: Bridge, secrets: Readonly<Record<string, string>>, host?: AdapterHost): BridgeAdapter;
 }

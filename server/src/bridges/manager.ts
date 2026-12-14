@@ -35,7 +35,7 @@ import {
 } from "./adapter.ts";
 import { Backoff, type BackoffOptions, sleep } from "./backoff.ts";
 import { Dedupe } from "./dedupe.ts";
-import { type Named, route, type Target } from "./links.ts";
+import { ANY_CHAT, type Named, route, type Target } from "./links.ts";
 import { senderOf } from "./people.ts";
 import { type BridgeStore, BridgeStoreError } from "./store.ts";
 
@@ -281,7 +281,7 @@ export class BridgeManager {
     const factory = this.factory(input.kind);
     const secrets = pickSecrets(factory, input.secrets);
     const config = pickConfig(factory, input.config ?? {});
-    const { account } = await checked(factory, secrets, signal, config);
+    const { account } = await checked(factory, secrets, signal, config, ownerId);
     const bridge = this.store.create({ ...input, secrets, config }, ownerId, account);
     this.start(bridge.id);
     return bridge;
@@ -302,7 +302,7 @@ export class BridgeManager {
     const saved = this.store.secretsOf(id);
     const values = secrets ? pickSecrets(factory, secrets, saved) : saved;
     const settings = pickConfig(factory, config ?? bridge.config ?? {});
-    const { account } = await checked(factory, values, signal, settings);
+    const { account } = await checked(factory, values, signal, settings, bridge.ownerId);
     const next = this.store.setSecrets(id, secrets ? values : {}, account, config ? settings : undefined);
     await this.stop(id);
     this.start(id);
@@ -502,7 +502,9 @@ export class BridgeManager {
     const bridge = this.store.get(id);
     if (!r || !bridge || !this.sink.resumed) return;
     this.sink.resumed(bridge, run, (chatId, replyThread) =>
-      bridge.links.some((l) => l.chatId === chatId) ? this.replier(id, r, chatId, replyThread) : undefined,
+      bridge.links.some((l) => l.chatId === chatId || l.chatId === ANY_CHAT)
+        ? this.replier(id, r, chatId, replyThread)
+        : undefined,
     );
   }
 
@@ -607,7 +609,9 @@ export class BridgeManager {
       return;
     }
     // Stamped as it arrives, not when its chat's queue gets to it.
-    if (event.kind === "message" && !bridge.links.some((l) => l.chatId === event.chatId)) this.remember(id, event);
+    if (event.kind === "message" && !bridge.links.some((l) => l.chatId === event.chatId || l.chatId === ANY_CHAT)) {
+      this.remember(id, event);
+    }
     // One chat's events in order; chats don't wait for each other.
     const prev = r.chats.get(event.chatId) ?? Promise.resolve();
     const next = prev
@@ -759,6 +763,7 @@ const LABELS: Readonly<Record<BridgeKind, string>> = {
   whatsapp: "WhatsApp",
   matrix: "Matrix",
   signal: "Signal",
+  email: "Email",
 };
 
 const label = (kind: string) => LABELS[kind as BridgeKind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
@@ -828,9 +833,10 @@ async function checked(
   secrets: Readonly<Record<string, string>>,
   signal: AbortSignal,
   config: Readonly<Record<string, string>>,
+  ownerId: string | null,
 ): Promise<{ account: string }> {
   try {
-    return await factory.check(secrets, signal, config);
+    return await factory.check(secrets, signal, config, ownerId);
   } catch (err) {
     if (signal.aborted) throw err;
     const message = redact(err instanceof Error ? err.message : String(err), secrets);

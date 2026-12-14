@@ -119,7 +119,7 @@ const msg = (id: string, chatId = "chat-1", text = "hello"): BridgeEvent => ({
 // --- kinds ---
 
 test("whatsapp, matrix and signal are bridge kinds; stores saved before #351 load unchanged", async () => {
-  assert.deepEqual(BRIDGE_KINDS, ["slack", "telegram", "discord", "teams", "whatsapp", "matrix", "signal"]);
+  assert.deepEqual(BRIDGE_KINDS, ["slack", "telegram", "discord", "teams", "whatsapp", "matrix", "signal", "email"]);
   for (const kind of ["whatsapp", "matrix", "signal"]) {
     const read = readNewBridge({ kind, name: "x", secrets: {}, config: { homeserver: "https://m.example" } });
     assert.equal(typeof read, "object", kind);

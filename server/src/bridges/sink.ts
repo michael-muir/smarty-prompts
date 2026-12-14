@@ -13,7 +13,7 @@ import type {
 } from "../types.ts";
 import { BridgeError } from "./adapter.ts";
 import { type ApprovalBody, type BridgeCard, BridgeCards, notWaiting, parseAnswer } from "./approvals.ts";
-import type { Named } from "./links.ts";
+import { ANY_CHAT, type Named } from "./links.ts";
 import type { BridgeSink, Delivery, Replier } from "./manager.ts";
 import { safeFileName } from "./markup.ts";
 import { senderOf } from "./people.ts";
@@ -31,7 +31,12 @@ export interface SinkDeps {
     threadId: string | undefined,
     authorId: string | undefined,
     extra: { files?: readonly RunFile[]; via?: BridgeSender },
-  ): Promise<{ runId: string; done: Promise<void> }>;
+  ): Promise<{ runId: string; done: Promise<void>; entryId?: string }>;
+  /**
+   * Links a chat to a thread of a bot's chat (#384). A message that came through a bridge-wide link (`ANY_CHAT`,
+   * an email address) starts a thread at its own entry, and the rest of its chat (the email thread) goes there.
+   */
+  linkThread?(bridgeId: string, chatId: string, botId: string, threadId: string, chatName?: string): void;
   /** Hears a bot's transcript entries as they're written or changed; returns the unsubscribe function. */
   subscribe(botId: string, listener: (entry: TranscriptEntry) => void): () => void;
   /** A file in a bot's workspace by relative path, for replies that link to one. */
@@ -188,7 +193,7 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
       stream.watch((e) => cards.seen(e, place));
       // Listen before the run starts: its first entries are written while it starts.
       const unsubscribe = d.subscribe(botId, (e) => stream.take(e));
-      let run: { runId: string; done: Promise<void> };
+      let run: { runId: string; done: Promise<void>; entryId?: string };
       try {
         run = await d.sendMessage(botId, text, x.target.threadId, authorId, { files, via });
       } catch (err) {
@@ -200,6 +205,16 @@ export function gatewaySink(d: SinkDeps): BridgeSink {
         return;
       }
       stream.start(run.runId);
+      if (x.link.chatId === ANY_CHAT && !x.link.threadId && botId === x.link.botId && run.entryId && d.linkThread) {
+        try {
+          d.linkThread(x.bridge.id, x.event.chatId, botId, run.entryId, x.event.chatName);
+        } catch (err) {
+          console.warn(
+            `Bridge ${x.bridge.id} couldn't link a chat to its thread:`,
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
       // Accepted: the reply streams on while the chat's next message is handled.
       void run.done
         .catch((err: unknown) => {
