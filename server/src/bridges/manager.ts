@@ -15,6 +15,7 @@ import type {
   BridgeLink,
   BridgeStatus,
   ChatInfo,
+  IgnoredMail,
   MessageRef,
   NewBridge,
   OutMessage,
@@ -33,6 +34,7 @@ import {
   RetryAfterError,
   WindowClosedError,
 } from "./adapter.ts";
+import { onAllowList } from "./allow.ts";
 import { Backoff, type BackoffOptions, sleep } from "./backoff.ts";
 import { Dedupe } from "./dedupe.ts";
 import { ANY_CHAT, type Named, route, type Target } from "./links.ts";
@@ -86,6 +88,8 @@ export interface BridgeSink {
 export const NOT_LINKED = "This chat isn't linked to a bot yet. Link it in Settings › Bridges.";
 /** Tries of one outbound call the app rate-limited, before giving up. */
 export const SEND_TRIES = 4;
+/** Ignored emails listed in a bridge's status (#386); the oldest goes first. */
+export const MAX_IGNORED = 50;
 /** Unlinked chats remembered per bridge (#344); the oldest goes first. */
 export const MAX_RECENT_CHATS = 10;
 const MAX_RECENT_NAME = 60;
@@ -167,6 +171,8 @@ export class BridgeManager {
   // What each bridge's adapter said its chats are called (#351), by bridge then chat. Kept across reconnects.
   private readonly names = new Map<string, Map<string, NameEntry>>();
   private readonly publicUrl: string | undefined;
+  // Email an email bridge ignored (#386), newest first. In memory, kept across reconnects.
+  private readonly ignoredMail = new Map<string, IgnoredMail[]>();
 
   constructor(opts: ManagerOptions) {
     this.store = opts.store;
@@ -238,7 +244,9 @@ export class BridgeManager {
   }
 
   status(id: string): BridgeStatus {
-    return this.running.get(id)?.status ?? { state: "stopped", dropped: this.dropped.get(id) ?? 0 };
+    const s = this.running.get(id)?.status ?? { state: "stopped", dropped: this.dropped.get(id) ?? 0 };
+    const ignored = this.ignoredMail.get(id);
+    return ignored?.length ? { ...s, ignored: [...ignored] } : s;
   }
 
   view(b: Bridge): PublicBridge {
@@ -317,6 +325,7 @@ export class BridgeManager {
     this.dropped.delete(id);
     this.recent.delete(id);
     this.names.delete(id);
+    this.ignoredMail.delete(id);
   }
 
   /** The app's limits for a running bridge. */
@@ -627,7 +636,7 @@ export class BridgeManager {
 
   /** On the allow list, and not claimed by an account that has since left the team (#319). */
   private allowed(bridge: Bridge, userId: string | undefined): boolean {
-    if (userId === undefined || !bridge.allow.includes(userId)) return false;
+    if (userId === undefined || !onAllowList(bridge, userId)) return false;
     const person = bridge.people?.[userId];
     return person === undefined || this.isMember(person);
   }
@@ -637,6 +646,11 @@ export class BridgeManager {
     return {
       state: { get: () => this.store.stateOf(id), set: (value) => this.store.setState(id, value) },
       publicUrl: this.publicUrl,
+      bridge: () => this.store.get(id),
+      ignored: (mail) => {
+        const list = [mail, ...(this.ignoredMail.get(id) ?? [])].slice(0, MAX_IGNORED);
+        this.ignoredMail.set(id, list);
+      },
     };
   }
 
