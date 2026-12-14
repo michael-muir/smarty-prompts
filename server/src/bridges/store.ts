@@ -5,6 +5,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 import type { SecretStore } from "../secrets.ts";
 import { BRIDGE_KINDS, type Bridge, type BridgeKind, type BridgeLink, type Visibility } from "../types.ts";
+import { ANY_CHAT } from "./links.ts";
+
+/** Email thread links with no message for this long are pruned (#392). */
+export const THREAD_LINK_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
+const TOUCH_EVERY_MS = 60 * 60 * 1000;
 
 export const MAX_BRIDGE_NAME = 60;
 export const MAX_ALLOW = 500;
@@ -188,6 +193,36 @@ export class BridgeStore {
       linkedAt: Date.now(),
     };
     return this.put({ ...b, links: [...b.links.filter((l) => l.chatId !== chatId), next] });
+  }
+
+  /**
+   * Notes that a message came through a chat's per-thread link (#392). Written at most hourly per link, so a busy
+   * thread doesn't rewrite the file on every email. A chat without such a link is left alone.
+   */
+  touch(id: string, chatId: string, now = Date.now()): void {
+    const b = this.bridges.get(id);
+    const link = b?.links.find((l) => l.chatId === chatId && l.chatId !== ANY_CHAT && l.threadId);
+    if (!b || !link || now - (link.lastActive ?? link.linkedAt) < TOUCH_EVERY_MS) return;
+    this.put({ ...b, links: b.links.map((l) => (l === link ? { ...l, lastActive: now } : l)) });
+  }
+
+  /**
+   * Removes email bridges' per-thread links with no message for `idleMs` (#392): each email thread adds one under the
+   * bridge-wide link and nothing else removes them. The bridge-wide link, other apps' links and the threads in the
+   * bot's chat stay; a later email in a pruned thread starts a new thread there. Returns how many were removed.
+   */
+  pruneIdleThreads(now = Date.now(), idleMs = THREAD_LINK_IDLE_MS): number {
+    let removed = 0;
+    for (const b of this.list()) {
+      if (b.kind !== "email") continue;
+      const keep = b.links.filter(
+        (l) => l.chatId === ANY_CHAT || !l.threadId || now - (l.lastActive ?? l.linkedAt) < idleMs,
+      );
+      if (keep.length === b.links.length) continue;
+      removed += b.links.length - keep.length;
+      this.put({ ...b, links: keep });
+    }
+    return removed;
   }
 
   unlink(id: string, chatId: string): Bridge {

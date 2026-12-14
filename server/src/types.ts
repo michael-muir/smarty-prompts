@@ -1470,6 +1470,11 @@ export interface BridgeLink {
   /** What the app calls the chat, for the settings screen. */
   chatName?: string;
   linkedAt: number;
+  /**
+   * When a message last came through a per-thread link (#392), noted at most hourly. Email thread links idle for 30
+   * days (by this, else `linkedAt`) are pruned; the thread in the bot's chat stays.
+   */
+  lastActive?: number;
 }
 
 /** A saved bridge (FR-MSG-1). Its tokens are in the secret store under `secretRefs`, never in this record. */

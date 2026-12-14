@@ -143,6 +143,9 @@ interface Running {
   heldCount: number;
 }
 
+/** How often idle email thread links are pruned (#392). */
+export const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
+
 export interface ManagerOptions {
   store: BridgeStore;
   factories: readonly AdapterFactory[];
@@ -171,6 +174,7 @@ export class BridgeManager {
   // What each bridge's adapter said its chats are called (#351), by bridge then chat. Kept across reconnects.
   private readonly names = new Map<string, Map<string, NameEntry>>();
   private readonly publicUrl: string | undefined;
+  private pruneTimer: ReturnType<typeof setInterval> | undefined;
   // Email an email bridge ignored (#386), newest first. In memory, kept across reconnects.
   private readonly ignoredMail = new Map<string, IgnoredMail[]>();
 
@@ -233,13 +237,32 @@ export class BridgeManager {
     return this.factories.has(kind);
   }
 
-  /** Starts every saved bridge. */
+  /** Starts every saved bridge, and prunes idle email thread links now and daily (#392). */
   startAll(): void {
+    this.prune();
+    if (!this.pruneTimer) {
+      this.pruneTimer = setInterval(() => this.prune(), PRUNE_EVERY_MS);
+      this.pruneTimer.unref();
+    }
     for (const b of this.store.list()) this.start(b.id);
+  }
+
+  /** Removes email thread links idle for 30 days (#392). Logged, never thrown: a failed write can't stop bridges. */
+  prune(): number {
+    try {
+      const n = this.store.pruneIdleThreads(this.now());
+      if (n > 0) console.log(`Removed ${n} email thread link${n === 1 ? "" : "s"} idle for 30 days.`);
+      return n;
+    } catch (err) {
+      console.error("Couldn't prune idle email thread links:", err instanceof Error ? err.message : err);
+      return 0;
+    }
   }
 
   /** Stops every bridge; resolves once each connection has closed. */
   async stopAll(): Promise<void> {
+    if (this.pruneTimer) clearInterval(this.pruneTimer);
+    this.pruneTimer = undefined;
     await Promise.all([...this.running.keys()].map((id) => this.stop(id)));
   }
 
@@ -617,6 +640,8 @@ export class BridgeManager {
       r.status = { ...r.status, dropped: r.status.dropped + 1 };
       return;
     }
+    // A per-thread link in use isn't pruned (#392).
+    if (event.kind === "message") this.store.touch(id, event.chatId, this.now());
     // Stamped as it arrives, not when its chat's queue gets to it.
     if (event.kind === "message" && !bridge.links.some((l) => l.chatId === event.chatId || l.chatId === ANY_CHAT)) {
       this.remember(id, event);
