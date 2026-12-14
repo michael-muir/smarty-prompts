@@ -1379,16 +1379,35 @@ export interface Mailbox {
   host?: string;
   port?: number;
   username?: string;
+  /**
+   * IMAP only (#385): where replies are sent, with the same user name and app password. TLS is required: port 465
+   * is TLS from the start, any other port must offer STARTTLS. Without it the mailbox can't send.
+   */
+  smtpHost?: string;
+  smtpPort?: number;
   createdAt: number;
   /** The last time it signed in. */
   checkedAt?: number;
 }
 
-/** A mailbox as the API shows it. */
-export type PublicMailbox = Omit<Mailbox, "secretRef">;
+/**
+ * A mailbox as the API shows it. `canSend` is false when it can't send replies (#385): a Google or Microsoft
+ * connection signed in before sending was asked for ("Reconnect to allow sending"), or an IMAP mailbox without an
+ * SMTP server.
+ */
+export type PublicMailbox = Omit<Mailbox, "secretRef"> & { canSend?: boolean };
 
 export type NewMailbox =
-  | { kind: "imap"; address: string; host: string; port?: number; username?: string; password: string }
+  | {
+      kind: "imap";
+      address: string;
+      host: string;
+      port?: number;
+      username?: string;
+      password: string;
+      smtpHost?: string;
+      smtpPort?: number;
+    }
   | { kind: "gmail" | "outlook"; connectorId: string };
 
 /** An email as a list shows it. `id` is the source's own id, used to fetch it. */

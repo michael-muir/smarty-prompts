@@ -2,8 +2,11 @@
 // watches the mailbox through the MailSource loop, takes the mail sent to that address, and hands each email thread
 // over as its own chat, keyed by the thread's root Message-ID. Mail is only read, never marked or moved.
 
+import { randomUUID } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import type { MailDeps } from "../mail/mailboxes.ts";
-import { sourceFor } from "../mail/mailboxes.ts";
+import { cantSend, sourceFor } from "../mail/mailboxes.ts";
+import { type MailReply, type ReplyFile, type Sent, sendReply, simpleHtml } from "../mail/send.ts";
 import { MailError, type MailSource, watch } from "../mail/source.ts";
 import { messageText } from "../mail/text.ts";
 import type {
@@ -84,6 +87,8 @@ export interface EmailOptions {
   /** For tests: the watch loop's poll and sleep. */
   pollMs?: number;
   sleep?(ms: number, signal: AbortSignal): Promise<void>;
+  /** For tests: how a reply is sent (#385). */
+  send?(m: Mailbox, reply: MailReply, signal: AbortSignal): Promise<Sent>;
 }
 
 const ALIAS = /^[a-z0-9._-]{1,40}$/i;
@@ -133,6 +138,15 @@ function mailboxOf(o: EmailOptions, ownerId: string | null, config: Readonly<Rec
   return m;
 }
 
+/**
+ * A mailbox that can't send replies stops the bridge with a clear status (FR-MAIL-6): an old Google or Microsoft
+ * sign-in without the send scope, or an IMAP mailbox without an SMTP server.
+ */
+function refuseWithoutSend(o: EmailOptions, m: Mailbox): void {
+  const why = cantSend(o.mail, m);
+  if (why) throw new BridgeAuthError(why);
+}
+
 /** A mailbox error as the bridge's: a refused sign-in stops it, anything else is retried. */
 function bridgeErrorOf(err: unknown): unknown {
   if (err instanceof MailError)
@@ -149,6 +163,7 @@ export function emailFactory(o: EmailOptions): AdapterFactory {
     async check(_secrets, signal, config = {}, ownerId = null) {
       const alias = cleanAlias(config.alias);
       const m = mailboxOf(o, ownerId, config);
+      refuseWithoutSend(o, m);
       const source = sourceOf(m);
       try {
         await source.check(signal);
@@ -220,6 +235,7 @@ export class EmailAdapter implements BridgeAdapter {
 
   async connect(signal: AbortSignal, onEvent: (event: BridgeEvent) => void): Promise<void> {
     const mailbox = mailboxOf(this.o, this.bridge.ownerId, this.bridge.config ?? {});
+    refuseWithoutSend(this.o, mailbox);
     this.address = botAddress(mailbox.address, cleanAlias(this.bridge.config?.alias));
     const source = this.sourceOf(mailbox);
     const inner = new AbortController();
@@ -324,7 +340,8 @@ export class EmailAdapter implements BridgeAdapter {
     const thread: ThreadRef = {
       sourceId: m.id,
       messageId: m.messageId,
-      references: [...(m.references ?? []), ...(m.references?.includes(m.messageId) ? [] : [m.messageId])],
+      // The thread so far (with our replies), then what this email names: a reply without References keeps its thread.
+      references: [...new Set([...(_before?.references ?? []), ...(m.references ?? []), m.messageId])].slice(-50),
       subject,
       from: m.from,
       ...(m.threadId ? { threadId: m.threadId } : {}),
@@ -381,8 +398,64 @@ export class EmailAdapter implements BridgeAdapter {
     return true;
   }
 
-  async send(_chatId: string, _message: OutMessage, _signal: AbortSignal): Promise<MessageRef> {
-    throw new BridgeError("Replies by email aren't available yet.");
+  /**
+   * Replies to the thread's last email (#385): to its sender, from the bot's address, `Re:` its subject, with
+   * In-Reply-To and References set, the text as written plus a simple HTML part, and the files attached.
+   */
+  async send(chatId: string, message: OutMessage, signal: AbortSignal): Promise<MessageRef> {
+    const s = this.state();
+    const thread = s.threads[chatId];
+    if (!thread) throw new BridgeError("There's no email in this thread to reply to.");
+    const mailbox = mailboxOf(this.o, this.bridge.ownerId, this.bridge.config ?? {});
+    const from = this.address || botAddress(mailbox.address, cleanAlias(this.bridge.config?.alias));
+    const files: ReplyFile[] = [];
+    const left: string[] = [];
+    for (const f of message.files ?? []) {
+      try {
+        const size = (await stat(f.path)).size;
+        if (size > this.limits.fileBytes) {
+          left.push(f.name);
+          continue;
+        }
+        files.push({ name: f.name, content: new Uint8Array(await readFile(f.path)) });
+      } catch (err) {
+        console.warn(`Bridge ${this.bridge.id}: couldn't attach a file:`, err instanceof Error ? err.name : "error");
+        left.push(f.name);
+      }
+    }
+    const text = left.length ? `${message.text}\n\n(Too big to attach: ${left.join(", ")}.)` : message.text;
+    let sent: Sent;
+    try {
+      sent = await (this.o.send ?? ((m, r, sig) => sendReply(this.o.mail, m, r, sig)))(
+        mailbox,
+        {
+          from,
+          to: thread.from,
+          subject: thread.subject,
+          inReplyTo: thread.messageId,
+          references: thread.references,
+          sourceId: thread.sourceId,
+          ...(thread.threadId ? { threadId: thread.threadId } : {}),
+          text,
+          html: simpleHtml(text),
+          files,
+        },
+        signal,
+      );
+    } catch (err) {
+      throw bridgeErrorOf(err);
+    }
+    const after = this.state();
+    if (sent.messageId) {
+      const sentIds = { ...(after.sent ?? {}), [sent.messageId]: chatId };
+      const keys = Object.keys(sentIds);
+      for (const k of keys.slice(0, Math.max(0, keys.length - MAX_SEEN))) delete sentIds[k];
+      after.sent = sentIds;
+      const t = after.threads[chatId];
+      if (t) after.threads[chatId] = { ...t, references: [...t.references, sent.messageId].slice(-50) };
+      this.save(after);
+    }
+    return { chatId, id: sent.messageId || `sent:${randomUUID()}` };
   }
 
   /** Sent mail can't change: the core posts email replies once, when done (`canEdit` is false). */

@@ -43,6 +43,7 @@ function setup(fake = new FakeMailbox()) {
     address: "Me@Example.com",
     secretRef: "mailbox:mb1",
     host: "imap.example.com",
+    smtpHost: "smtp.example.com",
     createdAt: 0,
   };
   store.insert(mailbox, "app-password");

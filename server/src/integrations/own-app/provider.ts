@@ -369,6 +369,15 @@ export class OwnAppIntegrations implements IntegrationProvider {
     return (await running).accessToken;
   }
 
+  /**
+   * The scopes a connection's sign-in granted (#385), as the service listed them; undefined when it didn't say or
+   * there's no sign-in. An email bridge needs the send scope.
+   */
+  grantedScopes(id: string): string[] | undefined {
+    const scope = this.d.store.tokens(id)?.scope;
+    return scope ? scope.split(/\s+/).filter(Boolean) : undefined;
+  }
+
   /** The connections of this service that include a tool group (a mailbox picks from the "mail" ones). */
   connections(group?: OwnAppGroup): OwnAppConnection[] {
     return this.d.store.list(this.id).filter((c) => !group || c.groups.includes(group));

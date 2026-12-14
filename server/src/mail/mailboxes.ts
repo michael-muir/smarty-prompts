@@ -1,13 +1,13 @@
 // Connecting and reading mailboxes (#280): checks a new one signs in before it's saved, and gives the source for one.
 import { randomUUID } from "node:crypto";
 import type { ConnectionOptions } from "node:tls";
-import type { Mailbox, NewMailbox } from "../types.ts";
+import type { Mailbox, NewMailbox, PublicMailbox } from "../types.ts";
 import { GmailSource } from "./gmail.ts";
 import { IMAP_PORT, ImapSource } from "./imap.ts";
 import { OutlookSource } from "./outlook.ts";
 import type { MailTokens } from "./rest.ts";
 import { MailError, type MailSource } from "./source.ts";
-import { connectorRef, MailboxError, type MailboxStore, passwordRef } from "./store.ts";
+import { connectorRef, MailboxError, type MailboxStore, passwordRef, publicMailbox } from "./store.ts";
 
 /** How long adding or checking a mailbox waits for the server. */
 export const CHECK_MS = 20_000;
@@ -21,6 +21,11 @@ export interface MailDeps {
    * or read someone else's mail through their connection.
    */
   hasConnector(id: string, ownerId: string): boolean;
+  /**
+   * The scopes a connector's sign-in granted (#385), or undefined when it didn't say. A Gmail or Outlook mailbox
+   * whose connector lacks the send scope can't send replies until it's connected again (FR-MAIL-6).
+   */
+  grantedScopes?(connectorId: string): readonly string[] | undefined;
   now?: () => number;
   /** For tests: the emulators. */
   imapTls?: Pick<ConnectionOptions, "ca">;
@@ -52,6 +57,48 @@ export function sourceFor(d: MailDeps, m: Mailbox, password = d.store.password(m
     : new OutlookSource({ ...rest, ...(d.graphBase ? { base: d.graphBase } : {}) });
 }
 
+/** The scopes that let a mailbox send (#385): any one of them will do. */
+export const SEND_SCOPES: Readonly<Record<"gmail" | "outlook", readonly string[]>> = {
+  gmail: ["https://www.googleapis.com/auth/gmail.send", "https://mail.google.com/"],
+  outlook: ["mail.send"],
+};
+
+export const RECONNECT_TO_SEND =
+  "Reconnect the account to allow sending: it was connected before sending was asked for.";
+
+/** Why a mailbox can't send replies (#385, FR-MAIL-6), in plain words; undefined when it can. */
+export function cantSend(d: MailDeps, m: Mailbox): string | undefined {
+  if (m.kind === "imap") {
+    return m.smtpHost ? undefined : "Add the mailbox's SMTP server (Settings › Mailboxes) so replies can be sent.";
+  }
+  const connectorId = m.secretRef.startsWith("connector:") ? m.secretRef.slice("connector:".length) : "";
+  const granted = d.grantedScopes?.(connectorId);
+  // A sign-in that didn't list its scopes is given the benefit of the doubt; a refused send says so later.
+  if (granted === undefined) return undefined;
+  const have = new Set(granted.map((s) => s.toLowerCase()));
+  return SEND_SCOPES[m.kind].some((s) => have.has(s.toLowerCase())) ? undefined : RECONNECT_TO_SEND;
+}
+
+/** A mailbox for the API, saying whether it can send (#385). */
+export function mailboxView(d: MailDeps, m: Mailbox): PublicMailbox {
+  return { ...publicMailbox(m), canSend: cantSend(d, m) === undefined };
+}
+
+/** Sets or clears an IMAP mailbox's SMTP server (#385). MailboxError for bad input. */
+export function setSmtp(d: MailDeps, m: Mailbox, host: unknown, port: unknown): Mailbox {
+  if (m.kind !== "imap") throw new MailboxError("Only IMAP mailboxes have an SMTP server.");
+  if (host === undefined || host === null || host === "") {
+    d.store.setSmtp(m.id, undefined);
+    const { smtpHost: _h, smtpPort: _p, ...rest } = m;
+    return rest;
+  }
+  const smtpHost = cleanHost(host);
+  const smtpPort = port === undefined || port === null ? undefined : cleanPort(port);
+  d.store.setSmtp(m.id, { host: smtpHost, ...(smtpPort !== undefined ? { port: smtpPort } : {}) });
+  const { smtpPort: _old, ...rest } = m;
+  return { ...rest, smtpHost, ...(smtpPort !== undefined ? { smtpPort } : {}) };
+}
+
 /** Checks a new mailbox signs in, then saves it. MailboxError for bad input, MailError when it can't sign in. */
 export async function addMailbox(
   d: MailDeps,
@@ -74,6 +121,8 @@ export async function addMailbox(
       host: cleanHost(input.host),
       ...(input.port !== undefined && input.port !== IMAP_PORT ? { port: cleanPort(input.port) } : {}),
       ...(input.username?.trim() ? { username: cleanText(input.username, "user name", 200) } : {}),
+      ...(input.smtpHost?.trim() ? { smtpHost: cleanHost(input.smtpHost) } : {}),
+      ...(input.smtpPort !== undefined ? { smtpPort: cleanPort(input.smtpPort) } : {}),
       createdAt: now,
     };
     if (typeof password !== "string" || password === "" || password.length > 1000) {
