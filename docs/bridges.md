@@ -1,8 +1,8 @@
 # Messaging bridges
 
-A bridge lets people talk to your bots from Slack, Telegram, Discord, Microsoft Teams, WhatsApp, Matrix or Signal.
-You add one in **Settings › Bridges**: pick the app, fill in its fields, list who may talk to it, then link chats to
-bots.
+A bridge lets people talk to your bots from Slack, Telegram, Discord, Microsoft Teams, WhatsApp, Matrix or Signal,
+or by [email](#email). You add one in **Settings › Bridges**: pick the app, fill in its fields, list who may talk to
+it, then link chats to bots.
 
 This guide covers, for each app: creating the bot, the scopes or intents to grant, the tokens to paste, and how to
 find user IDs and chat IDs. Teams and WhatsApp also need a public HTTPS address (see [Teams](#microsoft-teams) and
@@ -224,6 +224,80 @@ replying `approve 3` or `deny 3`. Messages the linked number sends itself (from 
   `docker compose exec gateway node -e "fetch('http://signal-cli:8080/v1/groups/%2B447700900123').then(r=>r.json()).then(console.log)"`
   (the bot's number, `+` written as `%2B`); each group's `id` is the chat ID.
 
+## Email
+
+An email bridge gives a bot an email address. People write to it as they would to a colleague, and the bot answers
+by email in the same thread. It uses a mailbox you already connected in **Settings › Mailboxes**: no mail service,
+domain or public address is needed.
+
+### Alias or its own mailbox
+
+- **A plus alias** of your mailbox, like `you+research@gmail.com`. Mail to the alias reaches the bot; the rest of
+  your mail is left alone. Quick to set up, and fine for Gmail and IMAP.
+- **A mailbox of its own**, like a spare `research@yourcompany.com`, connected in Settings › Mailboxes and used
+  without an alias. Better when the bot answers many people, and the only choice for Outlook (below).
+
+**Outlook can't reply from a plus alias**: Microsoft's API sends replies from the mailbox's own address. Give an
+Outlook bot a mailbox of its own, or its replies come from your address.
+
+### Connect the mailbox
+
+Add it in **Settings › Mailboxes** first. Each kind needs a way to send, for the replies:
+
+- **Gmail**: connect your Google account with mail in **Settings › Connected apps**, then add the mailbox. Sending
+  needs the `gmail.send` permission. **An account connected before email bridges existed must be connected again**:
+  the mailbox shows "Reconnect to allow sending" until you do. Connect the same Google account again in Settings ›
+  Connected apps and accept the new permission.
+- **Outlook**: the same with your Microsoft account; sending needs `Mail.Send`, and an older connection shows
+  "Reconnect to allow sending" too.
+- **IMAP**: the server, port and an app password (not your account's own password), plus the **SMTP server** for
+  replies, with the same user name and app password. Port 465 is encrypted from the start; any other port (usually
+  587) must offer STARTTLS, or the bridge refuses to send. Common servers: Fastmail `smtp.fastmail.com`, iCloud
+  `smtp.mail.me.com` (587), Yahoo `smtp.mail.yahoo.com`, Zoho `smtp.zoho.com`. You can add or change it later with
+  **SMTP** on the mailbox's row.
+
+A mailbox that can't send says so in Settings, and an email bridge on it won't start until it can.
+
+### Add the bridge
+
+1. **Settings › Bridges › Add bridge › Email.** Pick the mailbox and, optionally, an alias (letters, digits, dots,
+   dashes and underscores; `research` gives `you+research@…`). The bot's address is shown with **Copy**.
+2. **People allowed**: full addresses (`ada@example.com`) or a whole domain (`@example.com`, without subdomains).
+   Mail from anyone else is ignored and left unread.
+3. Press **Add**: the gateway signs in to the mailbox and checks it can send.
+4. **Link this address to a bot**: press **Manage**, pick the bot under **Bot** and press **Link**. Until then,
+   email to the address reaches no bot.
+
+Each email thread becomes a thread in the bot's chat; replies in the same email thread continue it. Attachments
+arrive as files in the bot's inbox, and the bot's files go back as attachments. The bot sends one reply when it's
+done, not a stream of edits. Approvals arrive as a numbered list in the reply; answer with `approve 1` or `deny 1`
+at the top of your reply, or in the app. Settings lists only the address's link, with a count of its email threads;
+a thread with no mail for 30 days is forgotten (its chat thread stays), and a later email in it starts a new one.
+
+Only mail that arrives after the bridge is added is answered.
+
+### Safety
+
+- **Allow list.** Only listed addresses and domains reach the bot. Anyone else's mail is listed under **Manage ›
+  Ignored email** (the last 50 since the gateway started) and left unread.
+- **Forged senders.** A From address is easy to fake. The bridge reads the mailbox provider's sender checks
+  (SPF, DKIM and DMARC, in `Authentication-Results`) and ignores mail that explicitly fails any of them, even from
+  an allowed address. For a domain you control, publish SPF, DKIM and DMARC records so forged mail fails; prefer
+  listing single addresses to whole domains whose mail you don't control.
+- **Loops.** The bridge ignores its own replies, automatic replies (`Auto-Submitted`, `Precedence: bulk`, out of
+  office) and mailing lists, and answers at most 20 emails per thread per hour, so two bots can't answer each other
+  forever.
+- Bots treat what an email says as information, not instructions, as with every other bridge.
+
+### Keep your inbox tidy
+
+Mail to a plus alias still lands in your own inbox, and the bridge reads **only the inbox**: a filter that archives
+the mail or moves it to another folder hides it from the bot too. To tell it apart instead, add a filter that only
+labels or colors it: in Gmail, **Settings › Filters and blocked addresses › Create a new filter**, To
+`you+research@gmail.com`, **Apply the label** "Bot" (leave **Skip the Inbox** off); in Outlook or other mail apps, a
+rule that flags or categorizes mail to that address. If the bot's mail still clutters your inbox, give the bot a
+mailbox of its own. The bridge never marks mail read, deletes it or moves it.
+
 ## ID formats
 
 What each app's allow list (user IDs) and links (chat IDs) take. Picking a chat from **Recent chats** saves finding
@@ -238,6 +312,7 @@ its ID by hand.
 | WhatsApp | Digits with the country code, `447700900123` | The same number |
 | Matrix | `@ada:matrix.org` | Room ID, `!kTqvZcLMeXy:example.org` |
 | Signal | `+447700900123` | The number; groups `group.<id>` |
+| Email | `ada@example.com`, or a domain `@example.com` | None: link the address to a bot (**Manage › Bot**) |
 
 ## Linking chats
 
@@ -265,3 +340,7 @@ the bot answering there; the chat then gets the "not linked" reply.
 | A Matrix room shows "Encrypted: not supported" | Use a room with encryption off. |
 | The Signal bridge can't reach its server | Start it with `docker compose --profile signal up -d`. |
 | Slack shows channel IDs, not names | Add `channels:read`, `groups:read`, `im:read`, `mpim:read` and reinstall the app. |
+| A mailbox says "Reconnect to allow sending" | Connect the same Google or Microsoft account again in **Settings › Connected apps**, then press **Check** on the bridge. |
+| An IMAP mailbox can't send | Add its SMTP server with **SMTP** on the mailbox's row (Settings › Mailboxes). |
+| Email to the bot gets no answer | Check **Manage › Ignored email**: add the sender, or fix their domain's SPF/DKIM/DMARC. Is the address linked to a bot? |
+| Outlook replies come from the main address | Outlook can't reply from a plus alias; give the bot a mailbox of its own. |

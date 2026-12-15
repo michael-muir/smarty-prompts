@@ -2,7 +2,7 @@
 // allow list's parsing, link lines and where a bot is bridged.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BridgeApp, PublicBridge } from "../../contracts/src/index.ts";
+import type { BridgeApp, BridgeLink, PublicBridge } from "../../contracts/src/index.ts";
 import {
   APP_NOTES,
   BRIDGE_APPS,
@@ -11,8 +11,13 @@ import {
   bridgeProblems,
   bridgeToNew,
   ENCRYPTED_CHAT,
+  emailAddress,
+  emailLinks,
+  emailLinkText,
   emptyBridge,
   fieldsFor,
+  IGNORED_REASONS,
+  ignoredLine,
   linkText,
   newVerifyToken,
   offeredApps,
@@ -27,6 +32,7 @@ import {
   TEAMS_NOTE,
   USER_ID_HINT,
   VERIFY_TOKEN,
+  visibleLinks,
   WEBHOOK_HINT,
 } from "../src/bridges/bridge-view.ts";
 
@@ -336,4 +342,77 @@ test("a bot bridged on a newer app lists it too", () => {
   const list = [bridge({ kind: "matrix", links: [{ chatId: "!r:m", botId: "nova", linkedAt: 0 }] })];
   assert.deepEqual(bridgedApps(list, "nova"), ["Matrix"]);
   assert.equal(ENCRYPTED_CHAT, "Encrypted: not supported");
+});
+
+test("the email address is the mailbox's with the alias as a plus tag (#387)", () => {
+  assert.equal(emailAddress("Sam@Example.com"), "sam@example.com");
+  assert.equal(emailAddress("sam@example.com", " +Research "), "sam+research@example.com");
+  assert.equal(emailAddress("sam@example.com", ""), "sam@example.com");
+});
+
+test("the email note and hint: addresses and @domains, unread mail, Outlook needs its own mailbox (#387)", () => {
+  assert.match(USER_ID_HINT.email, /ada@example\.com/);
+  assert.match(USER_ID_HINT.email, /@example\.com/);
+  assert.match(APP_NOTES.email ?? "", /unread/);
+  assert.match(APP_NOTES.email ?? "", /Outlook can't reply from a plus alias/);
+  const apps: BridgeApp[] = [
+    {
+      kind: "email",
+      webhook: false,
+      fields: [
+        { name: "mailboxId", label: "Mailbox", secret: false, required: true },
+        { name: "alias", label: "Alias", secret: false, required: false },
+      ],
+    },
+  ];
+  const fields = fieldsFor("email", apps);
+  const form = { ...emptyBridge(), kind: "email" as const, name: "Research", allow: "@example.com" };
+  assert.deepEqual(Object.keys(bridgeProblems(form, fields)), ["mailboxId"]);
+  assert.deepEqual(bridgeToNew({ ...form, secrets: { mailboxId: "mb-1", alias: "research" } }, fields), {
+    kind: "email",
+    name: "Research",
+    secrets: {},
+    config: { mailboxId: "mb-1", alias: "research" },
+    allow: ["@example.com"],
+  });
+});
+
+test("email bridges show the * link only, with a count of threads (#387)", () => {
+  const links = [
+    { chatId: "*", botId: "nova", linkedAt: 0 },
+    { chatId: "<a@x>", botId: "nova", threadId: "e1", linkedAt: 0 },
+    { chatId: "<b@x>", botId: "nova", threadId: "e2", linkedAt: 0 },
+  ];
+  const email = bridge({ kind: "email", links });
+  assert.deepEqual(
+    visibleLinks(email).map((l) => l.chatId),
+    ["*"],
+  );
+  assert.equal(emailLinks(email).threads, 2);
+  assert.equal(
+    emailLinkText(email, () => "Nova"),
+    "All email to this address → Nova · 2 email threads",
+  );
+  assert.equal(
+    emailLinkText(bridge({ kind: "email", links: [links[0] as BridgeLink] }), () => "Nova"),
+    "All email to this address → Nova",
+  );
+  assert.equal(
+    emailLinkText(bridge({ kind: "email", links: [] }), () => "Nova"),
+    undefined,
+    "not linked yet",
+  );
+  assert.equal(emailLinks(bridge({ kind: "email", links: [] })).any, undefined);
+  // Other apps list every link, threads included.
+  assert.equal(visibleLinks(bridge({ links })).length, 3);
+});
+
+test("ignored email reads as who, what and why (#387)", () => {
+  assert.equal(
+    ignoredLine({ from: "x@spam.example", subject: "Hi", at: NOW - 5 * 60_000, reason: "not-allowed" }, NOW),
+    "Not on the allow list · 5 min ago",
+  );
+  assert.match(IGNORED_REASONS["failed-auth"], /SPF, DKIM or DMARC/);
+  assert.match(IGNORED_REASONS["auto-reply"], /automatic reply/);
+  assert.match(IGNORED_REASONS["too-many"], /Too many/);
 });

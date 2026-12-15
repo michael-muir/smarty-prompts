@@ -4,9 +4,13 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PublicBot, PublicBridge } from "../../../contracts/src/index.ts";
 import { BridgeDialog } from "../bridges/BridgeDialog.tsx";
 import {
+  ANY_CHAT,
   bridgeLine,
   ENCRYPTED_CHAT,
+  emailLinks,
+  emailLinkText,
   GUIDE_NOTE,
+  ignoredLine,
   linkText,
   parseUserIds,
   recentChatLine,
@@ -15,6 +19,7 @@ import {
   statusTone,
   USER_ID_HINT,
   VERIFY_TOKEN,
+  visibleLinks,
   WEBHOOK_HINT,
   WEBHOOK_HINT_DEFAULT,
 } from "../bridges/bridge-view.ts";
@@ -117,8 +122,9 @@ export function BridgesPage({
   return (
     <>
       <p className="settings-note connectors-intro">
-        Talk to your bots from Slack, Telegram, Discord, Microsoft Teams, WhatsApp, Matrix or Signal. Only the people
-        you allow can reach them, and each chat goes to the bot you link it to. {GUIDE_NOTE}
+        Talk to your bots from Slack, Telegram, Discord, Microsoft Teams, WhatsApp, Matrix or Signal, or give one an
+        email address. Only the people you allow can reach them, and each chat goes to the bot you link it to.{" "}
+        {GUIDE_NOTE}
       </p>
       {error && (
         <p className="settings-note connectors-intro" data-tone="error" role="alert">
@@ -347,6 +353,7 @@ function BridgeDetails({
     }
   };
   const verifyToken = bridge.config?.[VERIFY_TOKEN];
+  const isEmail = bridge.kind === "email";
 
   return (
     <div id={id} className="bridge-details">
@@ -424,8 +431,8 @@ function BridgeDetails({
             ref={personInput}
             className="connector-input connector-mono"
             value={person}
-            placeholder="User ID"
-            aria-label="User ID to allow"
+            placeholder={isEmail ? "Address or @domain" : "User ID"}
+            aria-label={isEmail ? "Address or domain to allow" : "User ID to allow"}
             aria-describedby={`${uid}-who`}
             spellCheck={false}
             autoComplete="off"
@@ -451,104 +458,119 @@ function BridgeDetails({
         </span>
       </fieldset>
 
-      <fieldset className="bridge-section">
-        <legend className="bridge-section-title">Chats</legend>
-        {bridge.links.length === 0 ? (
-          <p className="bridge-empty">No chats linked. A chat that isn't linked gets a short reply saying so.</p>
-        ) : (
-          <ul className="bridge-links">
-            {bridge.links.map((l) => (
-              <li key={l.chatId} className="bridge-link">
-                <span className="bridge-link-text">{linkText(l, botName)}</span>
-                <button
-                  type="button"
-                  className="button secondary small"
-                  aria-label={`Unlink ${l.chatName ?? l.chatId}`}
-                  disabled={busy}
-                  onClick={() => void run(() => call("unlinkBridgeChat", bridge.id, l.chatId))}
-                >
-                  Unlink
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {bots.length > 0 && (
-          <div className="bridge-inline">
-            <label className="bridge-subtitle" htmlFor={`${uid}-bot`}>
-              Link chats to
-            </label>
-            <Select
-              id={`${uid}-bot`}
-              value={botId}
-              options={bots.map((b) => ({ value: b.id, label: b.name }))}
-              onChange={setBotId}
-            />
-          </div>
-        )}
-        {recent.length > 0 && (
-          <>
-            <span className="bridge-subtitle" id={`${uid}-recent`}>
-              Recent chats
-            </span>
-            <ul className="bridge-links bridge-recent" aria-labelledby={`${uid}-recent`}>
-              {recent.map((c) => (
-                <li key={c.chatId} className="bridge-link">
-                  <span className="bridge-recent-text">
-                    <span className="bridge-link-text">{recentChatName(c)}</span>
-                    <span className="bridge-recent-meta">
-                      <span className="connector-mono">{c.chatId}</span> · {recentChatLine(c, now())}
-                    </span>
-                  </span>
-                  {c.encrypted ? (
-                    // The bridge can't read end-to-end encrypted chats (issue 353), so there's nothing to link.
-                    <span className="bridge-unsupported">{ENCRYPTED_CHAT}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="button secondary small"
-                      aria-label={`Link ${recentChatName(c)}`}
-                      disabled={busy || botId === ""}
-                      onClick={() => void linkChat(c.chatId, c.chatName ?? "")}
-                    >
-                      Link
-                    </button>
-                  )}
+      {isEmail ? (
+        <EmailSections
+          bridge={bridge}
+          bots={bots}
+          botId={botId}
+          setBotId={setBotId}
+          busy={busy}
+          now={now}
+          botName={botName}
+          copied={copied}
+          onCopy={(text) => void copy("address", text)}
+          onRun={run}
+        />
+      ) : (
+        <fieldset className="bridge-section">
+          <legend className="bridge-section-title">Chats</legend>
+          {visibleLinks(bridge).length === 0 ? (
+            <p className="bridge-empty">No chats linked. A chat that isn't linked gets a short reply saying so.</p>
+          ) : (
+            <ul className="bridge-links">
+              {visibleLinks(bridge).map((l) => (
+                <li key={l.chatId} className="bridge-link">
+                  <span className="bridge-link-text">{linkText(l, botName)}</span>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    aria-label={`Unlink ${l.chatName ?? l.chatId}`}
+                    disabled={busy}
+                    onClick={() => void run(() => call("unlinkBridgeChat", bridge.id, l.chatId))}
+                  >
+                    Unlink
+                  </button>
                 </li>
               ))}
             </ul>
-          </>
-        )}
-        <span className="bridge-subtitle">{recent.length > 0 ? "Or type a chat ID" : "Link a chat by its ID"}</span>
-        <div className="bridge-inline">
-          <input
-            className="connector-input connector-mono"
-            value={chatId}
-            placeholder="Chat ID"
-            aria-label="Chat ID"
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(e) => setChatId(e.target.value)}
-          />
-          <input
-            className="connector-input"
-            value={chatName}
-            placeholder="Name (optional)"
-            aria-label="Chat name"
-            autoComplete="off"
-            onChange={(e) => setChatName(e.target.value)}
-          />
-          <button type="button" className="button secondary small" disabled={busy} onClick={() => void link()}>
-            Link
-          </button>
-        </div>
-        <span className="connector-hint">
-          {recent.length > 0
-            ? "Chats show up here when an allowed person writes in one that isn't linked. "
-            : "Write to the bot from the chat and it shows up here to pick. "}
-          Linking a chat that's already linked moves it to the bot you pick.
-        </span>
-      </fieldset>
+          )}
+          {bots.length > 0 && (
+            <div className="bridge-inline">
+              <label className="bridge-subtitle" htmlFor={`${uid}-bot`}>
+                Link chats to
+              </label>
+              <Select
+                id={`${uid}-bot`}
+                value={botId}
+                options={bots.map((b) => ({ value: b.id, label: b.name }))}
+                onChange={setBotId}
+              />
+            </div>
+          )}
+          {recent.length > 0 && (
+            <>
+              <span className="bridge-subtitle" id={`${uid}-recent`}>
+                Recent chats
+              </span>
+              <ul className="bridge-links bridge-recent" aria-labelledby={`${uid}-recent`}>
+                {recent.map((c) => (
+                  <li key={c.chatId} className="bridge-link">
+                    <span className="bridge-recent-text">
+                      <span className="bridge-link-text">{recentChatName(c)}</span>
+                      <span className="bridge-recent-meta">
+                        <span className="connector-mono">{c.chatId}</span> · {recentChatLine(c, now())}
+                      </span>
+                    </span>
+                    {c.encrypted ? (
+                      // The bridge can't read end-to-end encrypted chats (issue 353), so there's nothing to link.
+                      <span className="bridge-unsupported">{ENCRYPTED_CHAT}</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        aria-label={`Link ${recentChatName(c)}`}
+                        disabled={busy || botId === ""}
+                        onClick={() => void linkChat(c.chatId, c.chatName ?? "")}
+                      >
+                        Link
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <span className="bridge-subtitle">{recent.length > 0 ? "Or type a chat ID" : "Link a chat by its ID"}</span>
+          <div className="bridge-inline">
+            <input
+              className="connector-input connector-mono"
+              value={chatId}
+              placeholder="Chat ID"
+              aria-label="Chat ID"
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => setChatId(e.target.value)}
+            />
+            <input
+              className="connector-input"
+              value={chatName}
+              placeholder="Name (optional)"
+              aria-label="Chat name"
+              autoComplete="off"
+              onChange={(e) => setChatName(e.target.value)}
+            />
+            <button type="button" className="button secondary small" disabled={busy} onClick={() => void link()}>
+              Link
+            </button>
+          </div>
+          <span className="connector-hint">
+            {recent.length > 0
+              ? "Chats show up here when an allowed person writes in one that isn't linked. "
+              : "Write to the bot from the chat and it shows up here to pick. "}
+            Linking a chat that's already linked moves it to the bot you pick.
+          </span>
+        </fieldset>
+      )}
 
       {onShare && (
         <div className="integration-share">
@@ -575,5 +597,136 @@ function BridgeDetails({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * An email bridge's details (issue 387): its address to copy, the step that links it to a bot (the `*` link; each
+ * email thread's own link is only counted), and the mail it ignored.
+ */
+function EmailSections({
+  bridge,
+  bots,
+  botId,
+  setBotId,
+  busy,
+  now,
+  botName,
+  copied,
+  onCopy,
+  onRun,
+}: {
+  bridge: PublicBridge;
+  bots: readonly PublicBot[];
+  botId: string;
+  setBotId(id: string): void;
+  busy: boolean;
+  now(): number;
+  botName(id: string): string;
+  copied: string | undefined;
+  onCopy(text: string): void;
+  onRun(work: () => Promise<PublicBridge>): Promise<boolean>;
+}) {
+  const uid = useId();
+  const { any } = emailLinks(bridge);
+  const ignored = bridge.status.ignored ?? [];
+  return (
+    <>
+      {bridge.account && (
+        <fieldset className="bridge-section">
+          <legend className="bridge-section-title">Address</legend>
+          <div className="bridge-inline">
+            <input
+              className="connector-input connector-mono"
+              value={bridge.account}
+              readOnly
+              aria-label="The bot's email address"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="button secondary small"
+              aria-label="Copy the address"
+              onClick={() => onCopy(bridge.account ?? "")}
+            >
+              {copied === "address" ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <span className="connector-hint">
+            Give this to the people on the list. Each email thread becomes a thread in the bot's chat.
+          </span>
+        </fieldset>
+      )}
+
+      <fieldset className="bridge-section">
+        <legend className="bridge-section-title">Bot</legend>
+        {any ? (
+          <ul className="bridge-links">
+            <li className="bridge-link">
+              <span className="bridge-link-text">{emailLinkText(bridge, botName)}</span>
+              <button
+                type="button"
+                className="button secondary small"
+                aria-label="Unlink this address"
+                disabled={busy}
+                onClick={() => void onRun(() => call("unlinkBridgeChat", bridge.id, ANY_CHAT))}
+              >
+                Unlink
+              </button>
+            </li>
+          </ul>
+        ) : (
+          <p className="bridge-empty bridge-step" data-tone="attention">
+            Link this address to a bot: until then, its email reaches no bot.
+          </p>
+        )}
+        {bots.length > 0 ? (
+          <div className="bridge-inline">
+            <label className="bridge-subtitle" htmlFor={`${uid}-bot`}>
+              {any ? "Move to" : "Link to"}
+            </label>
+            <Select
+              id={`${uid}-bot`}
+              value={botId}
+              options={bots.map((b) => ({ value: b.id, label: b.name }))}
+              onChange={setBotId}
+            />
+            <button
+              type="button"
+              className={any ? "button secondary small" : "button primary small"}
+              disabled={busy || botId === "" || any?.botId === botId}
+              onClick={() => void onRun(() => call("linkBridgeChat", bridge.id, ANY_CHAT, { botId }))}
+            >
+              {any ? "Move" : "Link"}
+            </button>
+          </div>
+        ) : (
+          <p className="bridge-empty">Create a bot first, then link this address to it.</p>
+        )}
+      </fieldset>
+
+      <fieldset className="bridge-section">
+        <legend className="bridge-section-title">Ignored email</legend>
+        {ignored.length === 0 ? (
+          <p className="bridge-empty">Nothing ignored since the gateway started.</p>
+        ) : (
+          <ul className="bridge-links bridge-recent">
+            {ignored.map((m) => (
+              <li key={`${m.at}-${m.from}-${m.subject}`} className="bridge-link">
+                <span className="bridge-recent-text">
+                  <span className="bridge-link-text">
+                    <span className="connector-mono">{m.from}</span> · {m.subject || "(no subject)"}
+                  </span>
+                  <span className="bridge-recent-meta">{ignoredLine(m, now())}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <span className="connector-hint">
+          Ignored mail stays unread in the mailbox. To let someone in, add their address or @domain above.
+        </span>
+      </fieldset>
+    </>
   );
 }

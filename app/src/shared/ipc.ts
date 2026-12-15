@@ -402,6 +402,8 @@ function isBridgeLinkInput(v: unknown): v is { botId: string; threadId?: string;
 }
 
 /** A new mailbox (#280): IMAP with its app password, or a Gmail or Outlook connector. */
+const isPort = (p: unknown): boolean => Number.isInteger(p) && (p as number) > 0 && (p as number) < 65536;
+
 function isNewMailbox(v: unknown): v is NewMailbox {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
   const m = v as Record<string, unknown>;
@@ -414,10 +416,26 @@ function isNewMailbox(v: unknown): v is NewMailbox {
     isText(253)(m.host) &&
     isText(1000)(m.password) &&
     optional(isText(200))(m.username) &&
-    (m.port === undefined || (Number.isInteger(m.port) && (m.port as number) > 0 && (m.port as number) < 65536)) &&
-    Object.keys(m).every((k) => ["kind", "address", "host", "port", "username", "password"].includes(k))
+    (m.port === undefined || isPort(m.port)) &&
+    optional(isText(253))(m.smtpHost) &&
+    (m.smtpPort === undefined || isPort(m.smtpPort)) &&
+    Object.keys(m).every((k) =>
+      ["kind", "address", "host", "port", "username", "password", "smtpHost", "smtpPort"].includes(k),
+    )
   );
 }
+/** An SMTP server for a mailbox (#387): a host (empty clears it) and an optional port. */
+function isSmtp(v: unknown): v is { smtpHost: string; smtpPort?: number } {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const m = v as Record<string, unknown>;
+  return (
+    isString(m.smtpHost) &&
+    m.smtpHost.length <= 253 &&
+    (m.smtpPort === undefined || isPort(m.smtpPort)) &&
+    Object.keys(m).every((k) => k === "smtpHost" || k === "smtpPort")
+  );
+}
+
 /** Same limits as the gateway's: 1 to 100 characters. */
 const isNonce = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
 const isCursor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -1;
@@ -697,6 +715,8 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   addMailbox: (a): a is [NewMailbox] => a.length === 1 && isNewMailbox(a[0]),
   checkMailbox: (a): a is [string] => a.length === 1 && isId(a[0]),
   removeMailbox: (a): a is [string] => a.length === 1 && isId(a[0]),
+  setMailboxSmtp: (a): a is [string, { smtpHost: string; smtpPort?: number }] =>
+    a.length === 2 && isId(a[0]) && isSmtp(a[1]),
   listRoutines: (a): a is [string?] => a.length <= 1 && optional(isId)(a[0]),
   createRoutine: (a): a is [string, NewRoutine] => a.length === 2 && isId(a[0]) && isNewRoutine(a[1]),
   updateRoutine: (a): a is [string, string, RoutineChange] =>

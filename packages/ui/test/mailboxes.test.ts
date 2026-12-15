@@ -11,6 +11,8 @@ import {
   mailboxLine,
   mailboxProblems,
   mailboxToNew,
+  sendProblem,
+  smtpProblems,
 } from "../src/mail/mailbox-view.ts";
 import {
   emailText,
@@ -41,6 +43,39 @@ test("the add form: IMAP needs an address, a server, a port and an app password"
     password: "abcd efgh",
   });
   assert.equal((mailboxToNew({ ...ok, username: "sam" }) as { username?: string }).username, "sam");
+});
+
+test("SMTP server is optional on add and checked when given (#387)", () => {
+  const ok = { ...emptyMailbox(), address: "sam@example.com", host: "imap.example.com", password: "pw" };
+  assert.equal(ok.smtpPort, "465");
+  assert.deepEqual(mailboxProblems({ ...ok, smtpPort: "" }), {}, "no server, so the port isn't checked");
+  assert.match(mailboxProblems({ ...ok, smtpHost: "smtp://x" }).smtpHost ?? "", /Just the server's name/);
+  assert.match(mailboxProblems({ ...ok, smtpHost: "smtp.example.com", smtpPort: "0" }).smtpPort ?? "", /465 or 587/);
+  const sent = mailboxToNew({ ...ok, smtpHost: " smtp.example.com ", smtpPort: "587" });
+  assert.deepEqual(
+    [(sent as { smtpHost?: string }).smtpHost, (sent as { smtpPort?: number }).smtpPort],
+    ["smtp.example.com", 587],
+  );
+  assert.equal("smtpHost" in mailboxToNew(ok), false);
+  // On a row, the server is needed.
+  assert.match(smtpProblems("", "465", true).smtpHost ?? "", /Give the SMTP server/);
+  assert.deepEqual(smtpProblems("smtp.example.com", "465", true), {});
+});
+
+test("mailboxes that can't send say how to fix it (#387)", () => {
+  const m = (kind: PublicMailbox["kind"], canSend?: boolean): PublicMailbox => ({
+    id: "m",
+    ownerId: "o",
+    kind,
+    address: "a@example.com",
+    createdAt: 0,
+    ...(canSend === undefined ? {} : { canSend }),
+  });
+  assert.equal(sendProblem(m("gmail", true)), undefined);
+  assert.equal(sendProblem(m("gmail")), undefined, "an older gateway that doesn't say");
+  assert.match(sendProblem(m("gmail", false)) ?? "", /^Reconnect to allow sending.*Google.*Connected apps/);
+  assert.match(sendProblem(m("outlook", false)) ?? "", /^Reconnect to allow sending.*Microsoft/);
+  assert.match(sendProblem(m("imap", false)) ?? "", /SMTP server/);
 });
 
 test("the add form: Gmail and Outlook pick a connected account", () => {

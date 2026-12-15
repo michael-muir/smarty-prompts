@@ -40,6 +40,9 @@ export interface MailboxForm {
   username: string;
   password: string;
   connectorId: string;
+  /** IMAP only, optional (issue 387): where email bridge replies are sent. */
+  smtpHost: string;
+  smtpPort: string;
 }
 
 export const emptyMailbox = (): MailboxForm => ({
@@ -50,6 +53,8 @@ export const emptyMailbox = (): MailboxForm => ({
   username: "",
   password: "",
   connectorId: "",
+  smtpHost: "",
+  smtpPort: "465",
 });
 
 export interface MailboxProblems {
@@ -58,6 +63,8 @@ export interface MailboxProblems {
   port?: string;
   password?: string;
   connectorId?: string;
+  smtpHost?: string;
+  smtpPort?: string;
 }
 
 /** What's wrong with the form, field by field; the gateway checks again, and signs in. */
@@ -74,12 +81,39 @@ export function mailboxProblems(f: MailboxForm): MailboxProblems {
   const port = Number(f.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) out.port = "A port is a number, usually 993.";
   if (f.password === "") out.password = "Give the app password.";
+  return { ...out, ...smtpProblems(f.smtpHost, f.smtpPort, false) };
+}
+
+/** What's wrong with an SMTP server (issue 387): optional on add (empty means none), needed when set on a row. */
+export function smtpProblems(
+  host: string,
+  port: string,
+  required: boolean,
+): Pick<MailboxProblems, "smtpHost" | "smtpPort"> {
+  const out: Pick<MailboxProblems, "smtpHost" | "smtpPort"> = {};
+  const h = host.trim();
+  if (h === "") {
+    if (required) out.smtpHost = "Give the SMTP server, like smtp.example.com.";
+    return out;
+  }
+  if (/[/:\s]/.test(h)) out.smtpHost = "Just the server's name, like smtp.example.com.";
+  const n = Number(port);
+  if (!Number.isInteger(n) || n < 1 || n > 65535) out.smtpPort = "A port is a number, usually 465 or 587.";
   return out;
+}
+
+/** Why a mailbox can't send email bridge replies (issue 385, FR-MAIL-6), with what to do; undefined when it can. */
+export function sendProblem(m: PublicMailbox): string | undefined {
+  if (m.canSend !== false) return undefined;
+  if (m.kind === "imap") return "Add an SMTP server so email bridges can reply from it.";
+  const where = m.kind === "gmail" ? "Google" : "Microsoft";
+  return `Reconnect to allow sending: connect the ${where} account again in Settings › Connected apps.`;
 }
 
 export function mailboxToNew(f: MailboxForm): NewMailbox {
   if (f.kind !== "imap") return { kind: f.kind, connectorId: f.connectorId };
   const username = f.username.trim();
+  const smtpHost = f.smtpHost.trim();
   return {
     kind: "imap",
     address: f.address.trim(),
@@ -87,6 +121,7 @@ export function mailboxToNew(f: MailboxForm): NewMailbox {
     port: Number(f.port),
     ...(username ? { username } : {}),
     password: f.password,
+    ...(smtpHost ? { smtpHost, smtpPort: Number(f.smtpPort) } : {}),
   };
 }
 

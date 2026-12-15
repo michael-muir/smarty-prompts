@@ -155,6 +155,8 @@ export interface Calls {
   addMailbox: { args: [input: NewMailbox]; result: PublicMailbox };
   checkMailbox: { args: [id: string]; result: PublicMailbox };
   removeMailbox: { args: [id: string]; result: undefined };
+  /** An IMAP mailbox's SMTP server for email bridge replies (#385, #387); an empty host clears it. */
+  setMailboxSmtp: { args: [id: string, smtp: { smtpHost: string; smtpPort?: number }]; result: PublicMailbox };
   /** Messaging bridges (#318, #326): adding and checking ask the app first; no answer holds a token. */
   listBridges: { args: []; result: PublicBridge[] };
   addBridge: { args: [input: NewBridge]; result: PublicBridge };

@@ -170,6 +170,37 @@ export function MailboxDialog({
               {shown.port && <span className="connector-error">{shown.port}</span>}
               {field("username", "User name (if not the address)", { placeholder: "Optional" })}
               {field("password", "App password", { type: "password", autoComplete: "new-password" })}
+              <div className="mailbox-server-row">
+                <label className="connector-form-field">
+                  <span className="connector-form-label">SMTP server (to reply)</span>
+                  <input
+                    className="connector-input"
+                    value={form.smtpHost}
+                    placeholder="Optional: smtp.example.com"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={shown.smtpHost !== undefined || undefined}
+                    aria-describedby={`${id}-smtp-hint`}
+                    onChange={(e) => set({ smtpHost: e.target.value })}
+                  />
+                  {shown.smtpHost && <span className="connector-error">{shown.smtpHost}</span>}
+                </label>
+                <label className="connector-form-field mailbox-port">
+                  <span className="connector-form-label">Port</span>
+                  <input
+                    className="connector-input"
+                    inputMode="numeric"
+                    value={form.smtpPort}
+                    aria-invalid={shown.smtpPort !== undefined || undefined}
+                    onChange={(e) => set({ smtpPort: e.target.value })}
+                  />
+                </label>
+              </div>
+              {shown.smtpPort && <span className="connector-error">{shown.smtpPort}</span>}
+              <span id={`${id}-smtp-hint`} className="connector-hint">
+                Only needed for an email bridge to answer from this mailbox. Same user name and app password; 465 is
+                encrypted from the start, other ports must offer STARTTLS.
+              </span>
               <span className="connector-hint">
                 Use an app password from your mail provider, not your account's own. The connection is always encrypted,
                 and the password stays in your computer's keychain, never shown to a bot.
