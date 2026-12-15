@@ -17,6 +17,8 @@ import {
   REVIEW_BRIDGES,
   REVIEW_CATALOG,
   REVIEW_CONNECTORS,
+  REVIEW_EMAIL_APP,
+  REVIEW_EMAIL_BRIDGE,
   REVIEW_EMAIL_ROUTINE,
   REVIEW_INTEGRATION_CONNECTIONS,
   REVIEW_INTEGRATION_SOURCES,
@@ -33,6 +35,7 @@ import {
   REVIEW_ROOMS,
   REVIEW_ROUTINES,
   REVIEW_SANDBOXES,
+  REVIEW_SEND_MAILBOXES,
   REVIEW_SHARE_BOTS,
   REVIEW_SIGNAL_QR,
   REVIEW_SKILLS,
@@ -167,7 +170,14 @@ function answer(name: string, args: readonly unknown[]): unknown {
     const all = scene.id === "routine-email" ? [REVIEW_EMAIL_ROUTINE, ...REVIEW_ROUTINES] : REVIEW_ROUTINES;
     return all.filter((r) => botId === undefined || r.botId === botId);
   }
-  if (name === "listMailboxes") return REVIEW_MAILBOXES;
+  // Whether each can send (#387) only in the scenes about it, so earlier captures don't change.
+  if (name === "listMailboxes")
+    return scene.id === "mailbox-smtp" || scene.id === "bridge-add-email" ? REVIEW_SEND_MAILBOXES : REVIEW_MAILBOXES;
+  if (name === "setMailboxSmtp") {
+    const [id, smtp] = args as [string, { smtpHost: string; smtpPort?: number }];
+    const m = REVIEW_SEND_MAILBOXES.find((x) => x.id === id);
+    return m ? { ...m, ...smtp, canSend: smtp.smtpHost !== "" } : undefined;
+  }
   // Bridges (#326) only in their scenes: elsewhere the chat header stays as it was captured.
   if (name === "listBridges") {
     if (!scene.id.includes("bridge")) return [];
@@ -192,10 +202,16 @@ function answer(name: string, args: readonly unknown[]): unknown {
     // WhatsApp and Matrix (#357) only in their scenes, after the Phase 10 ones.
     if (scene.id === "bridge-whatsapp" || scene.id === "bridge-matrix")
       return [...REVIEW_BRIDGES, ...REVIEW_NEW_APP_BRIDGES];
+    // Email (#387) only in its scene.
+    if (scene.id === "bridge-email") return [...REVIEW_BRIDGES, REVIEW_EMAIL_BRIDGE];
     return REVIEW_BRIDGES;
   }
   // The Phase 11 apps (#357) only where a scene adds one: elsewhere the dialog keeps the four, as captured before.
-  if (name === "listBridgeApps") return scene.id.startsWith("bridge-add-") ? REVIEW_BRIDGE_APPS : undefined;
+  // Email (#387) only in its own add scene.
+  if (name === "listBridgeApps") {
+    if (scene.id === "bridge-add-email") return [...REVIEW_BRIDGE_APPS, REVIEW_EMAIL_APP];
+    return scene.id.startsWith("bridge-add-") ? REVIEW_BRIDGE_APPS : undefined;
+  }
   if (name === "linkSignal") return { qr: REVIEW_SIGNAL_QR };
   // Containers, so the capture shows the Computer page's sleep setting as in the reference.
   if (name === "computerStatus") return { mode: "container", runtime: "podman" };
@@ -392,9 +408,26 @@ function menuScript(selector: string): string {
   })()`;
 }
 
+/** Sets a form control's value through its prototype's setter, so React sees the change, then fires its events. */
+function fillScript(selector: string, value: string): string {
+  return `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return false;
+    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`;
+}
+
 async function runStep(win: BrowserWindow, step: ReviewStep): Promise<void> {
   if (step.kind === "settings") {
     win.webContents.send(CHANNELS.settingsOpen);
+    return;
+  }
+  if (step.kind === "fill") {
+    await until(win, fillScript(step.selector, step.value), step.selector);
     return;
   }
   if (step.kind === "wait") {

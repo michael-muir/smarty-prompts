@@ -2,9 +2,11 @@
 // come from the gateway for the newer apps. The gateway checks the credentials with the app before it keeps anything,
 // so Add waits for that and shows its answer.
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import type { BridgeApp, NewBridge } from "../../../contracts/src/index.ts";
+import type { BridgeApp, NewBridge, PublicMailbox } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
+import { KIND_NAMES, sendProblem } from "../mail/mailbox-view.ts";
+import { Select } from "../settings/controls.tsx";
 import {
   ALLOW_REMOTE,
   ALLOW_REMOTE_LABEL,
@@ -13,6 +15,9 @@ import {
   type BridgeForm,
   bridgeProblems,
   bridgeToNew,
+  EMAIL_ALIAS,
+  EMAIL_MAILBOX,
+  emailAddress,
   emptyBridge,
   type FormField,
   fieldsFor,
@@ -78,6 +83,27 @@ export function BridgeDialog({
   useEffect(() => {
     if (needsToken) setForm((f) => ({ ...f, secrets: { ...f.secrets, [VERIFY_TOKEN]: newVerifyToken() } }));
   }, [needsToken]);
+
+  // Email (issue 387): the person's connected mailboxes to pick from, read when Email is picked.
+  const [mailboxes, setMailboxes] = useState<PublicMailbox[]>();
+  const isEmail = form.kind === "email";
+  useEffect(() => {
+    if (!isEmail) return;
+    let live = true;
+    call("listMailboxes").then(
+      (list) => {
+        if (live) setMailboxes(list);
+      },
+      (err: unknown) => {
+        if (live) setError(`Couldn't read your mailboxes: ${message(err)}`);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [isEmail]);
+  const mailbox = mailboxes?.find((m) => m.id === form.secrets[EMAIL_MAILBOX]);
+  const address = mailbox ? emailAddress(mailbox.address, form.secrets[EMAIL_ALIAS]) : undefined;
 
   const pick = (kind: BridgeForm["kind"]) => {
     set({ kind });
@@ -164,6 +190,41 @@ export function BridgeDialog({
             </span>
           )}
         </label>
+      );
+    }
+    if (isEmail && f.name === EMAIL_MAILBOX) {
+      // A mailbox from Settings › Mailboxes (issue 387); one that can't send says how to fix it.
+      const problem = mailbox ? sendProblem(mailbox) : undefined;
+      return (
+        <div key={`${form.kind}-${f.name}`} className="connector-form-field">
+          <label className="connector-form-label" htmlFor={`${id}-${f.name}`}>
+            {f.label}
+          </label>
+          {mailboxes && mailboxes.length === 0 ? (
+            <span className="connector-hint">
+              No mailboxes yet. Add one in Settings › Mailboxes (Gmail, Outlook or IMAP), then come back.
+            </span>
+          ) : (
+            <Select
+              id={`${id}-${f.name}`}
+              value={value}
+              options={[
+                { value: "", label: mailboxes ? "Pick a mailbox" : "Loading…", disabled: true },
+                ...(mailboxes ?? []).map((m) => ({
+                  value: m.id,
+                  label: `${m.address} (${KIND_NAMES[m.kind]})${m.canSend === false ? " · can't send yet" : ""}`,
+                })),
+              ]}
+              onChange={(v) => set({ secrets: { ...form.secrets, [f.name]: v } })}
+            />
+          )}
+          {shown[f.name] && <span className="connector-error">{shown[f.name]}</span>}
+          {problem && (
+            <span className="connector-error" role="status">
+              {problem}
+            </span>
+          )}
+        </div>
       );
     }
     if (f.name === VERIFY_TOKEN) {
@@ -302,6 +363,30 @@ export function BridgeDialog({
           </label>
 
           {fields.map(field)}
+
+          {isEmail && address && (
+            <div className="connector-form-field">
+              <label className="connector-form-label" htmlFor={`${id}-address`}>
+                The bot's address
+              </label>
+              <div className="bridge-inline">
+                <input
+                  id={`${id}-address`}
+                  className="connector-input connector-mono"
+                  value={address}
+                  readOnly
+                  spellCheck={false}
+                  aria-describedby={`${id}-address-hint`}
+                />
+                <button type="button" className="button secondary small" onClick={() => void copy("address", address)}>
+                  {copied === "address" ? "Copied" : "Copy"}
+                </button>
+              </div>
+              <span id={`${id}-address-hint`} className="connector-hint">
+                People write to this. Once it's added, link it to a bot under Manage.
+              </span>
+            </div>
+          )}
 
           {form.kind === "signal" && (
             <div className="connector-form-field bridge-qr-step">

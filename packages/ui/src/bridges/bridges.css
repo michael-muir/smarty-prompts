@@ -169,6 +169,11 @@
 }
 
 /* #357: a bridge's notice (a WhatsApp chat waiting for its window), apps the gateway can't serve, encrypted chats. */
+/* An email bridge not linked to a bot yet (#387): the next step, in the attention color. */
+.bridge-step[data-tone="attention"] {
+  color: var(--color-danger-text);
+}
+
 .bridge-notice {
   overflow: visible;
   color: var(--color-danger-text);

@@ -86,6 +86,7 @@ export const CLIENT_CALLS: ClientCalls = {
   addMailbox: (c, [input]) => c.addMailbox(input),
   checkMailbox: (c, [id]) => c.checkMailbox(id),
   removeMailbox: (c, [id]) => done(c.removeMailbox(id)),
+  setMailboxSmtp: (c, [id, smtp]) => c.setMailboxSmtp(id, smtp),
   signOutConnector: (c, [id]) => c.signOutConnector(id),
   listRoutines: (c, [botId]) => c.listRoutines(botId),
   createRoutine: (c, [botId, input]) => c.createRoutine(botId, input),

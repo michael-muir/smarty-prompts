@@ -4,6 +4,8 @@ import {
   BRIDGE_KINDS,
   type BridgeApp,
   type BridgeKind,
+  type BridgeLink,
+  type IgnoredMail,
   type NewBridge,
   type PublicBridge,
   type RecentChat,
@@ -161,7 +163,64 @@ export const APP_NOTES: Partial<Readonly<Record<BridgeKind, string>>> = {
     "Signal has no official bot API. This uses a spare number linked like a second device through your own " +
     "signal-cli server, and Signal may limit numbers that act like bots. Replies arrive whole; approve by replying " +
     "approve N.",
+  email:
+    "Mail to this address reaches the bot; everything else in the mailbox is left alone. Mail from anyone not on " +
+    "the list stays unread and shows under Ignored email. The bot answers once it's done, in the same thread; " +
+    "approve by replying approve N. Outlook can't reply from a plus alias, so give an Outlook bot a mailbox of its own.",
 };
+
+/** The email bridge's settings (issue 384), as its adapter declares them. */
+export const EMAIL_MAILBOX = "mailboxId";
+export const EMAIL_ALIAS = "alias";
+
+/** The bot's address (issue 387): the mailbox's, with the alias as a plus tag. The gateway's `botAddress`, here to preview. */
+export function emailAddress(mailboxAddress: string, alias?: string): string {
+  const a = mailboxAddress.trim().toLowerCase();
+  const tag = alias?.trim().toLowerCase().replace(/^\+/, "");
+  if (!tag) return a;
+  const at = a.lastIndexOf("@");
+  return at < 0 ? a : `${a.slice(0, at)}+${tag}${a.slice(at)}`;
+}
+
+/** The bridge-wide link: every chat without its own goes to its bot (issue 384). */
+export const ANY_CHAT = "*";
+
+/**
+ * An email bridge's links (issue 387): the `*` link that routes the address to a bot, and how many email threads have a
+ * link of their own under it. Those are shown as a count, not listed.
+ */
+export function emailLinks(b: PublicBridge): { any?: BridgeLink; threads: number } {
+  const any = b.links.find((l) => l.chatId === ANY_CHAT);
+  const threads = b.links.filter((l) => l.chatId !== ANY_CHAT && l.threadId !== undefined).length;
+  return any ? { any, threads } : { threads };
+}
+
+/** The links Settings lists: every one, except an email bridge's per-thread links (issue 387, issue 392). */
+export function visibleLinks(b: PublicBridge): BridgeLink[] {
+  if (b.kind !== "email") return b.links;
+  return b.links.filter((l) => l.chatId === ANY_CHAT || l.threadId === undefined);
+}
+
+/** "All email to this address → Nova · 3 email threads". */
+export function emailLinkText(b: PublicBridge, botName: (id: string) => string): string | undefined {
+  const { any, threads } = emailLinks(b);
+  if (!any) return undefined;
+  const head = `All email to this address → ${botName(any.botId)}`;
+  return threads > 0 ? `${head} · ${plural(threads, "email thread", "email threads")}` : head;
+}
+
+/** Why an email was ignored (issue 386), in plain words. */
+export const IGNORED_REASONS: Readonly<Record<IgnoredMail["reason"], string>> = {
+  "not-allowed": "Not on the allow list",
+  "failed-auth": "Failed the sender check (SPF, DKIM or DMARC)",
+  "auto-reply": "An automatic reply or mailing list",
+  "too-many": "Too many in one thread this hour",
+};
+
+/** "Not on the allow list · 5 min ago". */
+export function ignoredLine(m: IgnoredMail, now: number): string {
+  return `${IGNORED_REASONS[m.reason]} · ${agoText(m.at, now)}`;
+}
 
 /** Under Signal's QR code: where to scan it. */
 export const SIGNAL_LINK_STEPS =
@@ -291,16 +350,20 @@ export function recentChatName(c: RecentChat): string {
 
 /** "ana · 5 min ago": who wrote last and when, in a few words. */
 export function recentChatLine(c: RecentChat, now: number): string {
-  const mins = Math.max(0, Math.floor((now - c.lastSeen) / 60_000));
-  const when =
-    mins < 1
-      ? "just now"
-      : mins < 60
-        ? `${mins} min ago`
-        : mins < 24 * 60
-          ? `${plural(Math.floor(mins / 60), "hour", "hours")} ago`
-          : `${plural(Math.floor(mins / (24 * 60)), "day", "days")} ago`;
+  const when = agoText(c.lastSeen, now);
   return c.chatName && c.userName ? `${c.userName} · ${when}` : when;
+}
+
+/** "5 min ago", "2 hours ago". */
+function agoText(at: number, now: number): string {
+  const mins = Math.max(0, Math.floor((now - at) / 60_000));
+  return mins < 1
+    ? "just now"
+    : mins < 60
+      ? `${mins} min ago`
+      : mins < 24 * 60
+        ? `${plural(Math.floor(mins / 60), "hour", "hours")} ago`
+        : `${plural(Math.floor(mins / (24 * 60)), "day", "days")} ago`;
 }
 
 /** The apps a bot answers in (for its chat header), in the apps' order, each once. */

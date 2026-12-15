@@ -490,6 +490,11 @@ export class GatewayClient {
     return this.request("POST", `/mailboxes/${enc(id)}/check`, {});
   }
 
+  /** Sets or clears an IMAP mailbox's SMTP server (#387). */
+  setMailboxSmtp(id: string, smtp: { smtpHost: string; smtpPort?: number }): Promise<PublicMailbox> {
+    return this.request("PATCH", `/mailboxes/${enc(id)}`, smtp);
+  }
+
   async removeMailbox(id: string): Promise<void> {
     await this.request("DELETE", `/mailboxes/${enc(id)}`);
   }

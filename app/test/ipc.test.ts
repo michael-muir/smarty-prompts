@@ -73,6 +73,12 @@ test("mailboxes and email triggers (#280-#282) are checked for shape", () => {
   bad("addMailbox", [{ kind: "outlook", connectorId: "c1", password: "x" }]);
   ok("checkMailbox", ["m1"]);
   ok("removeMailbox", ["m1"]);
+  ok("addMailbox", [{ ...imap, smtpHost: "smtp.example.com", smtpPort: 587 }]);
+  bad("addMailbox", [{ ...imap, smtpPort: 0 }]);
+  ok("setMailboxSmtp", ["m1", { smtpHost: "smtp.example.com", smtpPort: 465 }]);
+  ok("setMailboxSmtp", ["m1", { smtpHost: "" }]);
+  bad("setMailboxSmtp", ["m1", { smtpHost: "smtp.example.com", smtpPort: "465" }]);
+  bad("setMailboxSmtp", ["m1", { smtpHost: "x", password: "p" }]);
   bad("removeMailbox", [""]);
   const email = { mailboxId: "m1", from: ["@example.com"], subjectContains: "invoice", saveAttachments: true };
   ok("createRoutine", ["nova", { name: "A", prompt: "B", email }]);

@@ -35,6 +35,8 @@ export type ReviewStep =
   | { kind: "longpress"; selector: string }
   /** Scrolls the element into view, at the top of its scroller. */
   | { kind: "scroll"; selector: string }
+  /** Sets an input's or select's value as typing or picking would (issue 387). */
+  | { kind: "fill"; selector: string; value: string }
   | { kind: "settings" };
 
 /** Phone and tablet captures (issue 174), beside reference/screens/mobile and narrow. */
@@ -403,6 +405,93 @@ export const REVIEW_NEW_APP_BRIDGES: readonly PublicBridge[] = [
         lastSeen: Date.now() - 3 * 3_600_000,
       },
     ],
+  },
+];
+
+/** The email app (#387), as GET /bridges/apps lists it: only in the scene that adds one. */
+export const REVIEW_EMAIL_APP: BridgeApp = {
+  kind: "email",
+  webhook: false,
+  fields: [
+    {
+      name: "mailboxId",
+      label: "Mailbox",
+      secret: false,
+      required: true,
+      hint: "A mailbox from Settings › Mailboxes.",
+    },
+    {
+      name: "alias",
+      label: "Alias",
+      secret: false,
+      required: false,
+      hint: "Optional: research gives you+research@example.com. Leave empty to use the whole mailbox.",
+    },
+  ],
+};
+
+/** An email bridge (#387): a plus alias of the Gmail mailbox, linked to a bot, with two threads and ignored mail. */
+export const REVIEW_EMAIL_BRIDGE: PublicBridge = {
+  id: "br-email",
+  ownerId: "owner",
+  visibility: "private",
+  kind: "email",
+  name: "Research inbox",
+  secretRefs: [],
+  config: { mailboxId: "mb-personal", alias: "research" },
+  allow: ["ada@example.com", "@lab.example.org"],
+  links: [
+    { chatId: "*", botId: "smarty", linkedAt: 0 },
+    { chatId: "<a1@example.com>", botId: "smarty", threadId: "e1", chatName: "Paper notes", linkedAt: 0 },
+    { chatId: "<b2@example.com>", botId: "smarty", threadId: "e2", chatName: "Lab budget", linkedAt: 0 },
+  ],
+  account: "sam.lee+research@gmail.example",
+  createdAt: 0,
+  status: {
+    state: "connected",
+    dropped: 0,
+    ignored: [
+      { from: "offers@shop.example", subject: "This week only", at: Date.now() - 12 * 60_000, reason: "not-allowed" },
+      {
+        from: "ada@example.com",
+        subject: "Out of office",
+        at: Date.now() - 2 * 3_600_000,
+        reason: "auto-reply",
+      },
+      { from: "ada@example.com", subject: "Invoice", at: Date.now() - 26 * 3_600_000, reason: "failed-auth" },
+    ],
+  },
+};
+
+/** Mailboxes that say whether they can send (#387): IMAP without SMTP, Gmail that can, Outlook without the scope. */
+export const REVIEW_SEND_MAILBOXES: readonly PublicMailbox[] = [
+  {
+    id: "mb-work",
+    ownerId: "owner",
+    kind: "imap",
+    address: "sam@example.com",
+    host: "imap.example.com",
+    createdAt: 0,
+    checkedAt: Date.now() - 4 * 60_000,
+    canSend: false,
+  },
+  {
+    id: "mb-personal",
+    ownerId: "owner",
+    kind: "gmail",
+    address: "sam.lee@gmail.example",
+    createdAt: 0,
+    checkedAt: Date.now() - 3 * 60 * 60_000,
+    canSend: true,
+  },
+  {
+    id: "mb-office",
+    ownerId: "owner",
+    kind: "outlook",
+    address: "sam@office.example",
+    createdAt: 0,
+    checkedAt: Date.now() - 60 * 60_000,
+    canSend: false,
   },
 ];
 
@@ -1585,6 +1674,67 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: ".bridge-recent",
+  },
+  {
+    id: "bridge-add-email",
+    title: "Add an email bridge",
+    reference: null,
+    note: "Issue 387: pick a connected mailbox, an optional alias, and the bot's address to copy.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Bridges" },
+      { kind: "wait", selector: ".bridge-row" },
+      { kind: "click", text: "Add bridge" },
+      { kind: "wait", selector: ".bridge-dialog input[value='email']" },
+      { kind: "press", selector: ".bridge-dialog input[value='email']" },
+      { kind: "wait", selector: ".bridge-dialog select option[value='mb-personal']" },
+      { kind: "fill", selector: ".bridge-dialog select", value: "mb-personal" },
+      { kind: "fill", selector: ".bridge-dialog input[placeholder='Optional']", value: "research" },
+      { kind: "wait", selector: "[id$='-address']" },
+      { kind: "scroll", selector: "[id$='-address']" },
+    ],
+    start: chatStart,
+    until: "[id$='-address']",
+  },
+  {
+    id: "bridge-email",
+    title: "An email bridge",
+    reference: null,
+    note: "Issue 387: the address to copy, linked to a bot with its email threads counted, and the ignored mail.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Bridges" },
+      { kind: "wait", selector: ".bridge-row" },
+      { kind: "press", selector: "[aria-label='Manage Research inbox']" },
+      { kind: "wait", selector: ".bridge-details" },
+      { kind: "scroll", selector: ".bridge-details" },
+    ],
+    start: chatStart,
+    until: ".bridge-details",
+  },
+  {
+    id: "mailbox-smtp",
+    title: "Mailboxes that can't send yet",
+    reference: null,
+    note: "Issue 387: reconnect to allow sending, and an IMAP mailbox's SMTP server set from its row.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Mailboxes" },
+      { kind: "wait", selector: ".mailbox-row" },
+      { kind: "press", selector: "[aria-label='SMTP server for sam@example.com']" },
+      { kind: "wait", selector: ".mailbox-smtp" },
+    ],
+    start: chatStart,
+    until: ".mailbox-smtp",
   },
   {
     id: "chat-bridged",

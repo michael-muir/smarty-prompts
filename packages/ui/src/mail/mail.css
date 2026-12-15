@@ -19,8 +19,30 @@
   gap: var(--space-1-5);
 }
 
-.mailbox-status[data-tone="error"] {
+.mailbox-status[data-tone="error"],
+.mailbox-status[data-tone="attention"] {
+  overflow: visible;
   color: var(--color-danger-text);
+  white-space: normal;
+}
+
+/* An IMAP row's SMTP server (#387): under the row, full width. */
+.mailbox-row {
+  flex-wrap: wrap;
+}
+
+.mailbox-smtp {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-1) calc(var(--size-icon-sm) + var(--space-2));
+}
+
+.mailbox-smtp-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-1-5);
 }
 
 .mailbox-server-row {

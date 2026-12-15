@@ -1,10 +1,11 @@
-// Settings › Mailboxes (issue 282): the mailboxes routines can watch, each with Check and Remove, and Add mailbox.
-import { useCallback, useEffect, useRef, useState } from "react";
+// Settings › Mailboxes (issue 282): the mailboxes routines can watch, each with Check and Remove, and Add mailbox. IMAP
+// rows set their SMTP server for email bridge replies, and mailboxes that can't send say how to fix it (issue 387).
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PublicConnector, PublicMailbox } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
 import { MailboxDialog } from "../mail/MailboxDialog.tsx";
-import { type MailAccount, mailAccounts, mailboxLine } from "../mail/mailbox-view.ts";
+import { type MailAccount, mailAccounts, mailboxLine, sendProblem, smtpProblems } from "../mail/mailbox-view.ts";
 import "../mail/mail.css";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 
@@ -23,6 +24,7 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
   const [removing, setRemoving] = useState<PublicMailbox>();
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string>();
+  const [editing, setEditing] = useState<string>();
   const addButton = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -91,8 +93,9 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
   return (
     <>
       <p className="settings-note connectors-intro">
-        Routines can start when an email arrives in a mailbox you connect here. Only routines you set up read it, and
-        bots treat what an email says as information, not instructions.
+        Routines can start when an email arrives in a mailbox you connect here, and an Email bridge (Settings › Bridges)
+        can give a bot an address in one. Only what you set up reads it, and bots treat what an email says as
+        information, not instructions.
       </p>
       {error && (
         <p className="settings-note connectors-intro" data-tone="error" role="alert">
@@ -134,6 +137,11 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
                 <span className="connector-text">
                   <span className="settings-label">{m.address}</span>
                   <span className="settings-description">{mailboxLine(m, now())}</span>
+                  {sendProblem(m) && (
+                    <span className="settings-description mailbox-status" data-tone="attention">
+                      {sendProblem(m)}
+                    </span>
+                  )}
                   {status?.id === m.id && (
                     <span
                       className="settings-description mailbox-status"
@@ -145,6 +153,18 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
                   )}
                 </span>
                 <span className="mailbox-actions">
+                  {m.kind === "imap" && (
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      aria-expanded={editing === m.id}
+                      aria-controls={editing === m.id ? `smtp-${m.id}` : undefined}
+                      aria-label={`SMTP server for ${m.address}`}
+                      onClick={() => setEditing(editing === m.id ? undefined : m.id)}
+                    >
+                      SMTP
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="button secondary small"
@@ -167,6 +187,17 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
                     Remove
                   </button>
                 </span>
+                {editing === m.id && (
+                  <SmtpEditor
+                    id={`smtp-${m.id}`}
+                    mailbox={m}
+                    onSaved={(saved) => {
+                      setMailboxes((list) => list?.map((x) => (x.id === saved.id ? saved : x)));
+                      setStatus({ id: m.id, text: saved.smtpHost ? "SMTP server saved." : "SMTP server removed." });
+                      setEditing(undefined);
+                    }}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -204,5 +235,95 @@ export function MailboxesPage({ now = Date.now }: { now?: () => number }) {
         />
       )}
     </>
+  );
+}
+
+/** Under an IMAP row (issue 387): its SMTP server for email bridge replies, set or cleared with PATCH /mailboxes/:id. */
+function SmtpEditor({ id, mailbox, onSaved }: { id: string; mailbox: PublicMailbox; onSaved(m: PublicMailbox): void }) {
+  const uid = useId();
+  const [host, setHost] = useState(mailbox.smtpHost ?? "");
+  const [port, setPort] = useState(String(mailbox.smtpPort ?? 465));
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const first = useRef<HTMLInputElement>(null);
+  const problems = smtpProblems(host, port, true);
+  const shown = tried ? problems : {};
+
+  useEffect(() => {
+    first.current?.focus();
+  }, []);
+
+  const save = async (clear: boolean) => {
+    setTried(true);
+    if (!clear && Object.keys(problems).length > 0) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const smtp = clear ? { smtpHost: "" } : { smtpHost: host.trim(), smtpPort: Number(port) };
+      onSaved(await call("setMailboxSmtp", mailbox.id, smtp));
+    } catch (err) {
+      setError(message(err));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      id={id}
+      className="mailbox-smtp"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(false);
+      }}
+    >
+      <div className="mailbox-server-row">
+        <label className="connector-form-field">
+          <span className="connector-form-label">SMTP server</span>
+          <input
+            ref={first}
+            className="connector-input"
+            value={host}
+            placeholder="smtp.example.com"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={shown.smtpHost !== undefined || undefined}
+            aria-describedby={`${uid}-hint`}
+            onChange={(e) => setHost(e.target.value)}
+          />
+          {shown.smtpHost && <span className="connector-error">{shown.smtpHost}</span>}
+        </label>
+        <label className="connector-form-field mailbox-port">
+          <span className="connector-form-label">Port</span>
+          <input
+            className="connector-input"
+            inputMode="numeric"
+            value={port}
+            aria-invalid={shown.smtpPort !== undefined || undefined}
+            onChange={(e) => setPort(e.target.value)}
+          />
+        </label>
+      </div>
+      {shown.smtpPort && <span className="connector-error">{shown.smtpPort}</span>}
+      <span id={`${uid}-hint`} className="connector-hint">
+        Email bridges reply through it with the same user name and app password. 465 is encrypted from the start; other
+        ports must offer STARTTLS.
+      </span>
+      {error && (
+        <p className="confirm-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="mailbox-smtp-actions">
+        {mailbox.smtpHost && (
+          <button type="button" className="button secondary small" disabled={busy} onClick={() => void save(true)}>
+            Remove
+          </button>
+        )}
+        <button type="submit" className="button primary small" disabled={busy}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </form>
   );
 }
