@@ -38,6 +38,7 @@ import type {
   NewMailbox,
   NewRoom,
   NewRoutine,
+  Proposal,
   ProviderId,
   ProviderSummary,
   PublicBot,
@@ -249,6 +250,9 @@ export interface PipedreamKeys {
 export type ProviderTest = { ok: true; models: string[] } | { ok: false; error: string };
 
 /** The gateway answered with an error status. `message` is the gateway's own explanation. */
+/** What a team bot's change says when it became a proposal (#399, #402): the gateway answered 202 {proposal}. */
+export const PROPOSED = "Proposed, waiting for review.";
+
 export class GatewayError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -712,6 +716,45 @@ export class GatewayClient {
     return this.request("PUT", `/team/people/${enc(id)}/role`, { role });
   }
 
+  /** Team bots (#399): the bot's owner adds it to the team, keeping its secrets or leaving them behind. */
+  addBotToTeam(botId: string, keepSecrets: boolean): Promise<PublicBot> {
+    return this.request("POST", `/bots/${enc(botId)}/team`, { keepSecrets });
+  }
+
+  /** A team bot's proposals: all of them for its owner and admins, a member's own otherwise. */
+  listProposals(botId: string): Promise<Proposal[]> {
+    return this.request("GET", `/bots/${enc(botId)}/proposals`);
+  }
+
+  /** Approves or rejects a proposal. Approving answers with the applied route's answer, which isn't needed here. */
+  async decideProposal(botId: string, proposalId: string, decision: "approve" | "reject"): Promise<void> {
+    await this.request("POST", `/bots/${enc(botId)}/proposals/${enc(proposalId)}`, { decision });
+  }
+
+  /** Team memory (#400): the person's facts with a team bot become the team's (a member's is proposed). */
+  async promoteMemories(botId: string, factIds: string[]): Promise<Memory[]> {
+    const { memories } = await this.request<{ memories: Memory[] }>("POST", `/bots/${enc(botId)}/memory/promote`, {
+      factIds,
+    });
+    return memories;
+  }
+
+  async teamMemories(botId: string): Promise<Memory[]> {
+    const { memories } = await this.request<{ memories: Memory[] }>("GET", `/bots/${enc(botId)}/memory?scope=team`);
+    return memories;
+  }
+
+  async demoteMemories(botId: string, factIds: string[]): Promise<Memory[]> {
+    const { memories } = await this.request<{ memories: Memory[] }>("POST", `/bots/${enc(botId)}/memory/demote`, {
+      factIds,
+    });
+    return memories;
+  }
+
+  async deleteTeamMemory(botId: string, factId: string): Promise<void> {
+    await this.request("DELETE", `/bots/${enc(botId)}/memory/${enc(factId)}`);
+  }
+
   /** Sharing (#284): only the bot's owner may. */
   setBotSharing(botId: string, visibility: Visibility): Promise<Sharing> {
     return this.request("PUT", `/bots/${enc(botId)}/sharing`, { visibility });
@@ -1039,7 +1082,12 @@ export class GatewayClient {
     });
     const text = await res.text();
     if (!res.ok) throw new GatewayError(res.status, errorMessage(res.status, text));
-    return (text ? JSON.parse(text) : undefined) as T;
+    const parsed: unknown = text ? JSON.parse(text) : undefined;
+    // A member's change to a team bot is kept as a proposal, not made (#399): no caller may read it as done.
+    if (res.status === 202 && parsed && typeof parsed === "object" && "proposal" in parsed) {
+      throw new GatewayError(202, PROPOSED);
+    }
+    return parsed as T;
   }
 }
 

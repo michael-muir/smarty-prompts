@@ -58,6 +58,7 @@ import type {
   NewMailbox,
   NewRoom,
   NewRoutine,
+  Proposal,
   ProviderId,
   ProviderSummary,
   PublicBot,
@@ -214,6 +215,15 @@ export interface Calls {
   revokeInvite: { args: [id: string]; result: undefined };
   removePerson: { args: [id: string]; result: undefined };
   setPersonRole: { args: [id: string, role: Role]; result: Account };
+  /** Team bots and proposals (#399, #402): adding a bot to the team, its proposals, and deciding them. */
+  addBotToTeam: { args: [botId: string, keepSecrets: boolean]; result: PublicBot };
+  listProposals: { args: [botId: string]; result: Proposal[] };
+  decideProposal: { args: [botId: string, proposalId: string, decision: "approve" | "reject"]; result: undefined };
+  /** Team memory (#400, #402): promoting facts, and a team bot's facts for its owner and admins. */
+  promoteMemories: { args: [botId: string, factIds: string[]]; result: Memory[] };
+  teamMemories: { args: [botId: string]; result: Memory[] };
+  demoteMemories: { args: [botId: string, factIds: string[]]; result: Memory[] };
+  deleteTeamMemory: { args: [botId: string, factId: string]; result: undefined };
   /** Sharing (#284): a bot, or its computer, private or shared with the team. */
   setBotSharing: { args: [botId: string, visibility: Visibility]; result: Sharing };
   setComputerSharing: { args: [botId: string, visibility: Visibility]; result: Sharing };

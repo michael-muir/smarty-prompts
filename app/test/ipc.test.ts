@@ -373,3 +373,25 @@ test("team (#402): invites, the team's name and settings, and handing over are c
   bad("transferOwnership", [""]);
   bad("transferOwnership", []);
 });
+
+test("team bots (#402): adding to the team, proposals and team memory are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  ok("addBotToTeam", ["nova", true]);
+  bad("addBotToTeam", ["nova", "yes"]);
+  bad("addBotToTeam", ["nova"]);
+  ok("listProposals", ["nova"]);
+  ok("decideProposal", ["nova", "p1", "approve"]);
+  ok("decideProposal", ["nova", "p1", "reject"]);
+  bad("decideProposal", ["nova", "p1", "maybe"]);
+  bad("decideProposal", ["nova", "", "approve"]);
+  ok("promoteMemories", ["nova", ["m1", "m2"]]);
+  bad("promoteMemories", ["nova", []]);
+  bad("promoteMemories", ["nova", "m1"]);
+  bad("promoteMemories", ["nova", Array.from({ length: 201 }, (_, i) => `m${i}`)]);
+  ok("teamMemories", ["nova"]);
+  ok("demoteMemories", ["nova", ["m1"]]);
+  bad("demoteMemories", ["nova", [1]]);
+  ok("deleteTeamMemory", ["nova", "m1"]);
+  bad("deleteTeamMemory", ["nova"]);
+});

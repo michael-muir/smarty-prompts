@@ -181,3 +181,56 @@
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
+
+/* A team bot in its panel (issue 402): proposals and team memory. */
+.panel-subheading {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1) var(--space-2) 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--text-xs--line-height);
+}
+
+.team-proposals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-proposals .row-text {
+  flex: 1 1 100%;
+}
+
+.team-proposals [data-status="rejected"] .row-title {
+  color: var(--color-text-tertiary);
+}
+
+.team-proposal-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1-5);
+}
+
+.team-fact {
+  overflow-wrap: anywhere;
+}
+
+.team-add-secrets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+/* The panel is narrow: a row's buttons go under its words. */
+.team-proposals .panel-row {
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.team-proposal-actions {
+  margin-left: auto;
+}

@@ -471,6 +471,9 @@ function isTeamChange(v: unknown): v is TeamChange {
   return true;
 }
 
+/** A list of 1 to 200 ids. */
+const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(isId);
+
 const isNonce = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
 const isCursor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -1;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -782,6 +785,14 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   removePerson: (a): a is [string] => a.length === 1 && isId(a[0]),
   setPersonRole: (a): a is [string, "admin" | "member"] =>
     a.length === 2 && isId(a[0]) && (a[1] === "admin" || a[1] === "member"),
+  addBotToTeam: (a): a is [string, boolean] => a.length === 2 && isId(a[0]) && isBoolean(a[1]),
+  listProposals: (a): a is [string] => a.length === 1 && isId(a[0]),
+  decideProposal: (a): a is [string, string, "approve" | "reject"] =>
+    a.length === 3 && isId(a[0]) && isId(a[1]) && (a[2] === "approve" || a[2] === "reject"),
+  promoteMemories: (a): a is [string, string[]] => a.length === 2 && isId(a[0]) && isIds(a[1]),
+  teamMemories: (a): a is [string] => a.length === 1 && isId(a[0]),
+  demoteMemories: (a): a is [string, string[]] => a.length === 2 && isId(a[0]) && isIds(a[1]),
+  deleteTeamMemory: (a): a is [string, string] => a.length === 2 && isId(a[0]) && isId(a[1]),
   setBotSharing: (a): a is [string, "private" | "team"] =>
     a.length === 2 && isId(a[0]) && (a[1] === "private" || a[1] === "team"),
   setComputerSharing: (a): a is [string, "private" | "team"] =>

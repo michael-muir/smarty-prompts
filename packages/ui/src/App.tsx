@@ -70,6 +70,7 @@ import { afterDelete, freeColor, type MenuAction, nextUnread, sidebarLayout } fr
 import { UpdatePill } from "./shell/UpdatePill.tsx";
 import { TeachDialog } from "./teach/TeachDialog.tsx";
 import { teachInfo, useTeachAvailable } from "./teach/use-teach.ts";
+import { failText } from "./team/proposal-view.ts";
 import { useTeam } from "./team/team-state.ts";
 import { useLayout } from "./theme/breakpoints.ts";
 import { useSpokenReply } from "./voice/use-spoken-reply.ts";
@@ -349,7 +350,7 @@ export function App() {
       setBots((list) => list.map((b) => (b.id === updated.id ? updated : b)));
       setRenameError(undefined);
     } catch (err) {
-      setRenameError(`Couldn't rename: ${message(err)}`);
+      setRenameError(failText("Couldn't rename", err));
       throw err;
     }
   }, []);
@@ -404,7 +405,7 @@ export function App() {
         // A hidden bot has no tile to show which chat is open: go to the main bot, as after a delete.
         if (action === "hide") setSelected((current) => afterDelete(mainId, bot.id, current));
       } catch (err) {
-        setBotError(`Couldn't ${action === "copy-id" ? "copy the bot ID" : "change the bot"}: ${message(err)}`);
+        setBotError(failText(`Couldn't ${action === "copy-id" ? "copy the bot ID" : "change the bot"}`, err));
       }
     },
     [replaceBot, mainId],
@@ -433,7 +434,7 @@ export function App() {
           if (n === avatarLatest.current) replaceBot(updated);
           setBotError(undefined);
         } catch (err) {
-          setBotError(`Couldn't change the avatar: ${message(err)}`);
+          setBotError(failText("Couldn't change the avatar", err));
         }
       });
     },
@@ -709,7 +710,7 @@ export function App() {
           onRename={(name) => rename(bot.id, name)}
           onAvatar={(avatar) => changeAvatar(bot.id, avatar)}
           onChangeModel={() => setSettingsOpen({ page: "models", botId: bot.id })}
-          {...(team?.me ? { onShare: (what, shared) => share(bot.id, what, shared) } : {})}
+          {...(team?.me ? { onShare: (what, shared) => share(bot.id, what, shared), onBotChanged: replaceBot } : {})}
         />
       )}
       {creating && (
@@ -780,7 +781,7 @@ export function App() {
           {settingsOpen.page === "general" ? (
             <GeneralPage settings={settings} version={version} onChange={(patch) => void changeSettings(patch)} />
           ) : settingsOpen.page === "team" ? (
-            <TeamPage />
+            <TeamPage bots={bots} />
           ) : settingsOpen.page === "computer" ? (
             <ComputerPage />
           ) : settingsOpen.page === "permissions" ? (

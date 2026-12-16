@@ -6,8 +6,10 @@ import type {
   BotTask,
   BridgeApp,
   LibraryItem,
+  Memory,
   MemoryList,
   NewInvite,
+  Proposal,
   ProviderSummary,
   PublicBot,
   PublicBridge,
@@ -115,6 +117,62 @@ export const REVIEW_SHARE_BOTS: readonly PublicBot[] = REVIEW_BOTS.map((b) => ({
   computerSharing: { ownerId: "p-mia", visibility: "private" },
   ...(b.id === "smarty" ? { secretCount: 2 } : {}),
 }));
+
+/** Issue 402: the open bot is a team bot Mia added, with a routine; the other is Mia's own. */
+export const REVIEW_TEAM_BOTS: readonly PublicBot[] = REVIEW_SHARE_BOTS.map((b, i) =>
+  i === 0
+    ? {
+        ...b,
+        team: true as const,
+        ownerId: "p-mia",
+        sharing: { ownerId: "p-mia", visibility: "team" as const },
+        lastActiveAt: Date.parse("2026-12-01T09:40:00.000Z"),
+        routines: [{ id: "r-digest", name: "Morning digest" }],
+      }
+    : b,
+);
+
+/** Issue 402: Bo's proposals on the team bot, one waiting and one decided; and a team fact. */
+export const REVIEW_PROPOSALS: readonly Proposal[] = [
+  {
+    id: "pr-1",
+    botId: "smarty",
+    by: "p-bo",
+    change: { method: "POST", path: "routines", body: { name: "Friday wrap-up", prompt: "Sum up the week" } },
+    createdAt: Date.parse("2026-12-01T09:00:00.000Z"),
+    status: "pending",
+  },
+  {
+    id: "pr-2",
+    botId: "smarty",
+    by: "p-cy",
+    change: { method: "POST", path: "memory/promote", body: { factIds: ["m1", "m2"] } },
+    createdAt: Date.parse("2026-12-01T08:00:00.000Z"),
+    status: "pending",
+  },
+  {
+    id: "pr-0",
+    botId: "smarty",
+    by: "p-bo",
+    change: { method: "PATCH", path: "", body: { name: "Smarty Pants" } },
+    createdAt: Date.parse("2026-11-30T08:00:00.000Z"),
+    status: "rejected",
+    decidedBy: "p-mia",
+    decidedAt: Date.parse("2026-11-30T09:00:00.000Z"),
+  },
+];
+
+export const REVIEW_TEAM_FACTS: readonly Memory[] = [
+  {
+    id: "tf-1",
+    botId: "smarty",
+    personId: "p-cy",
+    scope: "team",
+    text: "Deploys go out on Tuesdays.",
+    createdAt: Date.parse("2026-11-28T08:00:00.000Z"),
+    updatedAt: Date.parse("2026-11-28T08:00:00.000Z"),
+  },
+];
 
 export const REVIEW_PROVIDERS: readonly ProviderSummary[] = [
   { id: "ollama", label: "Ollama", local: true, configured: true, needsKey: false, keySource: null },
@@ -1155,6 +1213,38 @@ export const SCENES: readonly ReviewScene[] = [
     ],
     start: chatStart,
     until: ".task-list",
+  },
+  {
+    id: "panel-team-add",
+    title: "Bot panel: adding a bot to the team",
+    reference: null,
+    note: "Issue 402, our own design: the bot's owner adds it to the team, keeping its secrets or leaving them behind.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#bot-panel [aria-label='Team'] button" },
+      { kind: "scroll", selector: "#bot-panel [aria-label='Team']" },
+      { kind: "press", selector: "#bot-panel [aria-label='Team'] button" },
+      { kind: "wait", selector: ".team-add-dialog" },
+    ],
+    start: chatStart,
+    until: ".team-add-dialog",
+  },
+  {
+    id: "panel-team-bot",
+    title: "Bot panel: a team bot's proposals and memory",
+    reference: null,
+    note: "Issue 402, our own design: the owner sees who added it, its routines, proposals to approve or reject, and team memory.",
+    onboarded: true,
+    entries: thread,
+    steps: [
+      { kind: "press", selector: ".name-pill" },
+      { kind: "wait", selector: "#bot-panel .team-proposals" },
+      { kind: "scroll", selector: "#bot-panel [aria-label='Team bot']" },
+    ],
+    start: chatStart,
+    until: "[aria-label='Team memory']",
   },
   {
     id: "panel-share-secrets",

@@ -30,6 +30,7 @@ import {
   REVIEW_MODELS,
   REVIEW_NEW_APP_BRIDGES,
   REVIEW_PAGE,
+  REVIEW_PROPOSALS,
   REVIEW_PROVIDERS,
   REVIEW_ROLES,
   REVIEW_ROOMS,
@@ -43,6 +44,8 @@ import {
   REVIEW_TEACH_DRAFT,
   REVIEW_TEACH_INFO,
   REVIEW_TEAM,
+  REVIEW_TEAM_BOTS,
+  REVIEW_TEAM_FACTS,
   REVIEW_TEST,
   REVIEW_USAGE_BY_PERSON,
   REVIEW_VAULT,
@@ -81,7 +84,15 @@ function freshSettings(): AppSettings {
 }
 
 function answer(name: string, args: readonly unknown[]): unknown {
-  if (name === "listBots") return scene.id === "panel-share-secrets" ? REVIEW_SHARE_BOTS : REVIEW_BOTS;
+  if (name === "listBots")
+    return scene.id === "panel-share-secrets" || scene.id === "panel-team-add"
+      ? REVIEW_SHARE_BOTS
+      : scene.id === "panel-team-bot" || scene.id === "settings-team"
+        ? REVIEW_TEAM_BOTS
+        : REVIEW_BOTS;
+  if (name === "listProposals") return REVIEW_PROPOSALS;
+  if (name === "teamMemories") return REVIEW_TEAM_FACTS;
+  if (name === "addBotToTeam") return REVIEW_TEAM_BOTS[0];
   if (name === "listProviders") return REVIEW_PROVIDERS;
   if (name === "listModels") return REVIEW_MODELS;
   if (name === "testProvider") return REVIEW_TEST;
@@ -161,6 +172,8 @@ function answer(name: string, args: readonly unknown[]): unknown {
     return scene.id === "settings-team" ||
       scene.id === "settings-team-invite" ||
       scene.id === "settings-usage-person" ||
+      scene.id === "panel-team-add" ||
+      scene.id === "panel-team-bot" ||
       scene.id === "panel-share-secrets" ||
       scene.id === "settings-integrations-team" ||
       scene.id === "bridge-share-team"
