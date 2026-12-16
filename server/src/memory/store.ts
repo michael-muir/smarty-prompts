@@ -102,9 +102,49 @@ export class MemoryStore {
     return out.filter((m) => owns(owner, m.personId)).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
-  /** The memories a bot sees for `owner`: their own with this bot and their shared ones. */
+  /**
+   * The memories a bot sees for `owner`: their own with this bot, the bot's team facts (#400), whoever saved them,
+   * and their shared ones.
+   */
   visibleTo(botId: string, owner?: DataOwner): Memory[] {
-    return [...this.load(botId), ...this.load(SHARED_MEMORY)].filter((m) => owns(owner, m.personId));
+    const bot = this.load(botId).filter((m) => m.scope === "team" || owns(owner, m.personId));
+    return [...bot, ...this.load(SHARED_MEMORY).filter((m) => owns(owner, m.personId))];
+  }
+
+  /** A bot's team facts (#400), newest first. */
+  teamFacts(botId: string): Memory[] {
+    return this.load(botId)
+      .filter((m) => m.scope === "team")
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** Makes a bot's team facts personal again (#400): each goes back to the person who saved it. */
+  demote(botId: string, ids: readonly string[]): Memory[] {
+    const list = this.load(botId);
+    const wanted = new Set(ids);
+    if (list.filter((m) => wanted.has(m.id) && m.scope === "team").length !== wanted.size) {
+      throw new MemoryError("Some of those aren't this bot's team facts.");
+    }
+    const now = Date.now();
+    const next = list.map((m) => {
+      if (!wanted.has(m.id)) return m;
+      const { scope: _scope, ...rest } = m;
+      return { ...rest, updatedAt: now };
+    });
+    this.write(botId, next);
+    return next.filter((m) => wanted.has(m.id));
+  }
+
+  /** Makes a bot's facts team facts (#400). The caller has checked whose they are; ids not on this bot are refused. */
+  promote(botId: string, ids: readonly string[]): Memory[] {
+    const list = this.load(botId);
+    const wanted = new Set(ids);
+    const found = list.filter((m) => wanted.has(m.id));
+    if (found.length !== wanted.size) throw new MemoryError("Some of those memories aren't this bot's.");
+    const now = Date.now();
+    const next = list.map((m) => (wanted.has(m.id) ? { ...m, scope: "team" as const, updatedAt: now } : m));
+    this.write(botId, next);
+    return next.filter((m) => wanted.has(m.id));
   }
 
   get(id: string): Memory | undefined {

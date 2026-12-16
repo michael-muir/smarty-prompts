@@ -93,6 +93,7 @@ export class RoutineStore {
       createdAt: now,
       lastDueAt: now,
       ...(email ? { email, emailSince: now } : {}),
+      ...(input.forTeam ? { forTeam: true as const } : {}),
     };
     this.checkWhole(routine);
     return routine;

@@ -739,6 +739,11 @@ export interface Routine {
   emailSince?: number;
   /** The newest events, newest first (20 at most). */
   history?: RoutineEvent[];
+  /**
+   * A team bot's routine (#400): the whole team sees it. Its runs still belong to its owner, whose memory, vault
+   * and approvals they use.
+   */
+  forTeam?: true;
 }
 
 /** A routine as the API shows it: its schedule in words, when it next runs, and its webhook's URL (never to a model). */
@@ -754,6 +759,8 @@ export interface NewRoutine {
   schedule?: string;
   webhook?: boolean;
   email?: EmailTrigger;
+  /** On a team bot (#400): the team's routine. */
+  forTeam?: boolean;
 }
 
 /** A change to a routine; `schedule: null` removes the schedule, `email: null` the email trigger. */
@@ -780,12 +787,18 @@ export interface Memory {
   botId: string;
   /** Whose memory it is on a team (#285); none: the team owner's (saved before teams) or local mode. */
   personId?: string;
+  /** "team": a team bot's fact everyone's runs with that bot see (#400). Absent: "person", its person's alone. */
+  scope?: MemoryScope;
   text: string;
   /** The run that saved it, or "settings" for an edit by the person. */
   source?: string;
   createdAt: number;
   updatedAt: number;
 }
+
+/** Whose a memory is (#400): one person's, or a team bot's for everyone. */
+export const MEMORY_SCOPES = ["person", "team"] as const;
+export type MemoryScope = (typeof MEMORY_SCOPES)[number];
 
 /** Settings › Memory's view (#262): every memory, and the bots whose memory is off. */
 export interface MemoryList {
