@@ -1,10 +1,11 @@
 // Keeps an installed app up to date (#46) from GitHub Releases, or says a new one is out where it can't (macOS), and
 // tells the app's windows how it's going (#134).
-import { app, Notification, shell } from "electron";
+import { app, BrowserWindow, Notification, shell } from "electron";
 import electronUpdater from "electron-updater";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
 import { UpdateController } from "./update-controller.ts";
-import { CHECK_EVERY_MS, isNewer, offReason, updatePlan } from "./update-plan.ts";
+import { CHECK_EVERY_MS, installArgs, isNewer, offReason, updatePlan } from "./update-plan.ts";
+import { UPDATING_SIZE, updatingHtml } from "./updating-page.ts";
 
 const RELEASES = "https://api.github.com/repos/michael-muir/smarty-prompts/releases/latest";
 
@@ -87,11 +88,14 @@ export function createUpdates(hooks: UpdateHooks): UpdateController {
       ...deps,
       // Its result is reported through the events below; only a failure to start comes back here.
       check: () => updater.checkForUpdates().then(() => undefined),
-      // quitAndInstall starts the installer at once and quits only after, so the gateway is stopped first. Silent,
-      // and reopens the app once installed.
+      // quitAndInstall starts the installer at once and quits only after, so the gateway is stopped first. The
+      // "Updating…" window covers that wait and stays until the app quits (#403); Windows then shows the
+      // installer's own progress. Reopens the app once installed.
       install: () => {
+        showUpdatingWindow();
         void hooks.beforeInstall().finally(() => {
-          updater.quitAndInstall(true, true);
+          const { silent, runAfter } = installArgs(process.platform);
+          updater.quitAndInstall(silent, runAfter);
           // If the installer couldn't start, the app would carry on without its gateway: quit instead.
           setTimeout(() => app.quit(), 5_000).unref();
         });
@@ -113,6 +117,37 @@ export function createUpdates(hooks: UpdateHooks): UpdateController {
   updater.on("update-not-available", () => controller.event({ kind: "none" }));
   updater.on("error", (err) => controller.event({ kind: "error", error: err }));
   return controller;
+}
+
+/**
+ * A small frameless "Updating SmartyPrompts…" window in place of the app's windows, which hide: from here until the
+ * new version opens, the app would otherwise look like it had vanished. It closes with the app.
+ */
+function showUpdatingWindow(): void {
+  const others = BrowserWindow.getAllWindows();
+  const win = new BrowserWindow({
+    width: UPDATING_SIZE.width,
+    height: UPDATING_SIZE.height,
+    center: true,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    title: "Updating SmartyPrompts",
+    show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
+  });
+  win.webContents.on("will-navigate", (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.once("ready-to-show", () => {
+    win.show();
+    for (const other of others) if (!other.isDestroyed()) other.hide();
+  });
+  win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(updatingHtml())}`).catch((err: unknown) => {
+    console.error("update: the Updating window didn't load", err);
+  });
 }
 
 async function latestRelease(): Promise<{ tag: string; url: string } | undefined> {

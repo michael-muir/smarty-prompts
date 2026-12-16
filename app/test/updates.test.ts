@@ -11,7 +11,13 @@ import {
   updateText,
 } from "../../packages/contracts/src/updates.ts";
 import { UpdateController, type UpdateDeps } from "../src/main/update-controller.ts";
-import { offReason } from "../src/main/update-plan.ts";
+import { installArgs, offReason } from "../src/main/update-plan.ts";
+
+test("updates: Windows runs the installer with its progress window, elsewhere it stays silent; both reopen (#403)", () => {
+  assert.deepEqual(installArgs("win32"), { silent: false, runAfter: true });
+  assert.deepEqual(installArgs("linux"), { silent: true, runAfter: true });
+  assert.deepEqual(installArgs("darwin"), { silent: true, runAfter: true });
+});
 
 const MIN = 60_000;
 
