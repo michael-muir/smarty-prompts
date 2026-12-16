@@ -499,3 +499,21 @@ An `email` adapter on the Phase 10 bridge core that reuses the #280 mailboxes.
 
 Risk: Gmail and Outlook show the alias mail in the owner's own inbox; the guide suggests a filter or a separate
 mailbox. Risk: quoted-text stripping is heuristic; the full message is kept in the inbox file for the bot.
+
+## 13. Phase 14 design
+
+- **Team data** (14-1): `teams/info.ts` gains `name`, settings (`invitesByAdminsOnly`, `membersEditTeamBots`) and
+  ownership transfer; `auth/store.ts` gains `lastActiveAt` (written by the auth middleware, throttled per person)
+  and invite `expiresAt`, `role`, `email`. Invite emails go through `mail/send.ts` when the owner picks a
+  sending mailbox for the team; otherwise the app shows a link per address.
+- **Team bots and proposals** (14-2): `bots.ts` gains `team` and `ownerId`; a new `teams/proposals.ts` stores
+  proposals in `gateway.db` and applies an approved one through the same code as a direct edit. Every bot-editing
+  route checks `canEditDirectly(person, bot)`; otherwise it returns 202 with the proposal.
+- **Memory and routines** (14-3): `memory/` adds the scope; prompts include team facts for everyone and personal
+  facts for the person speaking. Routines get `forTeam`.
+- **Usage** (14-4): `usage.ts` already records the person per run; add the `byPerson` rollup and the UI toggle
+  (By bot / By person).
+- **App** (14-5): Settings › Team page, invite dialog (emails or link, role, expiry), Team bots list, "Add to
+  team" dialog, proposals list on a team bot with Approve / Reject, member-side "Proposed, waiting for review".
+- **Updates and startup** (14-6): `updates.ts` shows the updating window and runs the installer with its own
+  progress UI; `index.ts` and `server/src/main.ts` log `[startup] <step> <ms>`.

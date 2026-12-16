@@ -229,3 +229,15 @@ External systems are all optional except the person's own devices.
 | FR-MAIL-5 | Approvals are a numbered list in the reply with `approve N` / `deny N` instructions; `limits.buttons` is 0. The existing parser answers them from a reply's first lines. | P-MAIL-5 | T |
 | FR-MAIL-6 | Connectors that lack the send scope show "Reconnect to allow sending" in Settings, and the email bridge won't start until they have it. | P-MAIL-4 | T |
 | FR-MAIL-7 | Bridge rules FR-MSG-3 to FR-MSG-9, FR-RUN-6 and the bridge guide apply. Secrets stay in the mailbox's secret store. | P-MAIL-6 | T |
+
+## 13. Phase 14 requirements
+
+| ID | Requirement | From | Verify |
+| --- | --- | --- | --- |
+| FR-TEAM2-1 | `GET /team` adds `name`, each person's `lastActiveAt` (updated at most once a minute from authenticated requests) and pending invites with role, expiry and how they were sent. `PUT /team {name}` and `POST /team/owner {userId}` (owner only; the old owner becomes admin) are added. | P-TEAM2-1 | T |
+| FR-TEAM2-2 | `POST /team/invites {emails?, role, expiresInDays}` creates one invite per address (sent by the gateway's mail if a mailbox is set up for it, else shown as links to send yourself) or one link; expiry 1 to 30 days. Expired invites are refused and listed as expired. Team setting `invitesByAdminsOnly` (default true). | P-TEAM2-2 | T |
+| FR-TEAM2-3 | `POST /bots/:id/team {keepSecrets}` turns a personal bot into a team bot (`team: true`), listed under Team bots for everyone. Secrets not kept are removed from the bot's scope. A team bot shows `ownerId`, `lastActiveAt` and its routines. | P-TEAM2-3 | T |
+| FR-TEAM2-4 | A member's change to a team bot (instructions, name/face, skills, memory, routines, computer settings) is stored as a proposal `{id, botId, by, change, createdAt, status}` and not applied. `GET /bots/:id/proposals`, `POST /bots/:id/proposals/:pid {decision}` (bot owner or admin) apply or drop it and notify the proposer. Team setting `membersEditTeamBots` (default false) skips proposals. | P-TEAM2-4 | T |
+| FR-TEAM2-5 | Memory facts carry `scope: "person" | "team"`; `POST /bots/:id/memory/promote {factIds}` moves them to team scope (or proposes it). A routine on a team bot has `forTeam`; its runs belong to the routine's owner for approvals. | P-TEAM2-5 | T |
+| FR-TEAM2-6 | `GET /usage` adds `byPerson` totals; members get only their own. | P-TEAM2-6 | T |
+| FR-TEAM2-7 | On "Restart to update" the app opens a small window ("Updating SmartyPrompts…", indeterminate progress) before quitting into the installer, and the installer is run non-silently with a progress bar (`quitAndInstall(false, true)`) on Windows. The app and gateway log each startup step with its duration to the app log. | P-TEAM2-7 | M |

@@ -286,3 +286,24 @@ the Gmail, Outlook or IMAP mailboxes of #280. No inbound mail service, domain or
 Out of scope for Phase 13: receiving through a mail service webhook (Mailgun, Postmark, Cloudflare) or a domain
 of our own; sending mail from bots other than as replies; HTML email composition beyond simple formatting;
 mailing lists and CC'd groups as allowed senders; read receipts.
+
+## 16. Phase 14: team polish
+
+Added 2026-12-16. Teams (Phase 9) work, but they feel bare: invites are a raw link, shared bots can be changed by
+anyone they're shared with, and nobody can see who uses what. Phase 14 follows the reference app's team model:
+a named team, invites by email or link with a role and an expiry, team bots that the team proposes changes to
+and the owner or an admin approves, team memories and routines, and usage per person. It also makes updates
+less confusing: the first launch after an update was silent for 30 to 60 seconds while the installer ran.
+
+| ID | Requirement | Pri |
+| --- | --- | --- |
+| P-TEAM2-1 | Settings › Team shows the team's name (editable by owner and admins), everyone with their role and when they were last active, and pending invites. Owners and admins can change roles, remove people and transfer ownership. | M |
+| P-TEAM2-2 | Invites go by email address (one or several) or by link, each with a role and an expiry (1 day to 30 days, default 7). Pending invites can be copied again or revoked. A team setting limits inviting to owner and admins. | M |
+| P-TEAM2-3 | A person adds one of their bots to the team ("Add to team"). They choose which of their secrets the team bot may keep; the rest are left behind. Team bots are listed with their owner, last activity and routines. | M |
+| P-TEAM2-4 | On a team bot, members chat and use it. Changes to its instructions, skills, memory, routines or computer by a member become proposals; the bot's owner or an admin approves or rejects each one, and the member sees the outcome. The owner and admins change it directly. A team setting can let members change team bots directly. | M |
+| P-TEAM2-5 | A person can promote facts the bot learned with them to the team bot's shared memory (owner and admins directly, members as a proposal). A routine on a team bot can run for the team. | S |
+| P-TEAM2-6 | Settings › Usage shows usage by bot or by person, with "You" highlighted; owners and admins see everyone, members see themselves. | M |
+| P-TEAM2-7 | After an update is chosen, a small window says "Updating SmartyPrompts…" until the new version opens, and each startup step's time is logged so a slow launch can be diagnosed. | M |
+
+Out of scope for Phase 14: several teams per gateway, billing and seats, SSO/SCIM, live presence, per-person
+spending limits, an organization admin above teams.
