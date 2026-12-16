@@ -34,6 +34,7 @@
 //   DELETE /bots/:id                                    -> 204; 409 for the main bot or while it's running
 //   POST  /bots/:id/team                 {keepSecrets} -> the bot, now a team bot (#399); by its owner
 //   GET   /bots/:id/proposals            a team bot's proposals (a member: their own)
+//   POST  /bots/:id/memory/promote       {factIds} -> {memories}: the person's facts become the team bot's (#400)
 //   POST  /bots/:id/proposals/:pid       {decision: "approve" | "reject"} -> approve: what the direct edit answers;
 //                                        reject: {proposal}. On a team bot, a member's edit answers 202 {proposal}
 //   GET   /bots/:id/transcript?since=N   entries changed after updatedSeq N
@@ -201,7 +202,7 @@ import { FileRefused, type LocalExecutor } from "./local/executor.ts";
 import type { MailDeps } from "./mail/mailboxes.ts";
 import { mailRoute } from "./mail/routes.ts";
 import { memoryRoute } from "./memory/routes.ts";
-import type { MemoryStore } from "./memory/store.ts";
+import { MemoryError, type MemoryStore } from "./memory/store.ts";
 import { ModelLists } from "./model-lists.ts";
 import type { ProviderRegistry } from "./providers/index.ts";
 import { parseApnsCredentials } from "./push/apns.ts";
@@ -1011,6 +1012,11 @@ async function handleBots(req: IncomingMessage, res: ServerResponse, d: Deps, r:
     return send(res, r.status, r.body);
   }
   if (parts[2] === "routines") return handleRoutines(req, res, d, bot, parts.slice(3), method, acl);
+  if (parts[2] === "memory" && parts[3] === "promote" && parts.length === 4 && method === "POST") {
+    // Whose facts these are: the proposer's when an approved proposal is applied (#400).
+    const personId = r.replay?.by ?? (acl.person.kind === "person" ? acl.person.id : undefined);
+    return promoteMemories(req, res, d, bot, dataOwner(personId, d.auth?.ownerId()));
+  }
   if (parts[2] === "library") {
     if (!d.library) return send(res, 404, { error: "There's no Library here." });
     const itemId = parts[3];
@@ -1216,6 +1222,36 @@ function teamBotDetails(d: Deps, acl: TeamAccess, bot: Bot): Pick<PublicBot, "la
     .filter((r) => acl.routine(r.id, bot.id))
     .map((r) => ({ id: r.id, name: r.name }));
   return { ...(last ? { lastActiveAt: last } : {}), routines };
+}
+
+/** POST /bots/:id/memory/promote {factIds} (#400): `owner`'s facts with a team bot become the team's. */
+async function promoteMemories(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  bot: Bot,
+  owner: DataOwner,
+): Promise<void> {
+  const store = d.memory?.store;
+  if (!store) return send(res, 404, { error: "Memory isn't available here." });
+  if (!bot.team) return send(res, 400, { error: "Only a team bot has team memory." });
+  const body = await readJson(req);
+  const ids = body.factIds;
+  if (!Array.isArray(ids) || !ids.length || !ids.every((id): id is string => typeof id === "string")) {
+    return send(res, 400, { error: "factIds must be a list of memory ids" });
+  }
+  // Someone else's memory reads as no memory (#285).
+  const mine = (id: string) => {
+    const m = store.get(id);
+    return m !== undefined && m.botId === bot.id && owns(owner, m.personId);
+  };
+  if (!ids.every(mine)) return send(res, 404, { error: "That memory doesn't exist." });
+  try {
+    return send(res, 200, { memories: store.promote(bot.id, ids) });
+  } catch (err) {
+    if (err instanceof MemoryError) return send(res, 400, { error: err.message });
+    throw err;
+  }
 }
 
 /** POST /bots/:id/team {keepSecrets} (#399): the caller has checked that this person owns the bot. */
@@ -2191,8 +2227,11 @@ async function handleRoutines(
         ...(typeof b.schedule === "string" ? { schedule: b.schedule } : {}),
         ...(b.webhook === true ? { webhook: true } : {}),
         ...(email ? { email } : {}),
+        ...(bot.team ? { forTeam: true } : {}),
       });
-      d.auth?.setOwnership("routine", created.id, { ownerId: acl.ownerForNew(), visibility: "private" });
+      // A team bot's routine is the team's (#400); its maker still owns it, and its runs are theirs.
+      const visibility = bot.team ? "team" : "private";
+      d.auth?.setOwnership("routine", created.id, { ownerId: acl.ownerForNew(), visibility });
       return send(res, 201, view(created));
     }
     const routine = rest[0] ? routines.get(rest[0]) : undefined;
