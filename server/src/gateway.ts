@@ -1296,26 +1296,29 @@ export class Gateway {
   }
 
   /**
-   * Makes a bot a team bot (#399), owned by `ownerId`. Without `keepSecrets` its secrets leave its scope, as when
-   * it's deleted; that is refused during a run, which may be using them.
+   * Makes a bot a team bot (#399), owned by `ownerId`. `keepSecrets` is true (all), false (none) or the names to
+   * keep (#412); the others leave its scope, as when it's deleted. Removing any is refused during a run, which may
+   * be using them.
    */
-  makeTeamBot(botId: string, ownerId: string | undefined, keepSecrets: boolean): Bot {
+  makeTeamBot(botId: string, ownerId: string | undefined, keepSecrets: boolean | readonly string[]): Bot {
     const bot = this.bots.get(botId);
     if (!bot) throw new BotNotFoundError(`Unknown bot ${botId}`);
-    if (!keepSecrets && bot.secretNames?.length) {
+    const kept = (name: string) => (typeof keepSecrets === "boolean" ? keepSecrets : keepSecrets.includes(name));
+    const going = (bot.secretNames ?? []).filter((n) => !kept(n));
+    if (going.length) {
       if (this.active.has(botId)) throw new BotBusyError("Wait for the bot to finish before removing its secrets.");
-      const left: string[] = [];
-      for (const name of bot.secretNames) {
+      const stuck: string[] = [];
+      for (const name of going) {
         try {
           this.secrets.delete(botId, name);
         } catch (err) {
           // By name, never value. It stays listed so it can be removed later.
           console.warn(`Couldn't remove ${bot.name}'s secret ${name}:`, err instanceof Error ? err.message : err);
-          left.push(name);
+          stuck.push(name);
         }
       }
-      this.bots.update(botId, { secretNames: left });
-      if (left.length) throw new Error("Couldn't remove all of the bot's secrets; try again.");
+      this.bots.update(botId, { secretNames: (bot.secretNames ?? []).filter((n) => kept(n) || stuck.includes(n)) });
+      if (stuck.length) throw new Error("Couldn't remove all of the bot's secrets; try again.");
     }
     return this.bots.update(botId, { team: true, ...(ownerId ? { ownerId } : {}) });
   }

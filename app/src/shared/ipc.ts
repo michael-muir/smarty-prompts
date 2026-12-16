@@ -472,6 +472,9 @@ function isTeamChange(v: unknown): v is TeamChange {
 }
 
 /** A list of 1 to 200 ids. */
+/** Secret names (#412): at most 200, each as the vault names them. */
+const isSecretNames = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= 200 && v.every((n) => typeof n === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(n));
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.length <= 200 && v.every(isId);
 
 const isNonce = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
@@ -782,10 +785,13 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   updateTeam: (a): a is [TeamChange] => a.length === 1 && isTeamChange(a[0]),
   transferOwnership: (a): a is [string] => a.length === 1 && isId(a[0]),
   revokeInvite: (a): a is [string] => a.length === 1 && isId(a[0]),
+  inviteLink: (a): a is [string] => a.length === 1 && isId(a[0]),
   removePerson: (a): a is [string] => a.length === 1 && isId(a[0]),
   setPersonRole: (a): a is [string, "admin" | "member"] =>
     a.length === 2 && isId(a[0]) && (a[1] === "admin" || a[1] === "member"),
-  addBotToTeam: (a): a is [string, boolean] => a.length === 2 && isId(a[0]) && isBoolean(a[1]),
+  botSecretNames: (a): a is [string] => a.length === 1 && isId(a[0]),
+  addBotToTeam: (a): a is [string, boolean | string[]] =>
+    a.length === 2 && isId(a[0]) && (isBoolean(a[1]) || isSecretNames(a[1])),
   listProposals: (a): a is [string] => a.length === 1 && isId(a[0]),
   decideProposal: (a): a is [string, string, "approve" | "reject"] =>
     a.length === 3 && isId(a[0]) && isId(a[1]) && (a[2] === "approve" || a[2] === "reject"),

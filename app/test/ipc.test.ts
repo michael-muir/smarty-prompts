@@ -379,6 +379,13 @@ test("team bots (#402): adding to the team, proposals and team memory are checke
   const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
   ok("addBotToTeam", ["nova", true]);
   bad("addBotToTeam", ["nova", "yes"]);
+  ok("addBotToTeam", ["nova", ["API_KEY"]]);
+  ok("addBotToTeam", ["nova", []]);
+  bad("addBotToTeam", ["nova", ["not a name"]]);
+  ok("inviteLink", ["inv-1"]);
+  ok("botSecretNames", ["nova"]);
+  bad("botSecretNames", []);
+  bad("inviteLink", []);
   bad("addBotToTeam", ["nova"]);
   ok("listProposals", ["nova"]);
   ok("decideProposal", ["nova", "p1", "approve"]);

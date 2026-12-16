@@ -6,7 +6,7 @@ import { call } from "../gateway.ts";
 import { canAddToTeam, decidesFor, proposalLine, proposalSummary, sortProposals } from "./proposal-view.ts";
 import { secretsLabel } from "./share-warning.ts";
 import { personOf, useTeam } from "./team-state.ts";
-import { lastActiveLabel } from "./team-view.ts";
+import { keepSecretsArg, lastActiveLabel } from "./team-view.ts";
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -207,7 +207,7 @@ export function TeamBotSection({
   );
 }
 
-/** Adding a bot to the team: it says what changes, and asks about the bot's secrets when it holds some. */
+/** Adding a bot to the team: it says what changes, and asks which of the bot's secrets to keep (issue 412). */
 function AddToTeamDialog({
   bot,
   onDone,
@@ -220,9 +220,23 @@ function AddToTeamDialog({
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const [keep, setKeep] = useState(true);
+  const [names, setNames] = useState<readonly string[]>([]);
+  // Every secret is kept unless unticked.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const secrets = bot.secretCount ?? 0;
+
+  // Names, never values (issue 412); without them the dialog falls back to keep all or none.
+  useEffect(() => {
+    if (!(bot.secretCount ?? 0)) return;
+    call("botSecretNames", bot.id)
+      .then((got) => {
+        setNames(got);
+        setKept(new Set(got));
+      })
+      .catch((err: unknown) => console.warn("Couldn't list the bot's secret names:", err));
+  }, [bot.id, bot.secretCount]);
 
   useEffect(() => {
     dialog.current?.querySelector<HTMLElement>("input, .button.secondary")?.focus();
@@ -232,7 +246,7 @@ function AddToTeamDialog({
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await call("addBotToTeam", bot.id, secrets > 0 ? keep : true));
+      onDone(await call("addBotToTeam", bot.id, keepSecretsArg(secrets, names, keep, kept)));
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
@@ -276,7 +290,33 @@ function AddToTeamDialog({
           Everyone on the team can chat with it. You, the team's owner and admins change it; members' changes come to
           you as proposals. This can't be undone here.
         </p>
-        {secrets > 0 && (
+        {names.length > 0 && (
+          <fieldset className="team-add-secrets">
+            <legend className="confirm-text">
+              It holds {secretsLabel(names.length)}. The team's runs can use the ones you keep; the others are deleted
+              from the bot.
+            </legend>
+            {names.map((name) => (
+              <label key={name} className="connector-check">
+                <input
+                  type="checkbox"
+                  checked={kept.has(name)}
+                  onChange={(e) => {
+                    const on = e.currentTarget.checked;
+                    setKept((was) => {
+                      const next = new Set(was);
+                      if (on) next.add(name);
+                      else next.delete(name);
+                      return next;
+                    });
+                  }}
+                />
+                Keep <code>{name}</code>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {secrets > 0 && names.length === 0 && (
           <fieldset className="team-add-secrets">
             <legend className="confirm-text">It holds {secretsLabel(secrets)}.</legend>
             <label className="connector-check">

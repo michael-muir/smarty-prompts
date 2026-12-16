@@ -213,10 +213,15 @@ export interface Calls {
   /** Hands the team to someone (#398, #402); the owner becomes an admin. */
   transferOwnership: { args: [userId: string]; result: Account };
   revokeInvite: { args: [id: string]; result: undefined };
+  /** A fresh link for a pending invite (#412): the old one stops working. */
+  inviteLink: { args: [id: string]; result: NewInvite };
   removePerson: { args: [id: string]; result: undefined };
   setPersonRole: { args: [id: string, role: Role]; result: Account };
   /** Team bots and proposals (#399, #402): adding a bot to the team, its proposals, and deciding them. */
-  addBotToTeam: { args: [botId: string, keepSecrets: boolean]; result: PublicBot };
+  /** A bot's secret names, never values, for its owner (#412). */
+  botSecretNames: { args: [botId: string]; result: string[] };
+  /** `keepSecrets`: all, none, or the names to keep (#412). */
+  addBotToTeam: { args: [botId: string, keepSecrets: boolean | string[]]; result: PublicBot };
   listProposals: { args: [botId: string]; result: Proposal[] };
   decideProposal: { args: [botId: string, proposalId: string, decision: "approve" | "reject"]; result: undefined };
   /** Team memory (#400, #402): promoting facts, and a team bot's facts for its owner and admins. */

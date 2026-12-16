@@ -266,3 +266,30 @@ test("team http: invites by email are sent from the chosen mailbox, or come back
     store.close();
   }
 });
+
+test("team http: copying a pending invite's link issues a fresh token; the old one stops working (#412)", async () => {
+  await withTeamGateway(async ({ base }) => {
+    const mia = await owner(base);
+    const bo = await member(base, mia, "Bo");
+    const invites = `${base}/api/v1/team/invites`;
+    const made = (await (
+      await fetch(invites, post({ role: "admin", expiresInDays: 3 }, mia.headers))
+    ).json()) as NewInvite;
+    const link = (id: string, who: Signed) => fetch(`${invites}/${id}/link`, post({}, who.headers));
+    assert.equal((await link(made.invite.id, bo)).status, 403, "like revoking: not someone else's");
+    assert.equal((await link("nope", mia)).status, 404);
+    const res = await link(made.invite.id, mia);
+    assert.equal(res.status, 200);
+    const again = (await res.json()) as NewInvite;
+    assert.notEqual(again.token, made.token);
+    assert.ok(again.url.includes(again.token));
+    assert.equal(again.invite.id, made.invite.id);
+    assert.equal(again.invite.role, "admin");
+    assert.equal(again.invite.expiresAt, made.invite.expiresAt);
+    const join = (token: string, name: string) =>
+      fetch(`${base}/api/v1/auth/join`, post({ token, name, password: PASSWORD }));
+    assert.notEqual((await join(made.token, "Old")).status, 201, "the old link no longer works");
+    assert.equal((await join(again.token, "Cy")).status, 201);
+    assert.equal((await link(made.invite.id, mia)).status, 404, "used");
+  });
+});

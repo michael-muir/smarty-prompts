@@ -122,7 +122,31 @@ const MIGRATIONS = [
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
    );`,
+  // Pinning and hiding a team bot are each person's own (#412); null is "not chosen".
+  `CREATE TABLE bot_prefs (
+     person_id TEXT NOT NULL,
+     bot_id TEXT NOT NULL,
+     pinned INTEGER,
+     hidden INTEGER,
+     PRIMARY KEY (person_id, bot_id)
+   );`,
 ];
+
+/** A person's own pinned and hidden choices on a team bot (#412). */
+export type BotPrefs = { pinned?: boolean; hidden?: boolean };
+
+function inviteSummary(r: Row, at: number): InviteSummary {
+  return {
+    id: str(r.id),
+    createdAt: iso(num(r.created_at)),
+    expiresAt: iso(num(r.expires_at)),
+    createdBy: optStr(r.created_by) ?? null,
+    role: r.role === "admin" ? "admin" : "member",
+    ...(typeof r.email === "string" ? { email: r.email } : {}),
+    sentBy: r.sent_by === "email" ? "email" : "link",
+    expired: num(r.expires_at) <= at,
+  };
+}
 
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : String(v));
@@ -421,16 +445,52 @@ export class AuthStore {
          AND (? IS NULL OR created_by = ?) ORDER BY created_at, rowid`,
       )
       .all(at - EXPIRED_LISTED_MS, createdBy ?? null, createdBy ?? null) as Row[];
-    return rows.map((r) => ({
-      id: str(r.id),
-      createdAt: iso(num(r.created_at)),
-      expiresAt: iso(num(r.expires_at)),
-      createdBy: optStr(r.created_by) ?? null,
-      role: r.role === "admin" ? "admin" : "member",
-      ...(typeof r.email === "string" ? { email: r.email } : {}),
-      sentBy: r.sent_by === "email" ? "email" : "link",
-      expired: num(r.expires_at) <= at,
-    }));
+    return rows.map((r) => inviteSummary(r, at));
+  }
+
+  /**
+   * A fresh token for a pending invite (same role, address and expiry), so its link can be copied again (only
+   * hashes are kept). The old link stops working. Undefined when there's no such pending invite.
+   */
+  reissueInvite(id: string): { invite: InviteSummary; token: string } | undefined {
+    const at = this.now();
+    const token = newToken();
+    const r = this.db
+      .prepare(
+        `UPDATE invites SET token_hash = ?
+         WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
+      )
+      .run(hashToken(token), id, at);
+    if (Number(r.changes) === 0) return undefined;
+    const row = this.db.prepare("SELECT * FROM invites WHERE id = ?").get(id) as Row | undefined;
+    return row ? { invite: inviteSummary(row, at), token } : undefined;
+  }
+
+  // Personal preferences on team bots (#412): pinned and hidden, per person.
+
+  /** This person's pinned and hidden choices, by bot id. */
+  botPrefs(personId: string): Map<string, BotPrefs> {
+    const rows = this.db.prepare("SELECT * FROM bot_prefs WHERE person_id = ?").all(personId) as Row[];
+    const out = new Map<string, BotPrefs>();
+    for (const r of rows) {
+      out.set(str(r.bot_id), {
+        ...(r.pinned === null ? {} : { pinned: num(r.pinned) === 1 }),
+        ...(r.hidden === null ? {} : { hidden: num(r.hidden) === 1 }),
+      });
+    }
+    return out;
+  }
+
+  /** Sets this person's pinned and/or hidden choice on a bot; what's left out stays as it was. */
+  setBotPrefs(personId: string, botId: string, prefs: BotPrefs): void {
+    const bit = (v: boolean | undefined) => (v === undefined ? null : v ? 1 : 0);
+    this.db
+      .prepare(
+        `INSERT INTO bot_prefs (person_id, bot_id, pinned, hidden) VALUES (?, ?, ?, ?)
+         ON CONFLICT(person_id, bot_id) DO UPDATE SET
+           pinned = COALESCE(excluded.pinned, pinned), hidden = COALESCE(excluded.hidden, hidden)`,
+      )
+      .run(personId, botId, bit(prefs.pinned), bit(prefs.hidden));
   }
 
   /** Who made an invite that's still listed, or undefined. */
