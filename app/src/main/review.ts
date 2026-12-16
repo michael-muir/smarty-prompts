@@ -44,6 +44,7 @@ import {
   REVIEW_TEACH_INFO,
   REVIEW_TEAM,
   REVIEW_TEST,
+  REVIEW_USAGE_BY_PERSON,
   REVIEW_VAULT,
   REVIEW_VAULT_DETAILS,
   REVIEW_VOICE_SETTINGS,
@@ -158,12 +159,17 @@ function answer(name: string, args: readonly unknown[]): unknown {
   // The team (#286): only the team scene has one; elsewhere the app is in local mode, as before.
   if (name === "team")
     return scene.id === "settings-team" ||
+      scene.id === "settings-team-invite" ||
+      scene.id === "settings-usage-person" ||
       scene.id === "panel-share-secrets" ||
       scene.id === "settings-integrations-team" ||
       scene.id === "bridge-share-team"
       ? REVIEW_TEAM
       : { me: null, people: [], invites: [] };
   if (name === "createInvite") return REVIEW_INVITE;
+  if (name === "invite") return [REVIEW_INVITE];
+  if (name === "updateTeam") return { name: REVIEW_TEAM.name ?? "", settings: REVIEW_TEAM.settings };
+  if (name === "transferOwnership") return REVIEW_TEAM.people[1];
   if (name === "listRoutines") {
     const [botId] = args as [string?];
     // The email routine only in its scene (#282), so earlier captures don't change.
@@ -172,7 +178,9 @@ function answer(name: string, args: readonly unknown[]): unknown {
   }
   // Whether each can send (#387) only in the scenes about it, so earlier captures don't change.
   if (name === "listMailboxes")
-    return scene.id === "mailbox-smtp" || scene.id === "bridge-add-email" ? REVIEW_SEND_MAILBOXES : REVIEW_MAILBOXES;
+    return scene.id === "mailbox-smtp" || scene.id === "bridge-add-email" || scene.id.startsWith("settings-team")
+      ? REVIEW_SEND_MAILBOXES
+      : REVIEW_MAILBOXES;
   if (name === "setMailboxSmtp") {
     const [id, smtp] = args as [string, { smtpHost: string; smtpPort?: number }];
     const m = REVIEW_SEND_MAILBOXES.find((x) => x.id === id);
@@ -244,7 +252,25 @@ function answer(name: string, args: readonly unknown[]): unknown {
   }
   if (name === "usage") {
     const zero = { inputTokens: 0, outputTokens: 0, costUsd: 0, runs: 0 };
-    return { from: "", to: "", days: [], bots: [], total: zero, costReported: false };
+    if (scene.id !== "settings-usage-person")
+      return { from: "", to: "", days: [], bots: [], byPerson: [], total: zero, costReported: false };
+    const total = { inputTokens: 290_400, outputTokens: 66_600, costUsd: 2.87, runs: 63 };
+    const days = Array.from({ length: 7 }, (_, i) => ({
+      date: `2026-12-0${i + 1}`,
+      ...zero,
+      inputTokens: 20_000 + i * 9_000,
+      outputTokens: 5_000 + i * 2_000,
+      runs: 5 + i,
+    }));
+    return {
+      from: "2026-12-01",
+      to: "2026-12-07",
+      days,
+      bots: [],
+      byPerson: REVIEW_USAGE_BY_PERSON,
+      total,
+      costReported: true,
+    };
   }
   if (name === "createBot") {
     const [input] = args as [{ name: string; avatar?: { shape: string; color: string } }];
@@ -412,8 +438,13 @@ function menuScript(selector: string): string {
 function fillScript(selector: string, value: string): string {
   return `(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return false;
-    const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return false;
+    const proto =
+      el instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : el instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, ${JSON.stringify(value)});
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));

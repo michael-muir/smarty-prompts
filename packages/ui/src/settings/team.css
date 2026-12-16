@@ -111,3 +111,73 @@
     flex-wrap: wrap;
   }
 }
+
+/* Settings › Team (issue 402): the team's name, expired invites, and the invite dialog. */
+.team-name-input {
+  width: min(100%, calc(var(--size-create-dialog-w) / 2));
+}
+
+.team-invites [data-expired] .settings-label {
+  color: var(--color-text-tertiary);
+}
+
+.invite-header {
+  align-items: flex-start;
+}
+
+.invite-header .settings-description {
+  margin: var(--space-1) 0 0;
+}
+
+.invite-emails {
+  resize: vertical;
+  font-family: inherit;
+}
+
+.invite-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.invite-made {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invite-made-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.invite-made-row [data-tone="error"] {
+  color: var(--color-danger-text);
+}
+
+@media (max-width: 639px) {
+  .invite-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Settings › Usage by person (issue 402): "You" stands out. */
+.usage-periods.usage-split {
+  margin-top: var(--space-5);
+  margin-bottom: var(--space-3);
+}
+
+.settings-row[data-me] .settings-label {
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.settings-row[data-me] .team-avatar {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}

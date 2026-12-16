@@ -21,6 +21,7 @@ import type {
   ConnectorChange,
   Feedback,
   GatewaySettings,
+  InviteRequest,
   InviteSummary,
   LibraryItem,
   LibraryPublicLink,
@@ -33,6 +34,7 @@ import type {
   NewBridge,
   NewConnector,
   NewInvite,
+  NewInvites,
   NewMailbox,
   NewRoom,
   NewRoutine,
@@ -54,6 +56,9 @@ import type {
   SkillSummary,
   TaskState,
   TeachInfo,
+  TeamChange,
+  TeamSettings,
+  TeamState,
   TeamView,
   TranscriptEntry,
   VaultDetails,
@@ -658,19 +663,41 @@ export class GatewayClient {
       if (err instanceof GatewayError && err.status === 404) return { account: null };
       throw err;
     });
-    const team = await this.request<{ people: Account[]; invites: InviteSummary[] }>("GET", "/team").catch(
-      (err: unknown) => {
-        if (err instanceof GatewayError && err.status === 404) return { people: [], invites: [] };
-        throw err;
-      },
-    );
+    const team = await this.request<Partial<TeamState> & { people: Account[]; invites: InviteSummary[] }>(
+      "GET",
+      "/team",
+    ).catch((err: unknown): Partial<TeamState> & { people: Account[]; invites: InviteSummary[] } => {
+      if (err instanceof GatewayError && err.status === 404) return { people: [], invites: [] };
+      throw err;
+    });
     // The app that launched the gateway (its launch token) has no account but acts as the team's owner.
     const me = who.account ?? team.people.find((p) => p.role === "owner") ?? null;
-    return me ? { me, people: team.people, invites: team.invites } : { me: null, people: [], invites: [] };
+    if (!me) return { me: null, people: [], invites: [] };
+    return {
+      me,
+      people: team.people,
+      invites: team.invites,
+      ...(team.name !== undefined ? { name: team.name } : {}),
+      ...(team.settings ? { settings: team.settings } : {}),
+    };
   }
 
   createInvite(): Promise<NewInvite> {
     return this.request("POST", "/team/invites");
+  }
+
+  /** Invites (#398): with addresses, one each (the gateway emails them when it can); without, one link. */
+  async invite(request: InviteRequest): Promise<NewInvite[]> {
+    const made = await this.request<NewInvite | NewInvites>("POST", "/team/invites", request);
+    return "invites" in made ? made.invites : [made];
+  }
+
+  updateTeam(change: TeamChange): Promise<{ name: string; settings: TeamSettings }> {
+    return this.request("PUT", "/team", change);
+  }
+
+  transferOwnership(userId: string): Promise<Account> {
+    return this.request("POST", "/team/owner", { userId });
   }
 
   async revokeInvite(id: string): Promise<void> {

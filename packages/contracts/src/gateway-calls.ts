@@ -40,6 +40,7 @@ import type {
   ConnectorChange,
   Feedback,
   GatewaySettings,
+  InviteRequest,
   LibraryItem,
   LibraryPublicLink,
   LocalCardInput,
@@ -75,6 +76,8 @@ import type {
   SkillSummary,
   TaskState,
   TeachInfo,
+  TeamChange,
+  TeamSettings,
   TeamView,
   TranscriptEntry,
   VaultDetails,
@@ -202,6 +205,12 @@ export interface Calls {
   /** The team (#283, #286): who I am (null in local mode), the people, and open invites (owners and admins). */
   team: { args: []; result: TeamView };
   createInvite: { args: []; result: NewInvite };
+  /** Invites with a role and expiry (#398, #402): one per address, or one link without addresses. */
+  invite: { args: [request: InviteRequest]; result: NewInvite[] };
+  /** The team's name and settings (#398, #402), by the owner and admins. */
+  updateTeam: { args: [change: TeamChange]; result: { name: string; settings: TeamSettings } };
+  /** Hands the team to someone (#398, #402); the owner becomes an admin. */
+  transferOwnership: { args: [userId: string]; result: Account };
   revokeInvite: { args: [id: string]; result: undefined };
   removePerson: { args: [id: string]; result: undefined };
   setPersonRole: { args: [id: string, role: Role]; result: Account };
