@@ -132,9 +132,11 @@ export const REVIEW_TEST: ProviderTest = { ok: true, models: [...REVIEW_MODELS] 
 const TEAM_AT = "2026-12-01T10:00:00.000Z";
 export const REVIEW_TEAM: TeamView = {
   me: { id: "p-mia", name: "Mia", role: "owner", createdAt: TEAM_AT },
+  name: "Mia's team",
+  settings: { invitesByAdminsOnly: true, membersEditTeamBots: false, inviteMailboxId: "mb-work" },
   people: [
     { id: "p-mia", name: "Mia", role: "owner", createdAt: TEAM_AT },
-    { id: "p-cy", name: "Cy Twombly", role: "admin", createdAt: TEAM_AT },
+    { id: "p-cy", name: "Cy Twombly", role: "admin", createdAt: TEAM_AT, lastActiveAt: "2026-12-01T09:20:00.000Z" },
     { id: "p-bo", name: "Bo Diddley", role: "member", createdAt: TEAM_AT },
   ],
   invites: [
@@ -144,11 +146,28 @@ export const REVIEW_TEAM: TeamView = {
       expiresAt: "2026-12-08T10:00:00.000Z",
       createdBy: "p-mia",
       role: "member",
-      sentBy: "link",
+      email: "ana@example.com",
+      sentBy: "email",
       expired: false,
+    },
+    {
+      id: "inv-0",
+      createdAt: "2026-11-20T10:00:00.000Z",
+      expiresAt: "2026-11-27T10:00:00.000Z",
+      createdBy: "p-mia",
+      role: "admin",
+      sentBy: "link",
+      expired: true,
     },
   ],
 };
+
+/** Usage by person (#402): Mia (you), Cy and Bo. */
+export const REVIEW_USAGE_BY_PERSON = [
+  { personId: "p-cy", inputTokens: 182_000, outputTokens: 41_000, costUsd: 1.92, runs: 38 },
+  { personId: "p-mia", inputTokens: 96_000, outputTokens: 22_500, costUsd: 0.84, runs: 21 },
+  { personId: "p-bo", inputTokens: 12_400, outputTokens: 3_100, costUsd: 0.11, runs: 4 },
+];
 
 export const REVIEW_INVITE: NewInvite = {
   invite: {
@@ -1780,7 +1799,23 @@ export const SCENES: readonly ReviewScene[] = [
     id: "settings-team",
     title: "Settings, Team",
     reference: null,
-    note: "Issue 286, our own design: the people and their roles, a new invite link, an open one, and Remove.",
+    note: "Issues 286 and 402, our own design: the team's name, people with roles and last activity, invites and the team's settings.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Team" },
+      { kind: "wait", selector: ".team-invites" },
+    ],
+    start: chatStart,
+    until: ".team-invites",
+  },
+  {
+    id: "settings-team-invite",
+    title: "Invite teammates",
+    reference: "24-invite.png",
+    note: "Issue 402: the reference's invite dialog, with a link instead of email, the role and how long it works.",
     onboarded: true,
     entries: [],
     steps: [
@@ -1788,10 +1823,29 @@ export const SCENES: readonly ReviewScene[] = [
       { kind: "wait", selector: ".settings-dialog" },
       { kind: "click", text: "Team" },
       { kind: "wait", selector: ".team-invite" },
-      { kind: "click", text: "Make an invite link" },
+      { kind: "click", text: "Invite people" },
+      { kind: "wait", selector: ".invite-dialog" },
+      { kind: "fill", selector: ".invite-dialog textarea", value: "ana@example.com, lou@example.com" },
     ],
     start: chatStart,
-    until: ".team-link",
+    until: ".invite-dialog",
+  },
+  {
+    id: "settings-usage-person",
+    title: "Settings, Usage by person",
+    reference: "23-settings-Usage.png",
+    note: "Issue 402: on a team, usage by bot or by person, like the reference's By source / By Bot switch; You stands out.",
+    onboarded: true,
+    entries: [],
+    steps: [
+      { kind: "settings" },
+      { kind: "wait", selector: ".settings-dialog" },
+      { kind: "click", text: "Usage" },
+      { kind: "wait", selector: ".usage-split" },
+      { kind: "press", selector: ".usage-split label:last-child input" },
+    ],
+    start: chatStart,
+    until: "[data-me]",
   },
   {
     id: "settings-skills",

@@ -1,31 +1,56 @@
-// Settings › Team (issue 286): the people on this gateway, their roles, invite links, and removing someone.
-import { useId, useState } from "react";
-import type { Account, NewInvite, Role } from "../../../contracts/src/index.ts";
+// Settings › Team (issues 286, 402): the team's name, the people with their roles and last activity, handing the team
+// over, the team's settings, and invites with their role and expiry.
+import { useEffect, useId, useState } from "react";
+import type { Account, PublicMailbox, TeamChange } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
+import { InviteDialog } from "../team/InviteDialog.tsx";
 import { initials, refreshTeam, useTeam } from "../team/team-state.ts";
-import { Section, Select } from "./controls.tsx";
+import {
+  canChangeRole,
+  canInvite,
+  canRemove,
+  canTransfer,
+  inviteLine,
+  inviteLink,
+  lastActiveLabel,
+  manages as managesTeam,
+} from "../team/team-view.ts";
+import { Row, Section, Select, Switch } from "./controls.tsx";
 import "./knowledge.css";
 import "./team.css";
 
-const ROLE_LABEL: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member" };
+const ROLE_LABEL: Record<Account["role"], string> = { owner: "Owner", admin: "Admin", member: "Member" };
 const ROLE_OPTIONS = [
   { value: "admin", label: "Admin" },
   { value: "member", label: "Member" },
 ] as const;
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export function TeamPage() {
   const team = useTeam();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [made, setMade] = useState<NewInvite>();
-  const [copied, setCopied] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [removing, setRemoving] = useState<Account>();
-  const linkId = useId();
+  const [handing, setHanding] = useState<Account>();
+  const [copied, setCopied] = useState<string>();
+  const [name, setName] = useState<string>();
+  const [mailboxes, setMailboxes] = useState<PublicMailbox[]>();
+  const nameId = useId();
+  const ids = useId();
+  const me = team?.me ?? undefined;
+  const owner = me?.role === "owner";
+
+  // The owner picks which of their mailboxes sends invites; only mailboxes that can send are offered.
+  useEffect(() => {
+    if (!owner) return;
+    call("listMailboxes")
+      .then(setMailboxes)
+      .catch((err: unknown) => console.warn("Couldn't list mailboxes:", err));
+  }, [owner]);
 
   const change = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
@@ -43,7 +68,6 @@ export function TeamPage() {
   };
 
   if (!team) return <p className="settings-note">Loading…</p>;
-  const me = team.me;
   if (!me) {
     return (
       <p className="settings-note connectors-intro">
@@ -52,35 +76,65 @@ export function TeamPage() {
       </p>
     );
   }
-  const manages = me.role === "owner" || me.role === "admin";
+  const admin = managesTeam(me);
+  const settings = team.settings;
+  const now = Date.now();
+  const update = (patch: TeamChange) => change(() => call("updateTeam", patch));
+  const saveName = () => {
+    const next = name?.trim();
+    if (next === undefined) return;
+    setName(undefined);
+    if (next && next !== team.name) void update({ name: next });
+  };
 
-  const invite = () =>
-    change(async () => {
-      setCopied(false);
-      setMade(await call("createInvite"));
-    });
-
-  const copy = async () => {
-    if (!made) return;
+  const copy = async (id: string, url: string) => {
     try {
-      await navigator.clipboard.writeText(made.url);
-      setCopied(true);
+      await navigator.clipboard.writeText(url);
+      setCopied(id);
     } catch (err) {
       setError(`Couldn't copy the link. Select it and copy it yourself. (${errorText(err)})`);
     }
   };
 
+  const senders = (mailboxes ?? []).filter((m) => m.canSend !== false);
+
   return (
     <>
       <p className="settings-note connectors-intro">
         Everyone here has their own sign-in, memory, vault and connected apps. Bots and their computers stay private
-        until their owner shares them.
+        until their owner shares them or adds them to the team.
       </p>
       {error && (
         <p className="settings-note" data-tone="error" role="alert">
           {error}
         </p>
       )}
+
+      <Section title="Team">
+        <Row label="Team name" htmlFor={admin ? nameId : undefined}>
+          {admin ? (
+            <input
+              id={nameId}
+              className="connector-input team-name-input"
+              value={name ?? team.name ?? ""}
+              maxLength={200}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={saveName}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape" && name !== undefined) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setName(undefined);
+                }
+              }}
+            />
+          ) : (
+            <span className="settings-value">{team.name ?? "Team"}</span>
+          )}
+        </Row>
+      </Section>
 
       <Section title="People">
         <ul className="connector-list" aria-label="People">
@@ -94,12 +148,14 @@ export function TeamPage() {
                   {p.name}
                   {p.id === me.id && <span className="team-you"> (you)</span>}
                 </span>
-                <span className="settings-description">Joined {day(p.createdAt)}</span>
+                <span className="settings-description">
+                  {p.id === me.id ? "Active now" : lastActiveLabel(p.lastActiveAt, now)}
+                </span>
               </span>
               <span className="knowledge-actions">
-                {me.role === "owner" && p.role !== "owner" ? (
+                {canChangeRole(me, p) ? (
                   <Select
-                    id={`role-${p.id}`}
+                    id={`${ids}-role-${p.id}`}
                     label={`${p.name}'s role`}
                     value={p.role === "admin" ? "admin" : "member"}
                     options={ROLE_OPTIONS}
@@ -109,7 +165,18 @@ export function TeamPage() {
                 ) : (
                   <span className="team-role">{ROLE_LABEL[p.role]}</span>
                 )}
-                {manages && p.role !== "owner" && p.id !== me.id && (me.role === "owner" || p.role === "member") && (
+                {canTransfer(me, p) && (
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={busy}
+                    aria-label={`Make ${p.name} the owner`}
+                    onClick={() => setHanding(p)}
+                  >
+                    Make owner
+                  </button>
+                )}
+                {canRemove(me, p) && (
                   <button
                     type="button"
                     className="button secondary small"
@@ -126,65 +193,134 @@ export function TeamPage() {
         </ul>
       </Section>
 
-      {manages && (
-        <Section title="Invite">
+      {canInvite(me, settings) && (
+        <Section title="Invites">
           <div className="team-invite">
             <p className="settings-description">
-              A link works once, for seven days. Send it to one person; they choose their name and password.
+              Invite by email, or make a link to send yourself. Each link works once, for the days you choose.
             </p>
-            {made ? (
-              <div className="team-link">
-                <label className="visually-hidden" htmlFor={linkId}>
-                  Invite link
-                </label>
-                <input
-                  id={linkId}
-                  className="connector-input team-link-input"
-                  readOnly
-                  value={made.url}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <button type="button" className="button primary small" onClick={() => void copy()}>
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
-            ) : null}
             <div className="knowledge-actions team-invite-actions">
-              <button type="button" className="button secondary small" disabled={busy} onClick={() => void invite()}>
-                {made ? "Make another link" : "Make an invite link"}
+              <button type="button" className="button primary small" onClick={() => setInviting(true)}>
+                Invite people
               </button>
             </div>
           </div>
           {team.invites.length > 0 && (
-            <ul className="connector-list team-invites" aria-label="Open invites">
-              {team.invites.map((i) => (
-                <li key={i.id} className="connector-row">
-                  <span className="connector-text">
-                    <span className="settings-label">Invite link</span>
-                    <span className="settings-description">
-                      Made {day(i.createdAt)}, works until {day(i.expiresAt)}
+            <ul className="connector-list team-invites" aria-label="Invites">
+              {team.invites.map((i) => {
+                const url = inviteLink(i.id);
+                return (
+                  <li key={i.id} className="connector-row" data-expired={i.expired || undefined}>
+                    <span className="connector-text">
+                      <span className="settings-label">{i.email ?? "Invite link"}</span>
+                      <span className="settings-description">{inviteLine(i)}</span>
                     </span>
-                  </span>
-                  <span className="knowledge-actions">
-                    <button
-                      type="button"
-                      className="button secondary small"
-                      disabled={busy}
-                      onClick={() =>
-                        void change(async () => {
-                          await call("revokeInvite", i.id);
-                          if (made?.invite.id === i.id) setMade(undefined);
-                        })
-                      }
-                    >
-                      Turn off
-                    </button>
-                  </span>
-                </li>
-              ))}
+                    <span className="knowledge-actions">
+                      {url && !i.expired && (
+                        <button
+                          type="button"
+                          className="button secondary small"
+                          aria-label={`Copy the link${i.email ? ` for ${i.email}` : ""}`}
+                          onClick={() => void copy(i.id, url)}
+                        >
+                          {copied === i.id ? "Copied" : "Copy link"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        disabled={busy}
+                        aria-label={`Revoke the invite${i.email ? ` for ${i.email}` : ""}`}
+                        onClick={() => void change(() => call("revokeInvite", i.id))}
+                      >
+                        {i.expired ? "Remove" : "Revoke"}
+                      </button>
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Section>
+      )}
+
+      {admin && settings && (
+        <Section title="Team settings">
+          <Row
+            label="Only admins invite"
+            description="When off, members can invite members too."
+            htmlFor={`${ids}-admins-invite`}
+          >
+            <Switch
+              id={`${ids}-admins-invite`}
+              checked={settings.invitesByAdminsOnly}
+              disabled={busy}
+              onChange={(on) => void update({ invitesByAdminsOnly: on })}
+            />
+          </Row>
+          <Row
+            label="Members edit team bots"
+            description="When off, a member's change to a team bot waits for its owner or an admin to approve it."
+            htmlFor={`${ids}-members-edit`}
+          >
+            <Switch
+              id={`${ids}-members-edit`}
+              checked={settings.membersEditTeamBots}
+              disabled={busy}
+              onChange={(on) => void update({ membersEditTeamBots: on })}
+            />
+          </Row>
+          {owner && (
+            <Row
+              label="Send invites from"
+              description={
+                senders.length
+                  ? "Invites by email go out from this mailbox. Without one, you get links to send yourself."
+                  : "Add a mailbox that can send in Settings › Mailboxes to email invites."
+              }
+              htmlFor={`${ids}-mailbox`}
+            >
+              <Select
+                id={`${ids}-mailbox`}
+                value={settings.inviteMailboxId ?? ""}
+                options={[
+                  { value: "", label: "Don't email (links only)" },
+                  ...senders.map((m) => ({ value: m.id, label: m.address })),
+                ]}
+                disabled={busy || mailboxes === undefined}
+                onChange={(v) => void update({ inviteMailboxId: v || null })}
+              />
+            </Row>
+          )}
+        </Section>
+      )}
+
+      {inviting && (
+        <InviteDialog
+          me={me}
+          name={team.name}
+          settings={settings}
+          onDone={() => void refreshTeam()}
+          onClose={() => setInviting(false)}
+        />
+      )}
+
+      {handing && (
+        <ConfirmDialog
+          title={`Make ${handing.name} the owner?`}
+          text={`${handing.name} will own the team and decide everyone's roles. You become an admin and keep your own bots and things. Only the new owner can hand it back.`}
+          confirmLabel="Make owner"
+          busyLabel="Handing over…"
+          danger
+          busy={busy}
+          error={error}
+          onConfirm={() =>
+            void change(() => call("transferOwnership", handing.id)).then((ok) => {
+              if (ok) setHanding(undefined);
+            })
+          }
+          onCancel={() => setHanding(undefined)}
+        />
       )}
 
       {removing && (

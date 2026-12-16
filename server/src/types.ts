@@ -1195,6 +1195,21 @@ export interface TeamState {
   invites: InviteSummary[];
 }
 
+/** `PUT /team` (#398): what the owner or an admin changes; the invite mailbox is the owner's alone. */
+export interface TeamChange {
+  name?: string;
+  invitesByAdminsOnly?: boolean;
+  membersEditTeamBots?: boolean;
+  inviteMailboxId?: string | null;
+}
+
+/** `POST /team/invites` (#398): addresses, or none for one link; the role and how many days it works. */
+export interface InviteRequest {
+  emails?: string[];
+  role?: Exclude<Role, "owner">;
+  expiresInDays?: number;
+}
+
 /** Settings › Team (#286): me (null in local mode), everyone, and open invites (for owners and admins). */
 export interface TeamView {
   me: Account | null;

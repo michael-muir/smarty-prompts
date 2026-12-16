@@ -350,3 +350,26 @@ test("ipc: a cancellable call's id is checked", async () => {
   assert.equal(isCallId("x".repeat(65)), false);
   assert.equal(isCallId(7), false);
 });
+
+test("team (#402): invites, the team's name and settings, and handing over are checked for shape", () => {
+  const ok = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "object", name);
+  const bad = (name: string, args: unknown[]) => assert.equal(typeof checkCall(name, args), "string", name);
+  ok("invite", [{}]);
+  ok("invite", [{ emails: ["ana@example.com"], role: "admin", expiresInDays: 30 }]);
+  bad("invite", [{ expiresInDays: 0 }]);
+  bad("invite", [{ expiresInDays: 31 }]);
+  bad("invite", [{ role: "owner" }]);
+  bad("invite", [{ emails: "ana@example.com" }]);
+  bad("invite", [{ emails: Array.from({ length: 21 }, (_, i) => `p${i}@example.com`) }]);
+  bad("invite", [{ token: "x" }]);
+  bad("invite", []);
+  ok("updateTeam", [{ name: "Mia's team" }]);
+  ok("updateTeam", [{ invitesByAdminsOnly: false, membersEditTeamBots: true, inviteMailboxId: null }]);
+  ok("updateTeam", [{ inviteMailboxId: "mb-work" }]);
+  bad("updateTeam", [{ membersEditTeamBots: "yes" }]);
+  bad("updateTeam", [{ owner: "x" }]);
+  bad("updateTeam", [{ name: "x".repeat(201) }]);
+  ok("transferOwnership", ["p-bo"]);
+  bad("transferOwnership", [""]);
+  bad("transferOwnership", []);
+});

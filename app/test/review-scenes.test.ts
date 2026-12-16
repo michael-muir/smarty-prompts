@@ -64,6 +64,8 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   "chat-bridged": null,
   "settings-memory": null,
   "settings-team": null,
+  "settings-team-invite": "24-invite.png",
+  "settings-usage-person": "23-settings-Usage.png",
   "settings-skills": "27-skills.png",
   "settings-apps": null,
   "connector-custom": null,

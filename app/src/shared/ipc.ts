@@ -17,7 +17,14 @@ import {
 import type { ScreenFrames, WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import type { AppSettings } from "../../../packages/contracts/src/settings.ts";
 import type { UpdateStatus } from "../../../packages/contracts/src/updates.ts";
-import type { ApprovalMode, MemoryChange, ModelRoles, SkillInput } from "../../../server/src/types.ts";
+import type {
+  ApprovalMode,
+  InviteRequest,
+  MemoryChange,
+  ModelRoles,
+  SkillInput,
+  TeamChange,
+} from "../../../server/src/types.ts";
 import {
   type ApprovalDecision,
   BRIDGE_KINDS,
@@ -437,6 +444,33 @@ function isSmtp(v: unknown): v is { smtpHost: string; smtpPort?: number } {
 }
 
 /** Same limits as the gateway's: 1 to 100 characters. */
+const isEmail = (v: unknown): boolean => isString(v) && v.length <= 254 && v.includes("@");
+
+/** At most 20 addresses (the gateway checks them); admin or member; 1 to 30 days. */
+function isInviteRequest(v: unknown): v is InviteRequest {
+  if (!isRecord(v) || !Object.keys(v).every((k) => k === "emails" || k === "role" || k === "expiresInDays"))
+    return false;
+  if (v.emails !== undefined && !(Array.isArray(v.emails) && v.emails.length <= 20 && v.emails.every(isEmail)))
+    return false;
+  if (v.role !== undefined && v.role !== "admin" && v.role !== "member") return false;
+  const days = v.expiresInDays;
+  return days === undefined || (Number.isInteger(days) && (days as number) >= 1 && (days as number) <= 30);
+}
+
+function isTeamChange(v: unknown): v is TeamChange {
+  if (!isRecord(v)) return false;
+  for (const [k, x] of Object.entries(v)) {
+    if (k === "name") {
+      if (!isString(x) || x.length > 200) return false;
+    } else if (k === "invitesByAdminsOnly" || k === "membersEditTeamBots") {
+      if (!isBoolean(x)) return false;
+    } else if (k === "inviteMailboxId") {
+      if (x !== null && !isId(x)) return false;
+    } else return false;
+  }
+  return true;
+}
+
 const isNonce = (v: unknown): v is string => isString(v) && v.length > 0 && v.length <= 100;
 const isCursor = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= -1;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -741,6 +775,9 @@ const ARGS: { [K in CallName]: (a: unknown[]) => a is Calls[K]["args"] } = {
   setBotMemory: (a): a is [string, boolean] => a.length === 2 && isId(a[0]) && isBoolean(a[1]),
   team: (a): a is [] => a.length === 0,
   createInvite: (a): a is [] => a.length === 0,
+  invite: (a): a is [InviteRequest] => a.length === 1 && isInviteRequest(a[0]),
+  updateTeam: (a): a is [TeamChange] => a.length === 1 && isTeamChange(a[0]),
+  transferOwnership: (a): a is [string] => a.length === 1 && isId(a[0]),
   revokeInvite: (a): a is [string] => a.length === 1 && isId(a[0]),
   removePerson: (a): a is [string] => a.length === 1 && isId(a[0]),
   setPersonRole: (a): a is [string, "admin" | "member"] =>
