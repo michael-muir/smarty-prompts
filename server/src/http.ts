@@ -1019,7 +1019,7 @@ async function handleBots(req: IncomingMessage, res: ServerResponse, d: Deps, r:
   if (parts[2] === "memory" && parts[3] === "promote" && parts.length === 4 && method === "POST") {
     // Whose facts these are: the proposer's when an approved proposal is applied (#400).
     const personId = r.replay?.by ?? (acl.person.kind === "person" ? acl.person.id : undefined);
-    return promoteMemories(req, res, d, bot, dataOwner(personId, d.auth?.ownerId()));
+    return promoteMemories(req, res, d, bot, dataOwner(personId, d.auth?.unrecordedOwnerId()));
   }
   if (parts[2] === "library") {
     if (!d.library) return send(res, 404, { error: "There's no Library here." });
