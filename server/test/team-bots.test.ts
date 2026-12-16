@@ -89,7 +89,8 @@ test("a bot added to the team is listed for everyone, with its owner, last activ
     // Only its owner adds it.
     assert.equal((await api(t, t.mia, "POST", `/bots/${echo.id}/team`, { keepSecrets: true })).status, 404);
     assert.equal((await api(t, t.bo, "POST", `/bots/${echo.id}/team`, {})).status, 400);
-    await api(t, t.bo, "POST", `/bots/${echo.id}/messages`, { text: "hello" });
+    // An entry, not a message: a run would outlive the test and write into its removed temp folder.
+    t.store.append(echo.id, { kind: "notice", text: "hello" });
     t.routines.create(echo.id, { name: "Daily", prompt: "check", schedule: "0 9 * * *" });
     const added = await api(t, t.bo, "POST", `/bots/${echo.id}/team`, { keepSecrets: true });
     assert.equal(added.status, 200);
