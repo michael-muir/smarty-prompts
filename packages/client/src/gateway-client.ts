@@ -708,6 +708,11 @@ export class GatewayClient {
     await this.request("DELETE", `/team/invites/${enc(id)}`);
   }
 
+  /** A fresh link for a pending invite (#412): only hashes are kept, so the old link stops working. */
+  inviteLink(id: string): Promise<NewInvite> {
+    return this.request("POST", `/team/invites/${enc(id)}/link`, {});
+  }
+
   async removePerson(id: string): Promise<void> {
     await this.request("DELETE", `/team/people/${enc(id)}`);
   }
@@ -716,8 +721,13 @@ export class GatewayClient {
     return this.request("PUT", `/team/people/${enc(id)}/role`, { role });
   }
 
-  /** Team bots (#399): the bot's owner adds it to the team, keeping its secrets or leaving them behind. */
-  addBotToTeam(botId: string, keepSecrets: boolean): Promise<PublicBot> {
+  /** A bot's secret names, never values (#412): for its owner, to pick which to keep. */
+  async botSecretNames(botId: string): Promise<string[]> {
+    return (await this.request<{ names: string[] }>("GET", `/bots/${enc(botId)}/secrets`)).names;
+  }
+
+  /** Team bots (#399): the bot's owner adds it to the team, keeping all, none or some of its secrets (#412). */
+  addBotToTeam(botId: string, keepSecrets: boolean | string[]): Promise<PublicBot> {
     return this.request("POST", `/bots/${enc(botId)}/team`, { keepSecrets });
   }
 

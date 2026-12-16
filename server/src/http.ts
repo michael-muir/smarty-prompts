@@ -32,7 +32,10 @@
 //   GET   /models/roles                  {roles, approvals}: the account's model roles (#165)
 //   PUT   /models/roles                  {roles? (null clears), approvals?} -> 200 {roles, approvals}; 400 with why
 //   DELETE /bots/:id                                    -> 204; 409 for the main bot or while it's running
-//   POST  /bots/:id/team                 {keepSecrets} -> the bot, now a team bot (#399); by its owner
+//   POST  /bots/:id/team                 {keepSecrets: boolean | names to keep} -> the bot, now a team bot (#399,
+//                                        #412); by its owner
+//   (a team bot's pinned and hidden are each person's own, #412: never a proposal)
+//   GET   /bots/:id/secrets              {names}: the bot's secret names, never values; its owner only (#412)
 //   GET   /bots/:id/proposals            a team bot's proposals (a member: their own)
 //   POST  /bots/:id/memory/promote       {factIds} -> {memories}: the person's facts become the team bot's (#400)
 //   GET   /bots/:id/memory?scope=team    {memories}: a team bot's team facts; its owner and admins only (#400)
@@ -175,7 +178,7 @@ import {
 } from "./auth/access.ts";
 import { SignInLimiter } from "./auth/limits.ts";
 import { hashPassword, passwordProblem, verifyPassword } from "./auth/passwords.ts";
-import { AuthError, type AuthStore, COOKIE_SESSION_MS } from "./auth/store.ts";
+import { AuthError, type AuthStore, type BotPrefs, COOKIE_SESSION_MS } from "./auth/store.ts";
 import type { BotRegistry } from "./bots.ts";
 import type { BridgeManager } from "./bridges/manager.ts";
 import { bridgeRoute } from "./bridges/routes.ts";
@@ -824,8 +827,12 @@ async function handleBots(req: IncomingMessage, res: ServerResponse, d: Deps, r:
   const { url, parts, method, who, authorId } = r;
   let acl = r.acl;
   const nope = () => send(res, 403, { error: "You don't have permission to change that." });
+  // Pinning and hiding a team bot are each person's own (#412): theirs, where they chose, over the bot's.
+  const me = acl.person.kind === "person" ? acl.person.id : undefined;
+  let prefs = me && d.auth ? d.auth.botPrefs(me) : undefined;
   const withSharing = (bot: Bot) => ({
     ...publicBot(bot),
+    ...(bot.team ? prefs?.get(bot.id) : undefined),
     ...(bot.team ? teamBotDetails(d, acl, bot) : {}),
     sharing: acl.sharing("bot", bot.id),
     computerSharing: acl.sharing("computer", bot.id, bot.id),
@@ -866,7 +873,30 @@ async function handleBots(req: IncomingMessage, res: ServerResponse, d: Deps, r:
     return addToTeam(req, res, d, acl, bot, withSharing);
   }
   if (parts[2] === "proposals") return handleProposals(req, res, d, r, bot);
+  if (parts[2] === "secrets" && parts.length === 3 && method === "GET") {
+    // Names, never values, and only for the bot's owner: the Add to team dialog picks which to keep (#412).
+    if (!acl.bot(bot.id, "admin")) return nope();
+    return send(res, 200, { names: bot.secretNames ?? [] });
+  }
   const sub = parts.slice(2).join("/");
+  if (bot.team && !r.replay && parts.length === 2 && method === "PATCH" && me && d.auth) {
+    // A person's pin or hide is theirs alone (#412), applied now; the rest goes on as an edit or a proposal.
+    const body = await readJson(req);
+    const own: BotPrefs = {};
+    for (const flag of ["pinned", "hidden"] as const) {
+      if (body[flag] === undefined) continue;
+      if (typeof body[flag] !== "boolean") return send(res, 400, { error: `${flag} must be true or false` });
+      own[flag] = body[flag];
+    }
+    if (own.hidden && bot.id === d.bots.mainId()) return send(res, 409, { error: "The main bot is always shown." });
+    const { pinned: _p, hidden: _h, ...rest } = body;
+    if (own.pinned !== undefined || own.hidden !== undefined) {
+      d.auth.setBotPrefs(me, bot.id, own);
+      prefs = d.auth.botPrefs(me);
+    }
+    if (!Object.keys(rest).length) return send(res, 200, withSharing(bot));
+    givenBodies.set(req, rest);
+  }
   if (bot.team && !r.replay && proposable(method, parts.slice(2))) {
     const direct = canEditDirectly(acl.person, bot, d.auth?.teamSettings().membersEditTeamBots === true);
     // A routine they can't see can't be changed or proposed on.
@@ -1296,7 +1326,10 @@ async function promoteMemories(
   }
 }
 
-/** POST /bots/:id/team {keepSecrets} (#399): the caller has checked that this person owns the bot. */
+/**
+ * POST /bots/:id/team {keepSecrets} (#399): true keeps every secret, false none, a list of names keeps those (#412).
+ * The caller has checked that this person owns the bot.
+ */
 async function addToTeam(
   req: IncomingMessage,
   res: ServerResponse,
@@ -1306,10 +1339,14 @@ async function addToTeam(
   view: (bot: Bot) => unknown,
 ): Promise<void> {
   const body = await readJson(req);
-  if (typeof body.keepSecrets !== "boolean") return send(res, 400, { error: "keepSecrets must be true or false" });
+  const keep = body.keepSecrets;
+  const names = Array.isArray(keep) && keep.every((n): n is string => typeof n === "string") ? keep : undefined;
+  if (typeof keep !== "boolean" && !names) {
+    return send(res, 400, { error: "keepSecrets must be true, false or a list of secret names" });
+  }
   const ownerId = acl.sharing("bot", bot.id).ownerId;
   try {
-    const next = d.gateway.makeTeamBot(bot.id, ownerId ?? undefined, body.keepSecrets);
+    const next = d.gateway.makeTeamBot(bot.id, ownerId ?? undefined, names ?? keep === true);
     // Everyone uses it and its computer; its owner keeps deciding who changes it.
     d.auth?.setOwnership("bot", bot.id, { ownerId, visibility: "team" });
     d.auth?.setOwnership("computer", bot.id, { ownerId, visibility: "team" });

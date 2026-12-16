@@ -36,6 +36,9 @@ test("team bot calls send what the gateway expects", async () => {
     },
   });
   await client.addBotToTeam("nova", false);
+  await client.addBotToTeam("nova", ["API_KEY"]);
+  await client.inviteLink("inv-1");
+  await client.botSecretNames("nova");
   await client.decideProposal("nova", "p1", "approve");
   await client.promoteMemories("nova", ["m1"]);
   await client.teamMemories("nova");
@@ -44,6 +47,9 @@ test("team bot calls send what the gateway expects", async () => {
     seen.map((s) => [s.method, s.url.replace("http://gateway.test", ""), s.body]),
     [
       ["POST", "/bots/nova/team", { keepSecrets: false }],
+      ["POST", "/bots/nova/team", { keepSecrets: ["API_KEY"] }],
+      ["POST", "/team/invites/inv-1/link", {}],
+      ["GET", "/bots/nova/secrets", undefined],
       ["POST", "/bots/nova/proposals/p1", { decision: "approve" }],
       ["POST", "/bots/nova/memory/promote", { factIds: ["m1"] }],
       ["GET", "/bots/nova/memory?scope=team", undefined],

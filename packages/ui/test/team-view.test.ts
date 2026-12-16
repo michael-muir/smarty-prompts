@@ -12,6 +12,7 @@ import {
   emailsProblem,
   inviteLine,
   inviteLink,
+  keepSecretsArg,
   lastActiveLabel,
   personUsageRows,
   rememberInvites,
@@ -114,4 +115,14 @@ test("usage by person (#402): named, You for me, someone who left otherwise", ()
       ["Someone who left", false, "?"],
     ],
   );
+});
+
+test("Add to team sends true when every secret is kept, else the names kept (#412)", () => {
+  const names = ["API_KEY", "DB_URL"];
+  assert.equal(keepSecretsArg(2, names, true, new Set(names)), true);
+  assert.deepEqual(keepSecretsArg(2, names, true, new Set(["DB_URL"])), ["DB_URL"]);
+  assert.deepEqual(keepSecretsArg(2, names, true, new Set()), []);
+  // Names unknown: the keep-all or keep-none choice.
+  assert.equal(keepSecretsArg(2, [], false, new Set()), false);
+  assert.equal(keepSecretsArg(0, [], false, new Set()), true);
 });

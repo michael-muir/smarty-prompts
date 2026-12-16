@@ -57,13 +57,26 @@ export async function teamRoute(
   }
   if (parts[1] !== "invites") return undefined;
   if (parts.length === 2 && method === "POST") return invite(d, body);
-  if (parts.length === 3 && method === "DELETE" && parts[2]) {
-    const creator = auth.inviteCreator(parts[2]);
-    if (!canManageTeam(person) && (me === undefined || creator !== me)) {
-      return fail(403, "Only owners and admins can revoke invites.");
-    }
-    if (!auth.revokeInvite(parts[2])) return fail(404, "No open invite with that id");
+  const id = parts[2];
+  // Revoking an invite and copying its link again (#412) are for whoever may revoke it.
+  const mayHandle = (verb: string): TeamReply | undefined =>
+    canManageTeam(person) || (me !== undefined && id !== undefined && auth.inviteCreator(id) === me)
+      ? undefined
+      : fail(403, `Only owners and admins can ${verb} invites.`);
+  if (parts.length === 3 && method === "DELETE" && id) {
+    const refused = mayHandle("revoke");
+    if (refused) return refused;
+    if (!auth.revokeInvite(id)) return fail(404, "No open invite with that id");
     return { status: 204, body: undefined };
+  }
+  if (parts.length === 4 && parts[3] === "link" && method === "POST" && id) {
+    const refused = mayHandle("copy links to");
+    if (refused) return refused;
+    // Only the token's hash is kept, so the link is a fresh token for the same invite; the old one stops working.
+    const made = auth.reissueInvite(id);
+    if (!made) return fail(404, "No open invite with that id");
+    const reply: NewInvite = { ...made, url: joinUrl(d.gateway, made.token) };
+    return { status: 200, body: reply };
   }
   return undefined;
 }

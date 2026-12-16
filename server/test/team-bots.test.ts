@@ -207,3 +207,55 @@ test("membersEditTeamBots lets members edit directly; the bot's owner always doe
     assert.equal((await api(t, t.bo, "PATCH", `/bots/${echo.id}`, { name: "Mine" })).status, 403);
   });
 });
+
+test("keepSecrets may name the secrets to keep; the others leave the bot's scope (#412)", async () => {
+  await withTeam(async (t) => {
+    t.bots.update("nova", { secretNames: ["API_KEY", "DB_URL", "TOKEN"] });
+    const names = await api(t, t.mia, "GET", "/bots/nova/secrets");
+    assert.deepEqual(await names.json(), { names: ["API_KEY", "DB_URL", "TOKEN"] });
+    for (const keepSecrets of ["API_KEY", [1], null]) {
+      assert.equal((await api(t, t.mia, "POST", "/bots/nova/team", { keepSecrets })).status, 400);
+    }
+    const res = await api(t, t.mia, "POST", "/bots/nova/team", { keepSecrets: ["DB_URL", "NOT_THERE"] });
+    assert.equal(res.status, 200);
+    assert.deepEqual(t.bots.get("nova")?.secretNames, ["DB_URL"]);
+    assert.equal(t.bots.get("nova")?.team, true);
+    assert.equal((await api(t, t.bo, "GET", "/bots/nova/secrets")).status, 403, "names are for its owner");
+  });
+});
+
+test("pinning and hiding a team bot are each person's own and never a proposal (#412)", async () => {
+  await withTeam(async (t) => {
+    const echo = (await (await api(t, t.mia, "POST", "/bots", { name: "Echo" })).json()) as PublicBot;
+    assert.equal((await api(t, t.mia, "POST", `/bots/${echo.id}/team`, { keepSecrets: true })).status, 200);
+    const seen = async (who: Signed) =>
+      ((await (await api(t, who, "GET", "/bots")).json()) as PublicBot[]).find((b) => b.id === echo.id);
+
+    // Only those fields: applied for Bo alone, no proposal.
+    const pin = await api(t, t.bo, "PATCH", `/bots/${echo.id}`, { pinned: true, hidden: true });
+    assert.equal(pin.status, 200);
+    assert.equal(((await pin.json()) as PublicBot).pinned, true);
+    assert.equal(t.proposals.list(echo.id).length, 0);
+    assert.equal((await seen(t.bo))?.pinned, true);
+    assert.equal((await seen(t.bo))?.hidden, true);
+    assert.notEqual((await seen(t.mia))?.pinned, true, "Mia's sidebar is unchanged");
+    assert.notEqual((await seen(t.mia))?.hidden, true);
+    assert.equal(t.bots.get(echo.id)?.pinned, undefined, "the bot itself is unchanged");
+    assert.equal((await api(t, t.bo, "PATCH", `/bots/${echo.id}`, { pinned: "yes" })).status, 400);
+
+    // Mixed: the preference applies, the rest is proposed.
+    const mixed = await api(t, t.bo, "PATCH", `/bots/${echo.id}`, { hidden: false, name: "Echo Two" });
+    assert.equal(mixed.status, 202);
+    const { proposal } = (await mixed.json()) as { proposal: Proposal };
+    assert.deepEqual(proposal.change.body, { name: "Echo Two" });
+    assert.equal((await seen(t.bo))?.hidden, false);
+    assert.equal((await seen(t.bo))?.pinned, true, "what's left out stays");
+
+    // The bot's owner edits directly; their pin is still theirs alone.
+    const own = await api(t, t.mia, "PATCH", `/bots/${echo.id}`, { pinned: true, name: "Echo Three" });
+    assert.equal(own.status, 200);
+    assert.equal(t.bots.get(echo.id)?.name, "Echo Three");
+    assert.equal(t.bots.get(echo.id)?.pinned, undefined);
+    assert.equal((await seen(t.mia))?.pinned, true);
+  });
+});

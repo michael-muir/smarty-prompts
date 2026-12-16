@@ -17,6 +17,7 @@ import {
   inviteLink,
   lastActiveLabel,
   manages as managesTeam,
+  rememberInvites,
 } from "../team/team-view.ts";
 import { Row, Section, Select, Switch } from "./controls.tsx";
 import "./knowledge.css";
@@ -88,12 +89,25 @@ export function TeamPage({ bots = [] }: { bots?: readonly PublicBot[] }) {
     if (next && next !== team.name) void update({ name: next });
   };
 
-  const copy = async (id: string, url: string) => {
+  const copy = async (id: string) => {
+    let url = inviteLink(id);
+    if (!url) {
+      // Only a hash is kept, so a fresh link is made for the same invite (#412); the old one stops working.
+      try {
+        const made = await call("inviteLink", id);
+        rememberInvites([made]);
+        url = made.url;
+      } catch (err) {
+        setError(`Couldn't make a link. (${errorText(err)})`);
+        return;
+      }
+    }
     try {
       await navigator.clipboard.writeText(url);
       setCopied(id);
     } catch (err) {
-      setError(`Couldn't copy the link. Select it and copy it yourself. (${errorText(err)})`);
+      setError(`Couldn't copy the link: ${url}`);
+      console.warn("Couldn't copy an invite link:", err);
     }
   };
 
@@ -238,7 +252,7 @@ export function TeamPage({ bots = [] }: { bots?: readonly PublicBot[] }) {
           {team.invites.length > 0 && (
             <ul className="connector-list team-invites" aria-label="Invites">
               {team.invites.map((i) => {
-                const url = inviteLink(i.id);
+                const known = inviteLink(i.id) !== undefined;
                 return (
                   <li key={i.id} className="connector-row" data-expired={i.expired || undefined}>
                     <span className="connector-text">
@@ -246,12 +260,13 @@ export function TeamPage({ bots = [] }: { bots?: readonly PublicBot[] }) {
                       <span className="settings-description">{inviteLine(i)}</span>
                     </span>
                     <span className="knowledge-actions">
-                      {url && !i.expired && (
+                      {!i.expired && (
                         <button
                           type="button"
                           className="button secondary small"
                           aria-label={`Copy the link${i.email ? ` for ${i.email}` : ""}`}
-                          onClick={() => void copy(i.id, url)}
+                          title={known ? undefined : "Makes a new link. The one sent before stops working."}
+                          onClick={() => void copy(i.id)}
                         >
                           {copied === i.id ? "Copied" : "Copy link"}
                         </button>
