@@ -93,8 +93,11 @@ export function canAdmin(p: Person, r: Sharing): boolean {
 
 export interface OwnershipLookup {
   ownership(kind: OwnedKind, id: string): Sharing | undefined;
-  /** The team owner's id, who owns everything with no stored owner (how existing data migrates). */
-  ownerId(): string | undefined;
+  /**
+   * Who owns everything with no stored owner (how existing data migrates): the team's first owner, who keeps it
+   * when they hand the team over (#398).
+   */
+  unrecordedOwnerId(): string | undefined;
 }
 
 export type Level = "see" | "edit" | "admin";
@@ -117,14 +120,14 @@ export class TeamAccess {
 
   /** Who owns what this person makes: their account, or the team's owner in local mode (null with no accounts). */
   ownerForNew(): string | null {
-    return this.person.kind === "person" ? this.person.id : (this.lookup?.ownerId() ?? null);
+    return this.person.kind === "person" ? this.person.id : (this.lookup?.unrecordedOwnerId() ?? null);
   }
 
   sharing(kind: OwnedKind, id: string, botId?: string): Sharing {
     const stored = this.lookup?.ownership(kind, id);
     if (stored) return stored;
     if (kind === "bot" || kind === "room" || botId === undefined) {
-      return { ownerId: this.lookup?.ownerId() ?? null, visibility: "private" };
+      return { ownerId: this.lookup?.unrecordedOwnerId() ?? null, visibility: "private" };
     }
     const bot = this.sharing("bot", botId);
     // A bot's library follows the bot unless an item says otherwise; its computer and routines start private.

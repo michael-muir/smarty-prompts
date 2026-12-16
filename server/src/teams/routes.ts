@@ -6,7 +6,7 @@ import { cantSend, type MailDeps } from "../mail/mailboxes.ts";
 import { type SendDeps, sendMessage, simpleHtml } from "../mail/send.ts";
 import { MailError } from "../mail/source.ts";
 import { INVITE_DAYS, type NewInvite, type TeamSettings, type TeamState } from "../types.ts";
-import { mailboxKey } from "./owner.ts";
+import { dataOwner, mailboxKey } from "./owner.ts";
 
 export interface TeamRouteDeps {
   auth: AuthStore;
@@ -83,7 +83,7 @@ function putTeam(d: TeamRouteDeps, body: Record<string, unknown>): TeamReply {
     if (body.inviteMailboxId === null) patch.inviteMailboxId = null;
     else {
       if (typeof body.inviteMailboxId !== "string") return fail(400, "inviteMailboxId must be a mailbox id or null");
-      const owner = person.kind === "person" ? { id: person.id, teamOwner: true } : undefined;
+      const owner = dataOwner(person.kind === "person" ? person.id : undefined, auth.unrecordedOwnerId());
       const mailbox = d.mail?.store.get(mailboxKey(owner), body.inviteMailboxId);
       if (!d.mail || !mailbox) return fail(400, "That mailbox isn't connected. Add it in Settings › Mailboxes first.");
       const why = cantSend(d.mail, mailbox);

@@ -124,6 +124,72 @@ test("team http: only the owner hands the team over, and the old owner becomes a
   });
 });
 
+test("team store: the old owner keeps what was theirs by rule; it passes on only if they leave", () => {
+  const auth = new AuthStore(":memory:");
+  try {
+    const mia = auth.createAccount("Mia", "h");
+    const bo = auth.joinWithInvite(auth.newInvite(mia.id).token, "Bo", "h");
+    const cy = auth.joinWithInvite(auth.newInvite(mia.id).token, "Cy", "h");
+    auth.setOwnership("bot", "null-owned", { ownerId: null, visibility: "private" });
+    auth.setTeamSettings({ inviteMailboxId: "mb1" });
+    assert.equal(auth.unrecordedOwnerId(), mia.id);
+    auth.transferOwnership(bo.id);
+    assert.equal(auth.unrecordedOwnerId(), mia.id, "Mia keeps it");
+    assert.equal(auth.ownership("bot", "null-owned")?.ownerId, mia.id, "recorded on ownerless rows");
+    assert.equal(auth.teamSettings().inviteMailboxId, null, "Mia's mailbox no longer sends invites");
+    auth.transferOwnership(cy.id);
+    assert.equal(auth.unrecordedOwnerId(), mia.id, "still Mia after a second hand-over");
+    auth.removePerson(mia.id);
+    assert.equal(auth.unrecordedOwnerId(), cy.id, "when Mia leaves, it's the owner's, as her other things are");
+  } finally {
+    auth.close();
+  }
+});
+
+test("team http: after a hand-over the old owner keeps their bots, mailboxes and data; the new owner gets none", async () => {
+  const store = new MailboxStore(":memory:", new MemorySecretStore());
+  store.insert(
+    {
+      id: "mb1",
+      ownerId: "owner",
+      kind: "imap",
+      address: "mia@example.com",
+      secretRef: "mailbox:mb1",
+      host: "imap.example.com",
+      createdAt: 0,
+    },
+    "app-password",
+  );
+  const mail: MailDeps = { store, tokens: async () => "t", hasConnector: () => false };
+  try {
+    await withTeamGateway(
+      async ({ base }) => {
+        const mia = await owner(base);
+        const bo = await member(base, mia, "Bo");
+        const bots = async (who: Signed) =>
+          ((await (await fetch(`${base}/api/v1/bots`, { headers: who.headers })).json()) as { id: string }[]).map(
+            (b) => b.id,
+          );
+        const mailboxes = async (who: Signed) =>
+          ((await (await fetch(`${base}/api/v1/mailboxes`, { headers: who.headers })).json()) as { id: string }[]).map(
+            (m) => m.id,
+          );
+        assert.ok((await bots(mia)).includes("nova"));
+        assert.deepEqual(await mailboxes(mia), ["mb1"]);
+        assert.equal((await fetch(`${base}/api/v1/team/owner`, post({ userId: bo.id }, mia.headers))).status, 200);
+        // Nova has no ownership row and mb1 sits under the "owner" key: both stay Mia's.
+        assert.ok((await bots(mia)).includes("nova"));
+        assert.ok(!(await bots(bo)).includes("nova"));
+        assert.deepEqual(await mailboxes(mia), ["mb1"]);
+        assert.deepEqual(await mailboxes(bo), []);
+      },
+      () => ({ mail }),
+    );
+  } finally {
+    store.close();
+  }
+});
+
 test("team http: invites by email are sent from the chosen mailbox, or come back as links", async () => {
   const sent: { opts: SmtpOptions; raw: string; to: string[] }[] = [];
   let refuse = false;

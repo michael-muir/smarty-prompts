@@ -10,7 +10,8 @@ export function teamInfo(auth: AuthStore): TeamInfo {
     return account ? new TeamAccess({ kind: "person", id: account.id, role: account.role }, auth) : undefined;
   };
   return {
-    ownerId: () => auth.ownerId(),
+    // Records with no person are the first owner's, even after they hand the team over (#398).
+    ownerId: () => auth.unrecordedOwnerId(),
     routineOwner: (routineId, botId) => accessOf(undefined)?.sharing("routine", routineId, botId).ownerId ?? undefined,
     // A removed person sees nothing.
     seesBot: (personId, botId) => accessOf(personId)?.bot(botId) ?? false,

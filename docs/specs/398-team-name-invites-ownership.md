@@ -59,12 +59,16 @@ handing the team to someone else, and team settings. The app's Team page is #402
 | Revoke | `team http: name, settings, roles on invites…`, existing team tests |
 | Invites by email sent from the team mailbox, else links | `team http: invites by email are sent…` |
 | Transfer ownership, owner only, old owner admin | `team http: only the owner hands the team over…` |
+| The old owner keeps their own things | `team store: the old owner keeps what was theirs by rule…`, `team http: after a hand-over the old owner keeps…` |
 | invitesByAdminsOnly (default true), membersEditTeamBots stored | `team store: name and settings…`, `team http: name, settings…` |
 
 ## Risks and open questions
 
-- Handing over ownership also hands over what belongs to "the team owner" by rule rather than by record: things
-  saved before teams (no person id) and the mailboxes, memories and connections stored under the owner key. The
-  old owner loses them to the new owner. Owner decision: accept, or stamp them with the old owner's id first.
-- The invite mailbox sends as the owner. If ownership moves, the setting still points at the old owner's mailbox
-  until someone changes it.
+- Decided by the owner: the old owner keeps their own things. Some are theirs only by rule (things saved before
+  teams with no person id, mailboxes, memories and connections under the "owner" key, bots and items with no
+  ownership row). `AuthStore.unrecordedOwnerId()` names who that rule points at; at the first hand-over it is
+  recorded as the old owner (team setting `unrecordedOwner`) and ownership rows with no owner are stamped with
+  them. Every place that applied the rule (`dataOwner` callers, `TeamAccess.sharing`, the mail connector check)
+  now asks `unrecordedOwnerId()`, so the new owner gets the role and none of the old owner's data. If the keeper
+  later leaves the team, their things pass to the owner, as a removed person's do.
+- The invite mailbox is the old owner's, so a hand-over clears `inviteMailboxId`.

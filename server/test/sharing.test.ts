@@ -31,7 +31,7 @@ test("access rules: see, edit and admin for private and shared things", () => {
 
 test("access rules: unstored things belong to the team's owner, private; a bot's parts need the bot", () => {
   const rows = new Map<string, Sharing>();
-  const lookup = { ownership: (k: string, id: string) => rows.get(`${k}:${id}`), ownerId: () => "mia" };
+  const lookup = { ownership: (k: string, id: string) => rows.get(`${k}:${id}`), unrecordedOwnerId: () => "mia" };
   const asBo = new TeamAccess(bo, lookup);
   assert.deepEqual(asBo.sharing("bot", "nova"), { ownerId: "mia", visibility: "private" });
   assert.equal(asBo.bot("nova"), false);

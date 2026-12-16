@@ -220,13 +220,33 @@ export class AuthStore {
     return { ...view, role };
   }
 
-  /** Hands the team to another person (#398); the old owner becomes an admin. Returns the new owner. */
+  /**
+   * Who owns what has no recorded owner: things saved before teams, mailboxes, memories and connections kept under
+   * the "owner" key, bots and other items with no ownership row. That's the team's first owner, recorded when they
+   * hand the team over so they keep it all (#398); until then, the owner.
+   */
+  unrecordedOwnerId(): string | undefined {
+    const kept = this.setting("unrecordedOwner");
+    if (typeof kept === "string" && this.account(kept)) return kept;
+    return this.ownerId();
+  }
+
+  /**
+   * Hands the team to another person (#398); the old owner becomes an admin and keeps their own things, including
+   * those they own only by being the owner (see unrecordedOwnerId). Returns the new owner.
+   */
   transferOwnership(toId: string): Account {
     const to = this.account(toId);
     if (!to) throw new AuthError("No such person.", 404);
     if (to.role === "owner") throw new AuthError("They already own the team.", 400);
+    const keeper = this.unrecordedOwnerId();
     this.db.exec("BEGIN");
     try {
+      if (keeper) this.putSetting("unrecordedOwner", keeper);
+      // Invites went out from the old owner's mailbox; the new owner picks their own.
+      this.putSetting("settings", { ...this.teamSettings(), inviteMailboxId: null });
+      // Ownership rows with no owner (null) are the same unrecorded things: name the keeper on them too.
+      if (keeper) this.db.prepare("UPDATE ownership SET owner_id = ? WHERE owner_id IS NULL").run(keeper);
       this.db.prepare("UPDATE accounts SET role = 'admin' WHERE role = 'owner'").run();
       this.db.prepare("UPDATE accounts SET role = 'owner' WHERE id = ?").run(toId);
       this.db.exec("COMMIT");
@@ -307,6 +327,9 @@ export class AuthStore {
       this.db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
       // What they owned passes to the team's owner, as it was shared or private, so nothing is lost or left open.
       this.db.prepare("UPDATE ownership SET owner_id = ? WHERE owner_id = ?").run(this.ownerId() ?? null, id);
+      // The unrecorded things pass on the same way when their keeper leaves.
+      if (this.setting("unrecordedOwner") === id)
+        this.db.prepare("DELETE FROM team_settings WHERE key = 'unrecordedOwner'").run();
       this.db.exec("COMMIT");
     } catch (err) {
       this.db.exec("ROLLBACK");

@@ -552,7 +552,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   // The computer the desktop app connects (#30) is its owner's.
   if (parts[0] === "local" && person.kind === "person" && person.role !== "owner") return nope();
   // Whose memory, vault and connected apps this request sees (#285), and who a message is from.
-  const owner = dataOwner(person.kind === "person" ? person.id : undefined, d.auth?.ownerId());
+  const owner = dataOwner(person.kind === "person" ? person.id : undefined, d.auth?.unrecordedOwnerId());
   const authorId = acl.ownerForNew() ?? undefined;
 
   if (parts[0] === "local") return handleLocal(req, res, d, url, parts, method);
@@ -2097,7 +2097,7 @@ const NOT_YOUR_MAILBOX = "That mailbox isn't connected. Add it in Settings › M
 /** Whether a mailbox is stored for the person `ownerId` (null: no team), so a routine of theirs may read it (#285). */
 function ownsMailbox(d: Deps, ownerId: string | null, mailboxId: string): boolean {
   if (!d.mail) return true; // the routine store says the mailbox isn't connected
-  const key = mailboxKey(dataOwner(ownerId ?? undefined, d.auth?.ownerId()));
+  const key = mailboxKey(dataOwner(ownerId ?? undefined, d.auth?.unrecordedOwnerId()));
   return d.mail.store.get(key, mailboxId) !== undefined;
 }
 
