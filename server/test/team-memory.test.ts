@@ -110,6 +110,34 @@ test("a member's promote is a proposal, applied as theirs when approved", async 
   });
 });
 
+test("the bot's owner and admins list, demote and delete team facts; a member is refused", async () => {
+  await withTeam(async (t) => {
+    await api(t, t.mia, "POST", "/bots/nova/team", { keepSecrets: true });
+    const a = t.memory.add("nova", "Fact A", undefined, {}, ownerOf(t, t.bo.id));
+    const b = t.memory.add("nova", "Fact B", undefined, {}, ownerOf(t, t.bo.id));
+    t.memory.promote("nova", [a.id, b.id]);
+    // A member can't list, demote or delete them.
+    assert.equal((await api(t, t.bo, "GET", "/bots/nova/memory?scope=team")).status, 403);
+    assert.equal((await api(t, t.bo, "POST", "/bots/nova/memory/demote", { factIds: [a.id] })).status, 403);
+    assert.equal((await api(t, t.bo, "DELETE", `/bots/nova/memory/${b.id}`)).status, 403);
+    const listed = (await (await api(t, t.mia, "GET", "/bots/nova/memory?scope=team")).json()) as {
+      memories: Memory[];
+    };
+    assert.deepEqual(new Set(listed.memories.map((m) => m.id)), new Set([a.id, b.id]));
+    // Demoted: back to Bo, personal; Mia's runs no longer see it.
+    const demoted = await api(t, t.mia, "POST", "/bots/nova/memory/demote", { factIds: [a.id] });
+    assert.equal(demoted.status, 200);
+    assert.equal(t.memory.get(a.id)?.scope, undefined);
+    assert.equal(t.memory.get(a.id)?.personId, t.bo.id);
+    assert.ok(!t.memory.visibleTo("nova", ownerOf(t, t.mia.id)).some((m) => m.id === a.id));
+    assert.equal((await api(t, t.mia, "POST", "/bots/nova/memory/demote", { factIds: [a.id] })).status, 404);
+    // Only team facts can be deleted here.
+    assert.equal((await api(t, t.mia, "DELETE", `/bots/nova/memory/${a.id}`)).status, 404);
+    assert.equal((await api(t, t.mia, "DELETE", `/bots/nova/memory/${b.id}`)).status, 204);
+    assert.equal(t.memory.get(b.id), undefined);
+  });
+});
+
 test("a team bot's routine is the team's, and runs as its owner", async () => {
   await withTeam(async (t) => {
     await api(t, t.mia, "POST", "/bots/nova/team", { keepSecrets: true });

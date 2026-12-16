@@ -12,7 +12,7 @@ run still acts for one person.
 - In: `scope` on memory facts, `POST /bots/:id/memory/promote`, team facts in every run's memory, `forTeam` on
   routines made on team bots.
 - Out: the app (#402). Settings › Memory keeps listing a person's own facts. A promoted fact stays listed for the
-  person who saved it. Demoting a team fact is left for later.
+  person who saved it.
 
 ## Design
 
@@ -26,6 +26,12 @@ the speaker's own facts.
 belongs to the person; anyone else's fact reads as missing (404). The bot's owner and the team's owner and admins
 promote directly. A member's request becomes a #399 proposal. When it's approved, it is applied as the proposer,
 so it is still the proposer's facts that are promoted.
+
+**Managing team facts** (owner decision). The bot's owner and the team's owner and admins can list a bot's team
+facts (`GET /bots/:id/memory?scope=team`), delete one (`DELETE /bots/:id/memory/:factId`), and move team facts
+back to personal (`POST /bots/:id/memory/demote {factIds}`). A demoted fact goes back to the person who saved it,
+and its `personId` never changed. A member is refused (403) rather than making a proposal, which is the simpler of
+the two. Members still see only their own facts in Settings › Memory.
 
 **Routines.** A routine created on a team bot gets `forTeam: true` and team visibility, so everyone sees it. Its
 maker owns it. Its runs belong to that owner as before (#285): they use the owner's memory, vault and connected
@@ -48,8 +54,9 @@ proposal belongs to the proposer.
 | A member's promote is proposed, then applied as theirs | "a member's promote is a proposal" |
 | Prompts include team facts for everyone, personal facts for the speaker | "team facts reach everyone; personal facts only their person" |
 | Routines on a team bot have forTeam; runs belong to the routine's owner | "a team bot's routine is the team's and runs as its owner" |
+| Owner/admins list, delete and demote team facts; members refused | "the bot's owner and admins list, demote and delete team facts; a member is refused" |
 
 ## Risks and open questions
 
-- Owner decision: a team fact stays in Settings › Memory only for the person who saved it. Other people meet it
-  only through the bot.
+- Owner decision: Settings › Memory lists a team fact only for the person who saved it; the bot's owner and admins
+  manage all team facts through the routes above.
