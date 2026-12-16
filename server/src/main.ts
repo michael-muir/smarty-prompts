@@ -346,7 +346,7 @@ const mail: MailDeps = {
   hasConnector: (id, ownerId) => {
     const c = connectorStore.get(id);
     if (ownerId === "owner")
-      return googleMail(id) || (c !== undefined && owns(dataOwner(undefined, auth.ownerId()), c.personId));
+      return googleMail(id) || (c !== undefined && owns(dataOwner(undefined, auth.unrecordedOwnerId()), c.personId));
     return c?.personId === ownerId;
   },
   // Whether a connection may send, for email bridge replies (#385, FR-MAIL-6).
@@ -364,7 +364,7 @@ const mail: MailDeps = {
 // Email triggers (#281): a watcher per mailbox in use starts the routines that name it. On a team (#285) a routine
 // runs as its owner and reads only that person's mailboxes; the routes check a new trigger's mailbox is the caller's.
 const team = teamInfo(auth);
-const mailboxesOf = (personId: string | undefined) => mailboxKey(dataOwner(personId, auth.ownerId()));
+const mailboxesOf = (personId: string | undefined) => mailboxKey(dataOwner(personId, auth.unrecordedOwnerId()));
 routines.useMailboxes((id) => mail.store.byId(id) !== undefined);
 gateway.useRoutines(routines, (personId) => mail.store.list(mailboxesOf(personId)));
 const emailWatcher = new EmailWatcher({

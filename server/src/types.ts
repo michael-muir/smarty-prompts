@@ -1106,6 +1106,8 @@ export interface Account {
   name: string;
   createdAt: string;
   role: Role;
+  /** When they last used the gateway (#398), at most a minute out of date; absent when never seen since. */
+  lastActiveAt?: string;
 }
 
 /** Who can use a bot, computer, routine, library item or group chat (#284): its owner only, or the whole team. */
@@ -1120,19 +1122,56 @@ export interface Sharing {
   visibility: Visibility;
 }
 
-/** An open invite link (#283); the token itself is shown once, when it's made. */
+/** A pending invite (#283, #398); the token itself is shown once, when it's made. */
 export interface InviteSummary {
   id: string;
   createdAt: string;
   expiresAt: string;
   createdBy: string | null;
+  /** The role the person joins with (#398). */
+  role: Exclude<Role, "owner">;
+  /** The address it was made for, when it was made for one (#398). */
+  email?: string;
+  /** How it went out: emailed by the gateway, or a link for the inviter to send. */
+  sentBy: "email" | "link";
+  /** Past its expiry: it can't be used, only revoked (#398). */
+  expired: boolean;
 }
+
+/** Invites last 1 to 30 days, 7 unless chosen (#398). */
+export const INVITE_DAYS = { min: 1, max: 30, default: 7 } as const;
 
 /** A new invite (#283): the link carries the token, shown this once. */
 export interface NewInvite {
   invite: InviteSummary;
   token: string;
   url: string;
+  /** For an invite by email that couldn't be sent: why, so the link can be sent another way (#398). */
+  sendError?: string;
+}
+
+/** `POST /team/invites` with `emails` (#398): one invite per address. Without emails it returns one NewInvite. */
+export interface NewInvites {
+  invites: NewInvite[];
+}
+
+/** Team-wide settings (#398), changed by the owner and admins. */
+export interface TeamSettings {
+  /** Only the owner and admins invite people (default true). Otherwise members may invite members. */
+  invitesByAdminsOnly: boolean;
+  /** Members change team bots directly instead of proposing changes (default false; #399). */
+  membersEditTeamBots: boolean;
+  /** The owner's mailbox that sends invites by email; none: invites by email come back as links. */
+  inviteMailboxId: string | null;
+}
+
+/** `GET /team` (#283, #398). */
+export interface TeamState {
+  name: string;
+  settings: TeamSettings;
+  people: Account[];
+  /** Pending and expired invites: all of them for owners and admins, otherwise the person's own. */
+  invites: InviteSummary[];
 }
 
 /** Settings › Team (#286): me (null in local mode), everyone, and open invites (for owners and admins). */
@@ -1140,6 +1179,9 @@ export interface TeamView {
   me: Account | null;
   people: Account[];
   invites: InviteSummary[];
+  /** The team's name and settings (#398). */
+  name?: string;
+  settings?: TeamSettings;
 }
 
 export interface DeviceSummary {

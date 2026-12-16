@@ -137,11 +137,29 @@ export const REVIEW_TEAM: TeamView = {
     { id: "p-cy", name: "Cy Twombly", role: "admin", createdAt: TEAM_AT },
     { id: "p-bo", name: "Bo Diddley", role: "member", createdAt: TEAM_AT },
   ],
-  invites: [{ id: "inv-1", createdAt: TEAM_AT, expiresAt: "2026-12-08T10:00:00.000Z", createdBy: "p-mia" }],
+  invites: [
+    {
+      id: "inv-1",
+      createdAt: TEAM_AT,
+      expiresAt: "2026-12-08T10:00:00.000Z",
+      createdBy: "p-mia",
+      role: "member",
+      sentBy: "link",
+      expired: false,
+    },
+  ],
 };
 
 export const REVIEW_INVITE: NewInvite = {
-  invite: { id: "inv-2", createdAt: TEAM_AT, expiresAt: "2026-12-08T10:00:00.000Z", createdBy: "p-mia" },
+  invite: {
+    id: "inv-2",
+    createdAt: TEAM_AT,
+    expiresAt: "2026-12-08T10:00:00.000Z",
+    createdBy: "p-mia",
+    role: "member",
+    sentBy: "link",
+    expired: false,
+  },
   token: "R".repeat(43),
   url: `https://bots.example.com/#join=${"R".repeat(43)}`,
 };

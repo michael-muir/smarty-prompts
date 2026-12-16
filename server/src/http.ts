@@ -216,6 +216,7 @@ import { botTasksRoute, streamTaskChanges } from "./tasks/routes.ts";
 import type { TaskStore } from "./tasks/store.ts";
 import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
 import { type DataOwner, dataOwner, mailboxKey, owns } from "./teams/owner.ts";
+import { teamRoute } from "./teams/routes.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
   type Account,
@@ -551,7 +552,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   // The computer the desktop app connects (#30) is its owner's.
   if (parts[0] === "local" && person.kind === "person" && person.role !== "owner") return nope();
   // Whose memory, vault and connected apps this request sees (#285), and who a message is from.
-  const owner = dataOwner(person.kind === "person" ? person.id : undefined, d.auth?.ownerId());
+  const owner = dataOwner(person.kind === "person" ? person.id : undefined, d.auth?.unrecordedOwnerId());
   const authorId = acl.ownerForNew() ?? undefined;
 
   if (parts[0] === "local") return handleLocal(req, res, d, url, parts, method);
@@ -1785,21 +1786,18 @@ async function handleAuth(
     const mine = person.kind === "person" ? person.id : undefined;
 
     if (parts[0] === "team") {
-      if (method === "GET" && path === "/team") {
-        const people = auth.people();
-        return send(res, 200, { people, invites: canManageTeam(person) ? auth.invites() : [] });
-      }
-      if (method === "POST" && path === "/team/invites") {
-        if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can invite people." });
-        const { invite, token } = auth.newInvite(mine);
-        const gateway = d.publicUrl ?? `http://${req.headers.host ?? "127.0.0.1"}`;
-        return send(res, 201, { invite, token, url: `${gateway}/#join=${token}` });
-      }
-      if (method === "DELETE" && parts[1] === "invites" && parts[2] && parts.length === 3) {
-        if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can revoke invites." });
-        if (!auth.revokeInvite(parts[2])) return send(res, 404, { error: "No open invite with that id" });
-        return send(res, 204, undefined);
-      }
+      // Name, settings, invites and ownership (#398).
+      const gone = new AbortController();
+      res.on("close", () => gone.abort());
+      const teamBody = method === "PUT" || method === "POST" ? await readJson(req) : {};
+      const gateway = d.publicUrl ?? `http://${req.headers.host ?? "127.0.0.1"}`;
+      const reply = await teamRoute(
+        { auth, person, gateway, mail: d.mail, signal: gone.signal },
+        method,
+        parts,
+        teamBody,
+      );
+      if (reply) return send(res, reply.status, reply.body);
       if (method === "DELETE" && parts[1] === "people" && parts[2] && parts.length === 3) {
         if (!canManageTeam(person)) return send(res, 403, { error: "Only owners and admins can remove people." });
         const target = auth.account(parts[2]);
@@ -1813,8 +1811,7 @@ async function handleAuth(
       }
       if (method === "PUT" && parts[1] === "people" && parts[2] && parts[3] === "role" && parts.length === 4) {
         if (!canChangeRoles(person)) return send(res, 403, { error: "Only the owner can change roles." });
-        const body = await readJson(req);
-        const role = ROLES.find((r) => r === body.role);
+        const role = ROLES.find((r) => r === teamBody.role);
         if (!role) return send(res, 400, { error: "role must be admin or member" });
         return send(res, 200, auth.setRole(parts[2], role));
       }
@@ -2103,7 +2100,7 @@ const NOT_YOUR_MAILBOX = "That mailbox isn't connected. Add it in Settings › M
 /** Whether a mailbox is stored for the person `ownerId` (null: no team), so a routine of theirs may read it (#285). */
 function ownsMailbox(d: Deps, ownerId: string | null, mailboxId: string): boolean {
   if (!d.mail) return true; // the routine store says the mailbox isn't connected
-  const key = mailboxKey(dataOwner(ownerId ?? undefined, d.auth?.ownerId()));
+  const key = mailboxKey(dataOwner(ownerId ?? undefined, d.auth?.unrecordedOwnerId()));
   return d.mail.store.get(key, mailboxId) !== undefined;
 }
 
