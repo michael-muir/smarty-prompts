@@ -83,6 +83,7 @@ import {
 } from "./secret-file.ts";
 import { BotSecrets, KeychainSecretStore } from "./secrets.ts";
 import { SkillStore } from "./skills/store.ts";
+import { startupTimer } from "./startup-timer.ts";
 import { TaskStore } from "./tasks/store.ts";
 import { teachModel } from "./teach/model.ts";
 import { storeSkillSaver } from "./teach/saver.ts";
@@ -95,6 +96,9 @@ import { localSpeech } from "./voice/local.ts";
 import { openAISpeech } from "./voice/openai.ts";
 import { VoiceSettingsStore } from "./voice/settings.ts";
 import { OPENAI_VOICE_SECRET, type SpeechProvider, type SpeechProviderId } from "./voice/types.ts";
+
+/** Each slow startup step's time since the gateway process began, for diagnosing a slow launch (#403). */
+const startup = startupTimer();
 
 // An installed app runs the gateway on its own Node (#46); nothing the gateway starts should inherit that switch.
 delete process.env.ELECTRON_RUN_AS_NODE;
@@ -149,6 +153,7 @@ const migrated = await workspaceStore.migrate(
   AbortSignal.timeout(30 * 60_000),
 );
 if (migrated.moved.length > 0) console.log(`Moved the files of ${migrated.moved.length} bot(s) to their new folder.`);
+startup.step("workspace migrate");
 const movesToConfirm = new Set(workspaceStore.pendingMoves().map((m) => m.botId));
 const store = new TranscriptStore(dataDir);
 // Keys and bot secrets: the OS keychain, or an encrypted file on a Linux machine without one (#118).
@@ -161,10 +166,12 @@ const secretBackend = chooseSecretBackend(
 const secretFile = secretBackend.backend === "file" ? new SecretFile(join(dataDir, "secrets")) : undefined;
 if (secretFile) console.log(`Keys and bot secrets: an encrypted file in the data folder (${secretBackend.why})`);
 const credentials = new Credentials(secretFile ? new FileKeyStore(secretFile) : new KeychainKeyStore());
+startup.step("secrets backend");
 
 // Each bot's computer: its own container when Docker or Podman is there and running, else a plain folder.
 const cli = new ContainerCli();
 const detected = process.env.BOT_COMPUTER === "folder" ? undefined : await cli.detect();
+startup.step("container detect");
 // Idle computers sleep (#29); never one a run is using. The gateway is made below, so isBusy asks it when it checks.
 const computerSettings = new ComputerSettingsStore(dataDir);
 // Gateway-wide switches (#369): whether runs a restart cut off carry on by themselves.
@@ -197,6 +204,7 @@ console.log(
 );
 const { providers, directory: modelDirectory } = providerSetup(dataDir, credentials);
 const modelLists = new ModelLists(providers);
+startup.step("providers");
 const secretStore = secretFile ? new FileSecretStore(secretFile) : new KeychainSecretStore();
 const botSecrets = new BotSecrets(secretStore);
 const gateway = new Gateway(bots, store, providers, computers, botSecrets);
@@ -552,6 +560,7 @@ if (!credentials.key("claude")) {
 
 // Localhost unless GATEWAY_HOST says otherwise, and then only with a token (checked above): agents run commands here.
 server.listen(port, host, () => {
+  startup.step("listen");
   const web = webDir ? `, web app: ${webDir}` : "";
   console.log(`SmartyPrompts gateway on http://${host}:${port} (data: ${dataDir}${web})`);
   // Started to outlive the app window (issue 161): say where this gateway is, so the next app start adopts it.

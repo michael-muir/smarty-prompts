@@ -22,6 +22,15 @@ export function offReason(packaged: boolean, env: NodeJS.ProcessEnv): OffReason 
   return env.SMARTY_NO_UPDATES === "1" ? "disabled" : "package";
 }
 
+/**
+ * electron-updater's `quitAndInstall(isSilent, isForceRunAfter)` for a downloaded update (#403). Windows runs the
+ * installer with its own progress window, so a long install over a large app isn't a silent wait; elsewhere the
+ * flag means nothing to the AppImage updater, which stays silent as before. Both reopen the app afterwards.
+ */
+export function installArgs(platform: NodeJS.Platform): { silent: boolean; runAfter: true } {
+  return { silent: platform !== "win32", runAfter: true };
+}
+
 /** How often an open app checks for a new release. */
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 

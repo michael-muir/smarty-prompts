@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { INDICATOR_TOKENS, indicatorHtml } from "../src/main/teach-pill.ts";
+import { UPDATING_TOKENS, updatingHtml } from "../src/main/updating-page.ts";
 import { WINDOW_BACKGROUND } from "../src/main/window-theme.ts";
 
 const css = readFileSync(new URL("../../packages/ui/src/theme/tokens.css", import.meta.url), "utf8");
@@ -155,6 +156,27 @@ test("light theme: a white bot turns black with white eyes, readable on every li
     false,
     "dark mode keeps the white bot white",
   );
+});
+
+test("the Updating window (#403) uses tokens.css's values in both themes and respects reduced motion", () => {
+  const value = (map: Map<string, string>, name: string) => map.get(name)?.split(" /*")[0]?.trim();
+  for (const [t, map] of [
+    [UPDATING_TOKENS.dark, dark],
+    [UPDATING_TOKENS.light, light],
+  ] as const) {
+    assert.equal(t.surface, value(map, "--color-surface"));
+    assert.equal(t.text, value(map, "--color-text"));
+    assert.equal(t.secondary, value(map, "--color-text-secondary"));
+    assert.equal(t.line, value(map, "--color-line"));
+    assert.equal(t.accent, value(map, "--color-accent"));
+  }
+  assert.equal(UPDATING_TOKENS.radius, value(dark, "--radius-md"));
+  const html = updatingHtml();
+  assert.match(html, /Updating SmartyPrompts…/);
+  assert.match(html, /role="progressbar"/);
+  assert.match(html, /prefers-reduced-motion:reduce/);
+  assert.match(html, /prefers-color-scheme:light/);
+  assert.match(html, /default-src 'none'/);
 });
 
 test("the teach recording pill (#261) uses tokens.css's dark values and respects reduced motion", () => {

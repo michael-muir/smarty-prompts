@@ -16,6 +16,7 @@ import {
 import type { GatewayClient } from "../../../packages/client/src/gateway-client.ts";
 import type { WhereChoice } from "../../../packages/contracts/src/platform.ts";
 import { GrantStore } from "../../../server/src/local/grants.ts";
+import { startupTimer } from "../../../server/src/startup-timer.ts";
 import { CHANNELS, type ConnectionInfo } from "../shared/ipc.ts";
 import { type GatewayHandle, startGateway } from "./gateway-process.ts";
 import { registerIpc } from "./ipc-main.ts";
@@ -105,6 +106,10 @@ const where = settings.get().gateway;
 /** Quitting from "Quit and stop bots": a background gateway stops too. */
 let stopBots = false;
 
+/** Each startup step's time since the app process began, for diagnosing a slow launch (#403). */
+const startupSteps = startupTimer();
+let rendererReady = false;
+
 async function launch(): Promise<GatewayHandle> {
   const base = { serverDir, node: runtime.node, env: runtime.env, signal: startup.signal };
   if (where.mode === "server") {
@@ -130,6 +135,7 @@ async function launch(): Promise<GatewayHandle> {
 
 const gateway: Promise<GatewayClient> = launch().then(
   (h) => {
+    startupSteps.step("gateway healthy");
     handle = h;
     connection = { ok: true, url: h.client.baseUrl, spawned: h.spawned };
     // A server's bots don't act on this computer until that has its own consent (issue 161).
@@ -391,6 +397,10 @@ registerIpc({
   where: { choose: chooseWhere },
   openExternal: (url) => shell.openExternal(url),
   onReady: (botCount) => {
+    if (!rendererReady) {
+      rendererReady = true;
+      startupSteps.step("first renderer ready");
+    }
     if (SMOKE) void exitSmoke(0, `smoke: ok ${botCount} bots`);
   },
   settings: {
@@ -408,6 +418,7 @@ registerIpc({
 
 app.whenReady().then(
   () => {
+    startupSteps.step("whenReady");
     applySettings();
     Menu.setApplicationMenu(buildMenu());
     updates = createUpdates({
@@ -418,6 +429,7 @@ app.whenReady().then(
       beforeInstall: stopGateway,
     });
     createWindow();
+    startupSteps.step("window created");
     if (SMOKE) {
       const failed = (fallback: string) =>
         void exitSmoke(1, `smoke: failed: ${connection?.ok === false ? connection.error : fallback}`);
