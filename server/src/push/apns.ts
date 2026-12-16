@@ -77,6 +77,7 @@ export function apnsSender(opts: ApnsOptions): PushSender {
         botId: payload.botId,
         ...(payload.entryId ? { entryId: payload.entryId } : {}),
         ...(payload.runId ? { runId: payload.runId } : {}),
+        ...(payload.proposalId ? { proposalId: payload.proposalId } : {}),
       });
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(SEND_TIMEOUT_MS)]);
       const session = connect(origin);

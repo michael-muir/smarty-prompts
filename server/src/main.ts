@@ -89,6 +89,7 @@ import { teachModel } from "./teach/model.ts";
 import { storeSkillSaver } from "./teach/saver.ts";
 import { teamInfo } from "./teams/info.ts";
 import { dataOwner, mailboxKey, owns } from "./teams/owner.ts";
+import { ProposalStore } from "./teams/proposals.ts";
 import { TranscriptStore } from "./transcript.ts";
 import type { Bot, ComputerStatus } from "./types.ts";
 import { VaultStore } from "./vault/store.ts";
@@ -234,18 +235,19 @@ gateway.useMemory(memory);
 const skills = new SkillStore(dataDir);
 gateway.useSkills(skills);
 // Push notifications (#177): ntfy/UnifiedPush by default; APNs and FCM only once their credentials are saved.
-gateway.usePush(
-  new PushNotifier(
-    auth,
-    [
-      ntfySender,
-      apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
-      fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
-    ],
-    // A device is told only about bots its person can see (#285). A device with no account is local mode.
-    (accountId, botId) => accountId === undefined || teamInfo(auth).seesBot(accountId, botId),
-  ),
+const push = new PushNotifier(
+  auth,
+  [
+    ntfySender,
+    apnsSender({ credentials: () => secretStore.get(APNS_SECRET) }),
+    fcmSender({ credentials: () => secretStore.get(FCM_SECRET) }),
+  ],
+  // A device is told only about bots its person can see (#285). A device with no account is local mode.
+  (accountId, botId) => accountId === undefined || teamInfo(auth).seesBot(accountId, botId),
 );
+gateway.usePush(push);
+// Members' proposed changes to team bots (#399), in gateway.db.
+const proposals = new ProposalStore(join(dataDir, "gateway.db"));
 // Account-level model roles and approval mode (#165).
 const modelRoles = new RolesStore(dataDir);
 gateway.useModelRoles(modelRoles);
@@ -541,6 +543,9 @@ const server = createHttpServer({
   token,
   ...(webDir ? { webDir } : {}),
   auth,
+  proposals,
+  // The proposer hears that their change to a team bot was decided (#399).
+  onProposalDecided: (p) => push.notify({ event: "proposal", botId: p.botId, proposalId: p.id }, p.by),
   pushSecrets: secretStore,
   voice,
   teach,

@@ -24,9 +24,9 @@ export class PushNotifier {
     this.reaches = reaches;
   }
 
-  /** Starts sending; returns at once. */
-  notify(payload: PushPayload): void {
-    const work = this.sendAll(payload).catch((err: unknown) => {
+  /** Starts sending; returns at once. With `accountId`, only that person's devices hear it (#399). */
+  notify(payload: PushPayload, accountId?: string): void {
+    const work = this.sendAll(payload, accountId).catch((err: unknown) => {
       console.error("push notification failed", err instanceof Error ? err.message : err);
     });
     this.inFlight.add(work);
@@ -38,7 +38,7 @@ export class PushNotifier {
     await Promise.all([...this.inFlight]);
   }
 
-  private async sendAll(payload: PushPayload): Promise<void> {
+  private async sendAll(payload: PushPayload, accountId: string | undefined): Promise<void> {
     let targets: ReturnType<PushRegistrations["pushTargets"]>;
     try {
       targets = this.registrations.pushTargets();
@@ -48,7 +48,9 @@ export class PushNotifier {
     }
     await Promise.all(
       targets
-        .filter((t) => this.reaches(t.accountId, payload.botId))
+        .filter(
+          (t) => (accountId === undefined || t.accountId === accountId) && this.reaches(t.accountId, payload.botId),
+        )
         .map(async (t) => {
           const sender = this.senders.get(t.kind);
           try {

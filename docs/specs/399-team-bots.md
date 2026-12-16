@@ -12,9 +12,9 @@ admins change it directly, and a member's change waits as a proposal until one o
 
 - In: `POST /bots/:id/team`, `team` and `ownerId` on a bot, team bot details in `GET /bots`, proposals in
   `gateway.db` (`server/src/teams/proposals.ts`), `GET /bots/:id/proposals`, `POST /bots/:id/proposals/:pid`,
-  the `membersEditTeamBots` setting (read through a small interface), a push to the proposer when decided.
-- Out: the app's screens (#402). The team settings storage and its route (#398): until it merges, the gateway reads
-  `membersEditTeamBots` through `Deps.teamSettings`, which defaults to false. Team memory and routines (#400).
+  the `membersEditTeamBots` setting (from the team settings, #398), a push to the proposer when decided.
+- Out: the app's screens (#402). The team settings storage and its route are #398's; `membersEditTeamBots` is read
+  from `AuthStore.teamSettings()` (default false). Team memory and routines (#400).
   A bot has no per-bot instructions or skills on the API today (skills are gateway-wide), so "instructions" and
   "skills" changes are covered by whatever bot-editing route exists: the gate is per route, below.
 
@@ -61,7 +61,7 @@ Either way the proposer's devices get a `proposal` push (ids only).
 - `GET /bots/:id/proposals` → all for the bot's owner and team owner/admins; a member's own otherwise.
 - `POST /bots/:id/proposals/:pid {decision: "approve" | "reject"}` → approve: the replayed route's answer;
   reject: `200 {proposal}`; 403 for a member; 409 when already decided.
-- `Deps.teamSettings?: () => {membersEditTeamBots: boolean}`, `Deps.proposals?`, `Deps.onProposalDecided?`.
+- `Deps.proposals?`, `Deps.onProposalDecided?`.
 - Push event `proposal` with `proposalId`, to the proposer's devices only.
 
 ## Test plan
@@ -80,4 +80,3 @@ Either way the proposer's devices get a `proposal` push (ids only).
 
 - Owner decision: the approval answers with the applied route's response rather than the proposal; the app (#402)
   re-reads the proposals list after deciding.
-- When #398 lands, wire its stored `membersEditTeamBots` into `Deps.teamSettings` in `main.ts`.

@@ -308,6 +308,10 @@ export interface Bot {
   approvals?: ApprovalMode;
   /** How this bot sounds and what it listens for in voice chat (#36). */
   voice?: BotVoice;
+  /** A team bot (#399): everyone on the team uses it; members' changes become proposals. */
+  team?: true;
+  /** Who added it to the team (#399): they, and the team's owner and admins, decide its proposals. */
+  ownerId?: string;
 }
 
 /** A bot's voice settings (#36): a voice id of the current speech provider, a speed (0.5 to 2), a language or auto. */
@@ -332,6 +336,10 @@ export type PublicBot = Omit<Bot, "sessionId" | "sessionProvider" | "sessionAt" 
   computerSharing?: Sharing;
   /** How many secrets it was given with request_secret (#308); absent when none. Never their names or values. */
   secretCount?: number;
+  /** A team bot's newest activity (#399), ms since the epoch; absent before its first message. */
+  lastActiveAt?: number;
+  /** A team bot's routines this person sees (#399). */
+  routines?: { id: string; name: string }[];
 };
 
 /** What a bot is doing right now, for the sidebar. Sent as a snapshot of every bot whenever one changes. */
@@ -1755,4 +1763,29 @@ export interface BridgeLimits {
   buttons?: number;
   /** The longest button label, in characters (#351). Absent: no limit. */
   buttonTitle?: number;
+}
+
+/** A proposal's state (#399): waiting, applied, or dropped. */
+export const PROPOSAL_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
+
+/** The change a proposal would make (#399): the bot route and body a direct edit would have sent. */
+export interface ProposalChange {
+  method: string;
+  /** The route after /bots/:id ("" for the bot itself, "routines/abc", "sandbox", "memory/promote"). */
+  path: string;
+  body: Record<string, unknown>;
+}
+
+/** A member's change to a team bot (#399), waiting for the bot's owner or an admin. */
+export interface Proposal {
+  id: string;
+  botId: string;
+  /** The proposer's account id. */
+  by: string;
+  change: ProposalChange;
+  createdAt: number;
+  status: ProposalStatus;
+  decidedBy?: string;
+  decidedAt?: number;
 }

@@ -91,6 +91,15 @@ export function canAdmin(p: Person, r: Sharing): boolean {
   return p.kind === "local" || r.ownerId === p.id;
 }
 
+/**
+ * Whether a person's change to a team bot is made at once (#399) rather than proposed: the bot's owner and the
+ * team's owner and admins always, members only when the team lets them (`membersEditTeamBots`).
+ */
+export function canEditDirectly(p: Person, bot: { ownerId?: string }, membersEditTeamBots: boolean): boolean {
+  if (p.kind === "local" || p.role === "owner" || p.role === "admin") return true;
+  return bot.ownerId === p.id || membersEditTeamBots;
+}
+
 export interface OwnershipLookup {
   ownership(kind: OwnedKind, id: string): Sharing | undefined;
   /**
@@ -112,15 +121,27 @@ const allows = (level: Level, p: Person, r: Sharing): boolean =>
 export class TeamAccess {
   readonly person: Person;
   private readonly lookup: OwnershipLookup | undefined;
+  /** Whose new things are, when not this person's: an approved proposal's are its proposer's (#399). */
+  private readonly maker: string | undefined;
 
-  constructor(person: Person, lookup: OwnershipLookup | undefined) {
+  constructor(person: Person, lookup: OwnershipLookup | undefined, maker?: string) {
     this.person = person;
     this.lookup = lookup;
+    this.maker = maker;
   }
 
   /** Who owns what this person makes: their account, or the team's owner in local mode (null with no accounts). */
   ownerForNew(): string | null {
+    if (this.maker !== undefined) return this.maker;
     return this.person.kind === "person" ? this.person.id : (this.lookup?.unrecordedOwnerId() ?? null);
+  }
+
+  /** The same view with admin rights, for a change to a team bot this person may make or approve (#399). */
+  asTeamBotEditor(maker?: string): TeamAccess {
+    const person: Person = this.person.kind === "person" ? { ...this.person, role: "admin" } : this.person;
+    // The team's owner keeps that role: some checks (connections) are for the owner alone.
+    const kept = this.person.kind === "person" && this.person.role === "owner" ? this.person : person;
+    return new TeamAccess(kept, this.lookup, maker);
   }
 
   sharing(kind: OwnedKind, id: string, botId?: string): Sharing {

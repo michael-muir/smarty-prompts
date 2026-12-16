@@ -1,6 +1,6 @@
 // Push notifications (#177): the payload (ids only), the sender contract, and small helpers the senders share.
 
-export const PUSH_EVENTS = ["approval", "question", "run_finished", "routine_result"] as const;
+export const PUSH_EVENTS = ["approval", "question", "run_finished", "routine_result", "proposal"] as const;
 export type PushEvent = (typeof PUSH_EVENTS)[number];
 
 /** Only ids: the app fetches what to show, so no content passes through a push service. */
@@ -9,6 +9,8 @@ export interface PushPayload {
   botId: string;
   entryId?: string;
   runId?: string;
+  /** A decided proposal on a team bot (#399). */
+  proposalId?: string;
 }
 
 export const PUSH_KINDS = ["ntfy", "apns", "fcm"] as const;

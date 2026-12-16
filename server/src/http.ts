@@ -32,6 +32,10 @@
 //   GET   /models/roles                  {roles, approvals}: the account's model roles (#165)
 //   PUT   /models/roles                  {roles? (null clears), approvals?} -> 200 {roles, approvals}; 400 with why
 //   DELETE /bots/:id                                    -> 204; 409 for the main bot or while it's running
+//   POST  /bots/:id/team                 {keepSecrets} -> the bot, now a team bot (#399); by its owner
+//   GET   /bots/:id/proposals            a team bot's proposals (a member: their own)
+//   POST  /bots/:id/proposals/:pid       {decision: "approve" | "reject"} -> approve: what the direct edit answers;
+//                                        reject: {proposal}. On a team bot, a member's edit answers 202 {proposal}
 //   GET   /bots/:id/transcript?since=N   entries changed after updatedSeq N
 //   GET   /bots/:id/events?since=N       Server-Sent Events: backlog, then live entries, in updatedSeq order;
 //                                        each event's id is its updatedSeq (Last-Event-ID resumes)
@@ -157,6 +161,7 @@ import { isApprovalMode, parseRoles, type RolesStore } from "./agent/roles-store
 import {
   canChangeGateway,
   canChangeRoles,
+  canEditDirectly,
   canManageTeam,
   decideAccess,
   isPublicRoute,
@@ -216,6 +221,7 @@ import { botTasksRoute, streamTaskChanges } from "./tasks/routes.ts";
 import type { TaskStore } from "./tasks/store.ts";
 import { MAX_TEACH_BODY, type TeachRouteDeps, teachRoute } from "./teach/routes.ts";
 import { type DataOwner, dataOwner, mailboxKey, owns } from "./teams/owner.ts";
+import type { ProposalStore } from "./teams/proposals.ts";
 import { teamRoute } from "./teams/routes.ts";
 import type { TranscriptStore } from "./transcript.ts";
 import {
@@ -240,6 +246,7 @@ import {
   type NewConnector,
   type OwnedKind,
   type PairingOffer,
+  type Proposal,
   type ProviderSummary,
   type PublicBot,
   type PublicRoom,
@@ -344,6 +351,10 @@ export interface HttpDeps {
   webDir?: string;
   /** Accounts, sessions, devices and pairing (#160). */
   auth?: AuthStore;
+  /** Members' proposed changes to team bots (#399). */
+  proposals?: ProposalStore;
+  /** Tells a proposer their proposal was decided (#399). */
+  onProposalDecided?: (proposal: Proposal) => void;
   /** Google and Microsoft, whose sign-ins come back to /oauth/callback here when publicUrl is set (#306). */
   oauthApps?: readonly Pick<OwnAppIntegrations, "owns" | "finishSignIn">[];
   /** Where people reach this gateway from other devices ("https://…"): its host is accepted, and pairing links use it. */
@@ -787,8 +798,31 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     );
   }
   if (parts[0] !== "bots") return send(res, 404, { error: "Not found" });
+  return handleBots(req, res, d, { url, parts, method, acl, who, authorId });
+}
+
+/** What a /bots request carries in from the router; `replay` is set while an approved proposal is applied (#399). */
+type BotRequest = {
+  url: URL;
+  parts: string[];
+  method: string;
+  acl: TeamAccess;
+  who: Who;
+  authorId: string | undefined;
+  replay?: Proposal;
+};
+
+/** A body read in advance: an approved proposal's, given to the route a direct edit uses (#399). */
+const givenBodies = new WeakMap<IncomingMessage, Record<string, unknown>>();
+
+/** The bot routes, /bots and /bots/:id/…. */
+async function handleBots(req: IncomingMessage, res: ServerResponse, d: Deps, r: BotRequest): Promise<void> {
+  const { url, parts, method, who, authorId } = r;
+  let acl = r.acl;
+  const nope = () => send(res, 403, { error: "You don't have permission to change that." });
   const withSharing = (bot: Bot) => ({
     ...publicBot(bot),
+    ...(bot.team ? teamBotDetails(d, acl, bot) : {}),
     sharing: acl.sharing("bot", bot.id),
     computerSharing: acl.sharing("computer", bot.id, bot.id),
   });
@@ -822,6 +856,27 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   // Someone else's private bot reads the same as no bot, on every route.
   const bot = found && acl.bot(found.id) ? found : undefined;
   if (!bot) return send(res, 404, { error: "Unknown bot" });
+  // Team bots (#399): adding one, its proposals, and the gate that turns a member's change into a proposal.
+  if (parts[2] === "team" && parts.length === 3 && method === "POST") {
+    if (!acl.bot(bot.id, "admin")) return send(res, 403, { error: "Only the bot's owner can add it to the team." });
+    return addToTeam(req, res, d, acl, bot, withSharing);
+  }
+  if (parts[2] === "proposals") return handleProposals(req, res, d, r, bot);
+  const sub = parts.slice(2).join("/");
+  if (bot.team && !r.replay && proposable(method, parts.slice(2))) {
+    const direct = canEditDirectly(acl.person, bot, d.auth?.teamSettings().membersEditTeamBots === true);
+    // A routine they can't see can't be changed or proposed on.
+    const routineId = parts[2] === "routines" ? parts[3] : undefined;
+    if (routineId && !acl.routine(routineId, bot.id)) return send(res, 404, { error: "Unknown routine" });
+    if (!direct) {
+      if (!d.proposals || acl.person.kind !== "person") return nope();
+      const body = await readJson(req);
+      const proposal = d.proposals.add(bot.id, acl.person.id, { method, path: sub, body });
+      return send(res, 202, { proposal });
+    }
+    // The bot's owner, or a member the team lets edit: as an admin of this bot, for this request.
+    acl = acl.asTeamBotEditor();
+  }
   const since = cursorFrom(url.searchParams.get("since"), req.headers["last-event-id"]);
   // Sharing (#284): PUT /bots/:id/sharing and /bots/:id/computer/sharing {visibility}, by the owner only.
   const sharingOf: OwnedKind | undefined =
@@ -838,7 +893,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
   const computerRoute = parts[2] === "sandbox" || parts[2] === "screen" || parts[2] === "computer";
   if (computerRoute && !acl.computer(bot.id)) return send(res, 404, { error: "This bot's computer isn't shared." });
   if (parts[2] === "sandbox" && parts.length === 3) {
-    if (method !== "GET" && !acl.computer(bot.id, "admin")) return nope();
+    // A team bot's computer is the team's (#399): its editors move it; elsewhere only the computer's owner.
+    if (method !== "GET" && !acl.computer(bot.id, bot.team ? "edit" : "admin")) return nope();
     return handleBotSandbox(req, res, d, bot.id, method);
   }
   // The screen gateway (#167): view and control capabilities, Take control and Hand back.
@@ -934,6 +990,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       d.auth?.dropOwnership("bot", bot.id);
       d.auth?.dropOwnership("computer", bot.id);
       d.auth?.dropOwnership("library", `${bot.id}/`, true);
+      d.proposals?.removeBot(bot.id);
       res.writeHead(204).end();
       return;
     } catch (err) {
@@ -1138,6 +1195,110 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
       return send(res, 404, { error: "Not found" });
     }
   }
+}
+
+/** Whether a bot route changes what a team bot is (#399), so a member's request becomes a proposal. */
+function proposable(method: string, sub: readonly string[]): boolean {
+  const [area, item] = sub;
+  if (sub.length === 0) return method === "PATCH";
+  if (area === "sandbox" && sub.length === 1) return method === "PUT";
+  if (area === "routines") {
+    return (sub.length === 1 && method === "POST") || (sub.length === 2 && (method === "PATCH" || method === "DELETE"));
+  }
+  return area === "memory" && item === "promote" && sub.length === 2 && method === "POST";
+}
+
+/** A team bot's details in the list (#399): when it was last used, and the routines this person sees on it. */
+function teamBotDetails(d: Deps, acl: TeamAccess, bot: Bot): Pick<PublicBot, "lastActiveAt" | "routines"> {
+  let last = 0;
+  for (const e of d.store.list(bot.id)) last = Math.max(last, e.createdAt);
+  const routines = (d.routines?.list(bot.id) ?? [])
+    .filter((r) => acl.routine(r.id, bot.id))
+    .map((r) => ({ id: r.id, name: r.name }));
+  return { ...(last ? { lastActiveAt: last } : {}), routines };
+}
+
+/** POST /bots/:id/team {keepSecrets} (#399): the caller has checked that this person owns the bot. */
+async function addToTeam(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  acl: TeamAccess,
+  bot: Bot,
+  view: (bot: Bot) => unknown,
+): Promise<void> {
+  const body = await readJson(req);
+  if (typeof body.keepSecrets !== "boolean") return send(res, 400, { error: "keepSecrets must be true or false" });
+  const ownerId = acl.sharing("bot", bot.id).ownerId;
+  try {
+    const next = d.gateway.makeTeamBot(bot.id, ownerId ?? undefined, body.keepSecrets);
+    // Everyone uses it and its computer; its owner keeps deciding who changes it.
+    d.auth?.setOwnership("bot", bot.id, { ownerId, visibility: "team" });
+    d.auth?.setOwnership("computer", bot.id, { ownerId, visibility: "team" });
+    return send(res, 200, view(next));
+  } catch (err) {
+    if (err instanceof BotBusyError) return send(res, 409, { error: err.message });
+    if (err instanceof SecretStoreUnavailableError) return send(res, 503, { error: err.message });
+    throw err;
+  }
+}
+
+/** GET /bots/:id/proposals and POST /bots/:id/proposals/:pid {decision} (#399). */
+async function handleProposals(
+  req: IncomingMessage,
+  res: ServerResponse,
+  d: Deps,
+  r: BotRequest,
+  bot: Bot,
+): Promise<void> {
+  const { parts, method, acl } = r;
+  const store = d.proposals;
+  if (!store) return send(res, 404, { error: "There are no proposals here." });
+  // The bot's owner and the team's owner and admins decide; a member sees their own.
+  const decides = canEditDirectly(acl.person, bot, false);
+  const person = acl.person;
+  if (parts.length === 3 && method === "GET") {
+    return send(
+      res,
+      200,
+      store.list(bot.id).filter((p) => decides || (person.kind === "person" && p.by === person.id)),
+    );
+  }
+  const pid = parts[3];
+  if (parts.length !== 4 || method !== "POST" || !pid) return send(res, 404, { error: "Not found" });
+  const proposal = store.get(pid);
+  if (!proposal || proposal.botId !== bot.id) return send(res, 404, { error: "There's no such proposal." });
+  if (!decides) return send(res, 403, { error: "Only the bot's owner or an admin can decide." });
+  const body = await readJson(req);
+  if (body.decision !== "approve" && body.decision !== "reject") {
+    return send(res, 400, { error: 'decision must be "approve" or "reject"' });
+  }
+  const by = acl.ownerForNew() ?? "local";
+  // Marked first, so two approvals at once can't both apply it.
+  const decided = store.decide(pid, body.decision === "approve" ? "approved" : "rejected", by);
+  if (!decided) return send(res, 409, { error: "That proposal was already decided." });
+  if (decided.status === "rejected") {
+    d.onProposalDecided?.(decided);
+    return send(res, 200, { proposal: decided });
+  }
+  // Applied through the route a direct edit uses, as an editor of this bot; anything new is the proposer's.
+  givenBodies.set(req, proposal.change.body);
+  const path = proposal.change.path ? proposal.change.path.split("/") : [];
+  try {
+    await handleBots(req, res, d, {
+      ...r,
+      parts: ["bots", bot.id, ...path],
+      method: proposal.change.method,
+      acl: acl.asTeamBotEditor(proposal.by),
+      replay: decided,
+    });
+  } catch (err) {
+    store.reopen(pid);
+    throw err;
+  }
+  // It no longer fits (the routine is gone, a name is taken): it waits, and the answer says why.
+  if (res.statusCode >= 400) store.reopen(pid);
+  else d.onProposalDecided?.(decided);
 }
 
 /**
@@ -1934,6 +2095,8 @@ function plainHeaders(req: IncomingMessage): Record<string, string> {
 }
 
 async function readJson(req: IncomingMessage, max = MAX_BODY): Promise<Record<string, unknown>> {
+  const given = givenBodies.get(req);
+  if (given) return given;
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
@@ -2003,7 +2166,8 @@ async function handleRoutines(
       return setSharing(req, res, d, acl, "routine", target.id, bot.id);
     }
     // Running a shared routine is using it; changing or removing it needs more.
-    const level = rest[1] === "run" ? "see" : method === "DELETE" ? "admin" : "edit";
+    // On a team bot (#399) the bot's editors may remove one: a member's removal is a proposal they approve.
+    const level = rest[1] === "run" ? "see" : method === "DELETE" && !bot.team ? "admin" : "edit";
     if (!acl.routine(target.id, bot.id, level)) return send(res, 403, { error: "You can't change this routine." });
     if (method === "DELETE" && rest.length === 1) d.auth?.dropOwnership("routine", target.id);
   }

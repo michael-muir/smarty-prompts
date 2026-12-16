@@ -93,6 +93,7 @@ export function fcmSender(opts: FcmOptions): PushSender {
       const data: Record<string, string> = { event: payload.event, botId: payload.botId };
       if (payload.entryId) data.entryId = payload.entryId;
       if (payload.runId) data.runId = payload.runId;
+      if (payload.proposalId) data.proposalId = payload.proposalId;
       const res = await fetch(`${origin}/v1/projects/${encodeURIComponent(c.projectId)}/messages:send`, {
         method: "POST",
         headers: { authorization: `Bearer ${access.value}`, "content-type": "application/json" },
