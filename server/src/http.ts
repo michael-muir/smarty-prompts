@@ -712,9 +712,12 @@ async function handle(req: IncomingMessage, res: ServerResponse, d: Deps): Promi
     if (!(USAGE_PERIODS as readonly number[]).includes(days))
       return send(res, 400, { error: "days must be 7, 30 or 90" });
     const bots = d.bots.list().filter((b) => acl.bot(b.id));
+    // Owners and admins see everyone's usage; a member sees only their own (#401).
+    const person = acl.person;
+    const onlyPerson = person.kind === "person" && person.role === "member" ? person.id : undefined;
     const summary = summarizeUsage(
       bots.flatMap((b) => d.store.list(b.id)),
-      { days, now: new Date() },
+      { days, now: new Date(), ownerId: d.auth?.ownerId(), ...(onlyPerson ? { onlyPerson } : {}) },
     );
     return send(res, 200, summary);
   }
