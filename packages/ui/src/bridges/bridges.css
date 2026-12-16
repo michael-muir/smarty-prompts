@@ -231,3 +231,10 @@
   font-size: var(--text-xs);
   font-weight: var(--font-weight-regular);
 }
+
+/* A picker in the add dialog fills the field, so a long mailbox name isn't cut off. */
+.bridge-dialog .connector-form-field .select,
+.bridge-dialog .connector-form-field .select select {
+  width: 100%;
+  max-width: none;
+}
