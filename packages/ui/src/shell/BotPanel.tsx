@@ -28,6 +28,7 @@ import { PANEL_TABS, type PanelTab, tabForKey } from "../library/panel-state.ts"
 import { platform } from "../platform.ts";
 import { BotRoutines } from "../routines/BotRoutines.tsx";
 import { secretsNote, shareConfirmText } from "../team/share-warning.ts";
+import { TeamBotSection } from "../team/TeamBotSection.tsx";
 import { personOf, useTeam } from "../team/team-state.ts";
 import { useVoice } from "../voice/use-voice.ts";
 import { VoiceCard } from "../voice/VoiceCard.tsx";
@@ -46,8 +47,11 @@ export function BotPanel({
   onAvatar,
   onChangeModel,
   onShare,
+  onBotChanged,
 }: {
   bot: PublicBot;
+  /** The bot as the gateway now has it, after it joined the team (issue 402). */
+  onBotChanged?: (bot: PublicBot) => void;
   /** Shares the bot or its computer with the team, or makes it private (issue 286); rejects with the gateway's words. */
   onShare?: (what: "bot" | "computer", shared: boolean) => Promise<void>;
   /** The bot is working; its routines are read again when that ends (it may have made one in chat). */
@@ -343,6 +347,7 @@ export function BotPanel({
           </PanelSection>
 
           {onShare && <SharingSection bot={bot} onShare={onShare} />}
+          {onShare && onBotChanged && <TeamBotSection bot={bot} onChanged={onBotChanged} Section={PanelSection} />}
 
           {voiceLanguages && (
             <PanelSection title="Voice chat">

@@ -6,6 +6,7 @@ import { call } from "../gateway.ts";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 import { Row, Section, Switch } from "./controls.tsx";
 import "./knowledge.css";
+import { isProposed, PROPOSED_TEXT } from "../team/proposal-view.ts";
 import { shownMemories } from "./knowledge.ts";
 
 const SHARED = "shared";
@@ -18,6 +19,7 @@ export function MemoryPage({ bots }: { bots: readonly PublicBot[] }) {
   const [editing, setEditing] = useState<string>();
   const [deleting, setDeleting] = useState<Memory>();
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string>();
   const reading = useRef(0);
 
   const refresh = useCallback(() => {
@@ -39,11 +41,18 @@ export function MemoryPage({ bots }: { bots: readonly PublicBot[] }) {
   /** Runs a change, then reads the list again; a failure shows above the list. */
   const change = async (work: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
+    setNote(undefined);
     try {
       await work();
       setError(undefined);
       return true;
     } catch (err) {
+      // A member's share with a team bot waits for review (issue 402): a note, not an error.
+      if (isProposed(err)) {
+        setError(undefined);
+        setNote(PROPOSED_TEXT);
+        return true;
+      }
       setError(errorText(err));
       return false;
     } finally {
@@ -71,6 +80,11 @@ export function MemoryPage({ bots }: { bots: readonly PublicBot[] }) {
       {error && (
         <p className="settings-note connectors-intro" data-tone="error" role="alert">
           {error}
+        </p>
+      )}
+      {note && (
+        <p className="settings-note connectors-intro" role="status">
+          {note}
         </p>
       )}
       <Section title="Remember things">
@@ -118,7 +132,10 @@ export function MemoryPage({ bots }: { bots: readonly PublicBot[] }) {
                 <li key={m.id} className="connector-row">
                   <span className="connector-text">
                     <span className="settings-label knowledge-text">{m.text}</span>
-                    <span className="settings-description">{owner(m.botId)}</span>
+                    <span className="settings-description">
+                      {owner(m.botId)}
+                      {m.scope === "team" && " · Team"}
+                    </span>
                   </span>
                   <span className="knowledge-actions">
                     <button
@@ -130,6 +147,17 @@ export function MemoryPage({ bots }: { bots: readonly PublicBot[] }) {
                     >
                       Edit
                     </button>
+                    {m.scope !== "team" && bots.some((b) => b.id === m.botId && b.team) && (
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        aria-label={`Share "${m.text}" with the team`}
+                        disabled={busy}
+                        onClick={() => void change(() => call("promoteMemories", m.botId, [m.id]))}
+                      >
+                        Share with team
+                      </button>
+                    )}
                     {m.botId !== SHARED && (
                       <button
                         type="button"

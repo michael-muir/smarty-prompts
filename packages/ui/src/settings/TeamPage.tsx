@@ -1,12 +1,13 @@
 // Settings › Team (issues 286, 402): the team's name, the people with their roles and last activity, handing the team
 // over, the team's settings, and invites with their role and expiry.
 import { useEffect, useId, useState } from "react";
-import type { Account, PublicMailbox, TeamChange } from "../../../contracts/src/index.ts";
+import type { Account, PublicBot, PublicMailbox, TeamChange } from "../../../contracts/src/index.ts";
 import "../connectors/connectors.css";
 import { call } from "../gateway.ts";
+import { Avatar } from "../shell/Avatar.tsx";
 import { ConfirmDialog } from "../shell/BotMenu.tsx";
 import { InviteDialog } from "../team/InviteDialog.tsx";
-import { initials, refreshTeam, useTeam } from "../team/team-state.ts";
+import { initials, personOf, refreshTeam, useTeam } from "../team/team-state.ts";
 import {
   canChangeRole,
   canInvite,
@@ -29,7 +30,7 @@ const ROLE_OPTIONS = [
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function TeamPage() {
+export function TeamPage({ bots = [] }: { bots?: readonly PublicBot[] }) {
   const team = useTeam();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -191,6 +192,35 @@ export function TeamPage() {
             </li>
           ))}
         </ul>
+      </Section>
+
+      <Section title="Team bots">
+        {bots.some((b) => b.team) ? (
+          <ul className="connector-list" aria-label="Team bots">
+            {bots
+              .filter((b) => b.team)
+              .map((b) => {
+                const owner = b.ownerId === me.id ? "you" : (personOf(team, b.ownerId)?.name ?? "someone");
+                const last = b.lastActiveAt
+                  ? lastActiveLabel(new Date(b.lastActiveAt).toISOString(), now)
+                  : "No chats yet";
+                const routines = b.routines?.length ? b.routines.map((r) => r.name).join(", ") : "no routines";
+                return (
+                  <li key={b.id} className="connector-row team-person">
+                    <Avatar avatar={b.avatar} size="small" />
+                    <span className="connector-text">
+                      <span className="settings-label">{b.name}</span>
+                      <span className="settings-description">
+                        Added by {owner} · {last} · {routines}
+                      </span>
+                    </span>
+                  </li>
+                );
+              })}
+          </ul>
+        ) : (
+          <p className="connector-empty">No team bots yet. A bot's owner adds it to the team from the bot's panel.</p>
+        )}
       </Section>
 
       {canInvite(me, settings) && (

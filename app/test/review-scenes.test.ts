@@ -23,6 +23,8 @@ const EXPECTED: Readonly<Record<string, string | null>> = {
   language: "34-language.png",
   panel: "30-panel-activity.png",
   "panel-tasks": null,
+  "panel-team-add": null,
+  "panel-team-bot": null,
   "panel-share-secrets": null,
   "panel-library": "31-panel-library.png",
   "page-viewer": null,
