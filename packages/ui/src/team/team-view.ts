@@ -68,7 +68,7 @@ export function inviteLine(i: InviteSummary, locale?: string): string {
 }
 
 // The gateway keeps only a hash of each invite's token. A link made in this session is copied as is; any other is
-// made afresh (#412), which stops the old one working. Kept for the app's life, not saved anywhere.
+// made afresh (issue 412), which stops the old one working. Kept for the app's life, not saved anywhere.
 const links = new Map<string, string>();
 
 export function rememberInvites(made: readonly NewInvite[]): void {
@@ -91,7 +91,7 @@ export function personUsageRows<T extends { personId: string }>(
   });
 }
 
-/** What Add to team sends (#412): the names kept when they're known, else keep-all or keep-none. */
+/** What Add to team sends (issue 412): the names kept when they're known, else keep-all or keep-none. */
 export function keepSecretsArg(
   count: number,
   names: readonly string[],

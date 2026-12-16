@@ -207,7 +207,7 @@ export function TeamBotSection({
   );
 }
 
-/** Adding a bot to the team: it says what changes, and asks which of the bot's secrets to keep (#412). */
+/** Adding a bot to the team: it says what changes, and asks which of the bot's secrets to keep (issue 412). */
 function AddToTeamDialog({
   bot,
   onDone,
@@ -227,7 +227,7 @@ function AddToTeamDialog({
   const [error, setError] = useState<string>();
   const secrets = bot.secretCount ?? 0;
 
-  // Names, never values (#412); without them the dialog falls back to keep all or none.
+  // Names, never values (issue 412); without them the dialog falls back to keep all or none.
   useEffect(() => {
     if (!(bot.secretCount ?? 0)) return;
     call("botSecretNames", bot.id)

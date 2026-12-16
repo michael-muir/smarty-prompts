@@ -92,7 +92,7 @@ export function TeamPage({ bots = [] }: { bots?: readonly PublicBot[] }) {
   const copy = async (id: string) => {
     let url = inviteLink(id);
     if (!url) {
-      // Only a hash is kept, so a fresh link is made for the same invite (#412); the old one stops working.
+      // Only a hash is kept, so a fresh link is made for the same invite (issue 412); the old one stops working.
       try {
         const made = await call("inviteLink", id);
         rememberInvites([made]);
