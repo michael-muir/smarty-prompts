@@ -27,6 +27,12 @@ test("team store: the first account is the owner; invites are single use, hashed
     now += INVITE_MS;
     assert.equal(auth.inviteOpen(third.token), false);
     assert.throws(() => auth.joinWithInvite(third.token, "Cy", "h"), /doesn't work/);
+    // An expired invite is listed as expired (#398) until it's 30 days past, then it drops off.
+    assert.deepEqual(
+      auth.invites().map((i) => [i.id, i.expired]),
+      [[third.invite.id, true]],
+    );
+    now += 30 * 24 * 60 * 60 * 1000;
     assert.deepEqual(auth.invites(), []);
   } finally {
     auth.close();

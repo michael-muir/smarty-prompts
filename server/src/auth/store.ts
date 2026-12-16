@@ -9,18 +9,25 @@ import {
   type Account,
   type DevicePlatform,
   type DeviceSummary,
+  INVITE_DAYS,
   type InviteSummary,
   type OwnedKind,
   ROLES,
   type Role,
   type Sharing,
+  type TeamSettings,
   VISIBILITIES,
 } from "../types.ts";
 import { hashToken, newPairingCode, newToken, normalizePairingCode } from "./tokens.ts";
 
 export const COOKIE_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 export const PAIRING_CODE_MS = 10 * 60 * 1000;
-export const INVITE_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const INVITE_MS = INVITE_DAYS.default * DAY_MS;
+/** An expired invite stays listed (as expired) this long, then drops off the list. */
+const EXPIRED_LISTED_MS = 30 * DAY_MS;
+export const DEFAULT_TEAM_NAME = "My team";
+const DEFAULT_SETTINGS: TeamSettings = { invitesByAdminsOnly: true, membersEditTeamBots: false, inviteMailboxId: null };
 /** last_seen_at moves at most this often, so every request isn't a write. */
 const SEEN_EVERY_MS = 60 * 1000;
 
@@ -105,6 +112,16 @@ const MIGRATIONS = [
      visibility TEXT NOT NULL,
      PRIMARY KEY (kind, id)
    );`,
+  // Team polish (#398): when each person was last active, invites with a role, an address and how they were sent,
+  // and the team's name and settings as JSON values by key.
+  `ALTER TABLE accounts ADD COLUMN last_active_at INTEGER;
+   ALTER TABLE invites ADD COLUMN role TEXT NOT NULL DEFAULT 'member';
+   ALTER TABLE invites ADD COLUMN email TEXT;
+   ALTER TABLE invites ADD COLUMN sent_by TEXT NOT NULL DEFAULT 'link';
+   CREATE TABLE team_settings (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );`,
 ];
 
 type Row = Record<string, unknown>;
@@ -179,7 +196,7 @@ export class AuthStore {
     this.db
       .prepare("INSERT INTO accounts (id, name, name_key, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, clean, clean.toLowerCase(), passwordHash, at, role);
-    return { id, name: clean, createdAt: iso(at), role };
+    return { id, name: clean, createdAt: iso(at), role, lastActiveAt: iso(at) };
   }
 
   /** Everyone on the team, oldest first. */
@@ -199,7 +216,77 @@ export class AuthStore {
     if (!person) throw new AuthError("No such person.", 404);
     if (person.role === "owner" || role === "owner") throw new AuthError("The owner's role can't change.", 400);
     this.db.prepare("UPDATE accounts SET role = ? WHERE id = ?").run(role, id);
-    return { id: person.id, name: person.name, createdAt: person.createdAt, role };
+    const { passwordHash: _, ...view } = person;
+    return { ...view, role };
+  }
+
+  /** Hands the team to another person (#398); the old owner becomes an admin. Returns the new owner. */
+  transferOwnership(toId: string): Account {
+    const to = this.account(toId);
+    if (!to) throw new AuthError("No such person.", 404);
+    if (to.role === "owner") throw new AuthError("They already own the team.", 400);
+    this.db.exec("BEGIN");
+    try {
+      this.db.prepare("UPDATE accounts SET role = 'admin' WHERE role = 'owner'").run();
+      this.db.prepare("UPDATE accounts SET role = 'owner' WHERE id = ?").run(toId);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+    const { passwordHash: _, ...view } = to;
+    return { ...view, role: "owner" };
+  }
+
+  // Team name and settings (#398)
+
+  private setting(key: string): unknown {
+    const row = this.db.prepare("SELECT value FROM team_settings WHERE key = ?").get(key) as Row | undefined;
+    if (!row) return undefined;
+    try {
+      return JSON.parse(str(row.value));
+    } catch (err) {
+      console.warn(`Team setting ${key} couldn't be read; using the default (${(err as Error).message}).`);
+      return undefined;
+    }
+  }
+
+  private putSetting(key: string, value: unknown): void {
+    this.db
+      .prepare(
+        "INSERT INTO team_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
+      .run(key, JSON.stringify(value));
+  }
+
+  teamName(): string {
+    const name = this.setting("name");
+    return typeof name === "string" && name ? name : DEFAULT_TEAM_NAME;
+  }
+
+  setTeamName(name: string): string {
+    const clean = name.trim();
+    if (!clean || clean.length > 60) throw new AuthError("Use a team name of 1 to 60 characters.", 400);
+    this.putSetting("name", clean);
+    return clean;
+  }
+
+  teamSettings(): TeamSettings {
+    const v = this.setting("settings");
+    const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+    return {
+      invitesByAdminsOnly:
+        typeof o.invitesByAdminsOnly === "boolean" ? o.invitesByAdminsOnly : DEFAULT_SETTINGS.invitesByAdminsOnly,
+      membersEditTeamBots:
+        typeof o.membersEditTeamBots === "boolean" ? o.membersEditTeamBots : DEFAULT_SETTINGS.membersEditTeamBots,
+      inviteMailboxId: typeof o.inviteMailboxId === "string" ? o.inviteMailboxId : null,
+    };
+  }
+
+  setTeamSettings(patch: Partial<TeamSettings>): TeamSettings {
+    const next = { ...this.teamSettings(), ...patch };
+    this.putSetting("settings", next);
+    return next;
   }
 
   /** Removes a person with their sessions and devices; returns the ended session ids. The owner can't be removed. */
@@ -258,31 +345,75 @@ export class AuthStore {
 
   // Invites (#283)
 
-  /** A single-use invite link token, good for seven days. Only its hash is kept. */
-  newInvite(createdBy: string | undefined): { invite: InviteSummary; token: string } {
+  /**
+   * A single-use invite token (#283), good for `days` days (#398: 1 to 30, default 7), for a role and optionally an
+   * address. Only its hash is kept.
+   */
+  newInvite(
+    createdBy: string | undefined,
+    opts: { role?: InviteSummary["role"]; email?: string; days?: number } = {},
+  ): { invite: InviteSummary; token: string } {
+    const days = opts.days ?? INVITE_DAYS.default;
+    if (!Number.isInteger(days) || days < INVITE_DAYS.min || days > INVITE_DAYS.max) {
+      throw new AuthError(`Invites last ${INVITE_DAYS.min} to ${INVITE_DAYS.max} days.`, 400);
+    }
+    const role = opts.role ?? "member";
     const at = this.now();
     const id = randomUUID();
     const token = newToken();
-    const expiresAt = at + INVITE_MS;
+    const expiresAt = at + days * DAY_MS;
     this.db
-      .prepare("INSERT INTO invites (id, token_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-      .run(id, hashToken(token), createdBy ?? null, at, expiresAt);
-    return { invite: { id, createdAt: iso(at), expiresAt: iso(expiresAt), createdBy: createdBy ?? null }, token };
+      .prepare(
+        `INSERT INTO invites (id, token_hash, created_by, created_at, expires_at, role, email, sent_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'link')`,
+      )
+      .run(id, hashToken(token), createdBy ?? null, at, expiresAt, role, opts.email ?? null);
+    const invite: InviteSummary = {
+      id,
+      createdAt: iso(at),
+      expiresAt: iso(expiresAt),
+      createdBy: createdBy ?? null,
+      role,
+      ...(opts.email ? { email: opts.email } : {}),
+      sentBy: "link",
+      expired: false,
+    };
+    return { invite, token };
   }
 
-  /** Invites still open: not used, revoked or expired. */
-  invites(): InviteSummary[] {
+  /** Notes that the gateway emailed an invite (#398). */
+  markInviteEmailed(id: string): void {
+    this.db.prepare("UPDATE invites SET sent_by = 'email' WHERE id = ?").run(id);
+  }
+
+  /**
+   * Invites not used or revoked: pending ones, and ones that expired in the last 30 days (marked expired, #398).
+   * `createdBy` limits them to one person's.
+   */
+  invites(createdBy?: string): InviteSummary[] {
+    const at = this.now();
     const rows = this.db
       .prepare(
-        "SELECT * FROM invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ? ORDER BY created_at",
+        `SELECT * FROM invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+         AND (? IS NULL OR created_by = ?) ORDER BY created_at, rowid`,
       )
-      .all(this.now()) as Row[];
+      .all(at - EXPIRED_LISTED_MS, createdBy ?? null, createdBy ?? null) as Row[];
     return rows.map((r) => ({
       id: str(r.id),
       createdAt: iso(num(r.created_at)),
       expiresAt: iso(num(r.expires_at)),
       createdBy: optStr(r.created_by) ?? null,
+      role: r.role === "admin" ? "admin" : "member",
+      ...(typeof r.email === "string" ? { email: r.email } : {}),
+      sentBy: r.sent_by === "email" ? "email" : "link",
+      expired: num(r.expires_at) <= at,
     }));
+  }
+
+  /** Who made an invite that's still listed, or undefined. */
+  inviteCreator(id: string): string | null | undefined {
+    const row = this.db.prepare("SELECT created_by FROM invites WHERE id = ?").get(id) as Row | undefined;
+    return row ? (optStr(row.created_by) ?? null) : undefined;
   }
 
   /** Revokes an open invite; false when there's no such open invite. */
@@ -309,7 +440,7 @@ export class AuthStore {
       if (!row || row.used_at !== null || row.revoked_at !== null || num(row.expires_at) <= at) {
         throw new AuthError("This invite link doesn't work any more. Ask for a new one.", 400);
       }
-      const account = this.insertAccount(name, passwordHash, "member");
+      const account = this.insertAccount(name, passwordHash, row.role === "admin" ? "admin" : "member");
       this.db.prepare("UPDATE invites SET used_at = ?, used_by = ? WHERE token_hash = ?").run(at, account.id, hash);
       this.db.exec("COMMIT");
       return account;
@@ -376,6 +507,7 @@ export class AuthStore {
     const id = randomUUID();
     const token = newToken();
     const at = this.now();
+    if (accountId) this.db.prepare("UPDATE accounts SET last_active_at = ? WHERE id = ?").run(at, accountId);
     this.db
       .prepare(
         `INSERT INTO sessions (id, account_id, token_hash, kind, device_id, created_at, last_seen_at, expires_at)
@@ -400,6 +532,11 @@ export class AuthStore {
       this.db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(at, str(row.id));
       if (row.device_id)
         this.db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").run(at, str(row.device_id));
+      // A person's last activity (#398), moved by any of their sessions, still at most once a minute.
+      if (row.account_id)
+        this.db
+          .prepare("UPDATE accounts SET last_active_at = ? WHERE id = ? AND COALESCE(last_active_at, 0) <= ?")
+          .run(at, str(row.account_id), at - SEEN_EVERY_MS);
     }
     return {
       id: str(row.id),
@@ -517,5 +654,12 @@ export class AuthStore {
 
 function toAccount(row: Row): Account {
   const role = ROLES.find((r) => r === row.role) ?? "member";
-  return { id: str(row.id), name: str(row.name), createdAt: iso(num(row.created_at)), role };
+  const active = row.last_active_at === null || row.last_active_at === undefined ? undefined : num(row.last_active_at);
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    createdAt: iso(num(row.created_at)),
+    role,
+    ...(active === undefined ? {} : { lastActiveAt: iso(active) }),
+  };
 }

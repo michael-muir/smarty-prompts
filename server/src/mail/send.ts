@@ -1,5 +1,5 @@
-// Sending an email bridge's replies (#385), one way per mailbox kind: SMTP through nodemailer for IMAP mailboxes,
-// Gmail's users.messages.send in the thread, and Graph's reply to the message. No error holds a password or token.
+// Sending an email bridge's replies (#385) and team invites (#398), one way per mailbox kind: SMTP through nodemailer
+// for IMAP mailboxes, Gmail's users.messages.send, and Graph's reply or sendMail. No error holds a password or token.
 import { randomUUID } from "node:crypto";
 import type { ConnectionOptions } from "node:tls";
 import { createTransport } from "nodemailer";
@@ -132,23 +132,7 @@ export async function sendReply(
   if (signal.aborted) throw abortError(signal);
   const messageId = newMessageId(reply.from);
   if (m.kind === "imap") {
-    const password = d.store.password(m);
-    if (password === undefined || !m.smtpHost) {
-      throw new MailError("signin", "The mailbox can't send: add its SMTP server and app password again.");
-    }
-    const port = m.smtpPort ?? SMTPS_PORT;
-    const opts: SmtpOptions = {
-      host: m.smtpHost,
-      port,
-      secure: port === SMTPS_PORT,
-      // STARTTLS is required on any other port: a server without it is refused, never used in the clear.
-      requireTLS: true,
-      auth: { user: m.username ?? m.address, pass: password },
-      ...(d.smtpTls ? { tls: d.smtpTls } : {}),
-      connectionTimeout: TIMEOUT_MS,
-      greetingTimeout: TIMEOUT_MS,
-      socketTimeout: TIMEOUT_MS,
-    };
+    const opts = smtpOptions(d, m);
     const raw = await buildMessage(reply, messageId);
     await (d.smtp ?? smtpSend)(opts, raw, { from: m.address, to: [reply.to] }, signal);
     return { messageId };
@@ -227,6 +211,69 @@ async function post(
     throw new MailError("signin", "The account didn't allow sending. Reconnect it to allow sending.");
   }
   throw new MailError(res.status >= 500 || res.status === 429 ? "unreachable" : "other", "The reply couldn't be sent.");
+}
+
+/** An IMAP mailbox's SMTP options; throws MailError("signin") when its server or password is missing. */
+function smtpOptions(d: MailDeps & SendDeps, m: Mailbox): SmtpOptions {
+  const password = d.store.password(m);
+  if (password === undefined || !m.smtpHost) {
+    throw new MailError("signin", "The mailbox can't send: add its SMTP server and app password again.");
+  }
+  const port = m.smtpPort ?? SMTPS_PORT;
+  return {
+    host: m.smtpHost,
+    port,
+    secure: port === SMTPS_PORT,
+    // STARTTLS is required on any other port: a server without it is refused, never used in the clear.
+    requireTLS: true,
+    auth: { user: m.username ?? m.address, pass: password },
+    ...(d.smtpTls ? { tls: d.smtpTls } : {}),
+    connectionTimeout: TIMEOUT_MS,
+    greetingTimeout: TIMEOUT_MS,
+    socketTimeout: TIMEOUT_MS,
+  };
+}
+
+/** A new message (not a reply), such as a team invite (#398). */
+export interface MailMessageOut {
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/** Sends a new message from the mailbox. Throws MailError like sendReply. */
+export async function sendMessage(
+  d: MailDeps & SendDeps,
+  m: Mailbox,
+  message: MailMessageOut,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) throw abortError(signal);
+  if (m.kind === "outlook") {
+    const connectorId = m.secretRef.startsWith("connector:") ? m.secretRef.slice("connector:".length) : "";
+    const body = {
+      message: {
+        subject: message.subject,
+        body: { contentType: "HTML", content: message.html },
+        toRecipients: [{ emailAddress: { address: message.to } }],
+      },
+    };
+    await post(d, connectorId, `${d.graphBase ?? GRAPH_API}/v1.0/me/sendMail`, body, signal, m.id);
+    return;
+  }
+  const composer = createTransport({ streamTransport: true, buffer: true, newline: "windows" });
+  const info = await composer.sendMail({ ...message, messageId: newMessageId(message.from) });
+  const raw = Buffer.isBuffer(info.message) ? info.message : Buffer.from(String(info.message));
+  if (m.kind === "gmail") {
+    const connectorId = m.secretRef.startsWith("connector:") ? m.secretRef.slice("connector:".length) : "";
+    const url = `${d.gmailBase ?? GMAIL_API}/gmail/v1/users/me/messages/send`;
+    await post(d, connectorId, url, { raw: raw.toString("base64url") }, signal, m.id);
+    return;
+  }
+  const opts = smtpOptions(d, m);
+  await (d.smtp ?? smtpSend)(opts, raw, { from: m.address, to: [message.to] }, signal);
 }
 
 /** Sends through SMTP with nodemailer; an abort closes the connection. */
