@@ -29,5 +29,9 @@
     "@types/node": "24.10.1",
     "emulate": "0.15.0",
     "typescript": "5.9.3"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "basic-ftp": "6.2.4"
   }
 }
